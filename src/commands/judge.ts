@@ -1,7 +1,7 @@
 import path from "node:path";
 import pc from "picocolors";
 import { isInitialized } from "../db/database";
-import { agentlensDir, openDatabase } from "../db/database";
+import { skryDir, openDatabase } from "../db/database";
 import { getDiff, getJudgeScoresBySession, getLatestSession, getSessionById, insertJudgeScore } from "../db/sessions";
 import { loadJudgeConfig } from "../config";
 import { selectProvider, MockProvider } from "../judge/provider";
@@ -63,7 +63,7 @@ export async function runJudge(
     process.exit(1);
   }
 
-  const cacheDir = path.join(agentlensDir(cwd), "judge-cache");
+  const cacheDir = path.join(skryDir(cwd), "judge-cache");
 
   // Default task to the session's stored task when not explicitly passed.
   const effectiveTask = opts.task ?? session.task ?? undefined;
@@ -157,7 +157,7 @@ export async function runJudgeCalibrate(cwd: string): Promise<void> {
   }
 
   const cacheDir = isInitialized(cwd)
-    ? path.join(agentlensDir(cwd), "judge-cache")
+    ? path.join(skryDir(cwd), "judge-cache")
     : undefined;
 
   if (usingMock) {
