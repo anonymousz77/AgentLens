@@ -1,26 +1,13 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
-import { readEnv, readIntEnv, resetEnvWarnings } from "./env";
-
-beforeEach(() => resetEnvWarnings());
+import { describe, expect, it } from "vitest";
+import { readEnv, readIntEnv } from "./env";
 
 describe("readEnv", () => {
-  it("reads SKRY_* first", () => {
-    const warn = vi.fn();
-    expect(readEnv("DASHBOARD_PORT", { SKRY_DASHBOARD_PORT: "5000", AGENTLENS_DASHBOARD_PORT: "6000" }, warn)).toBe("5000");
-    expect(warn).not.toHaveBeenCalled();
-  });
-
-  it("falls back to AGENTLENS_* with a single deprecation notice", () => {
-    const warn = vi.fn();
-    const env = { AGENTLENS_DASHBOARD_PORT: "6000" };
-    expect(readEnv("DASHBOARD_PORT", env, warn)).toBe("6000");
-    expect(readEnv("DASHBOARD_PORT", env, warn)).toBe("6000");
-    expect(warn).toHaveBeenCalledTimes(1);
-    expect(warn.mock.calls[0]![0]).toContain("SKRY_DASHBOARD_PORT");
+  it("reads SKRY_* variables", () => {
+    expect(readEnv("DASHBOARD_PORT", { SKRY_DASHBOARD_PORT: "5000" })).toBe("5000");
   });
 
   it("treats empty strings as unset", () => {
-    expect(readEnv("WATCH_QUIET", { SKRY_WATCH_QUIET: "", AGENTLENS_WATCH_QUIET: "" }, vi.fn())).toBeUndefined();
+    expect(readEnv("WATCH_QUIET", { SKRY_WATCH_QUIET: "" })).toBeUndefined();
   });
 });
 

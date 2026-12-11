@@ -82,7 +82,7 @@ Launches the dashboard backed by ~36 deterministic, in-memory synthetic sessions
 
 ## Upgrading from AgentLens
 
-Run any `skry` command in a repository that has an `.agentlens/` directory and it is moved to `.skry/` automatically, keeping your session history. `AGENTLENS_*` environment variables still work (with a deprecation notice) — rename them to `SKRY_*`. Replace any `.github/workflows/agentlens.yml` with the output of `skry ci init`.
+Run any `skry` command in a repository that has an `.agentlens/` directory and it is moved to `.skry/` automatically, keeping your session history. If an old AgentLens `watch` or `dashboard` process still has the database open, Skry keeps using `.agentlens/` in place and finishes the move on the next run after you stop it — data is never copied into two places. Replace any `.github/workflows/agentlens.yml` with the output of `skry ci init`.
 
 ## Contributing
 
