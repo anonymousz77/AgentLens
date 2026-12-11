@@ -3,21 +3,23 @@
   "version": "0.0.1",
   "description": "Observability & evaluation toolkit for AI coding agents. Did this agent session make the codebase better or quietly worse?",
   "license": "MIT",
-  "type": "commonjs",
+  "type": "module",
   "bin": {
-    "agentlens": "./dist/index.js"
+    "agentlens": "./dist/cli.js"
   },
-  "main": "./dist/index.js",
   "files": [
-    "dist"
+    "dist",
+    "README.md",
+    "LICENSE"
   ],
   "scripts": {
     "dev": "tsx src/index.ts",
-    "build": "tsc && npm run build:dashboard",
-    "build:cli": "tsc && node -e \"require('node:fs').cpSync('src/judge/fixtures','dist/judge/fixtures',{recursive:true})\"",
-    "build:dashboard": "cd dashboard && npm install --prefer-offline && npm run build",
-    "typecheck": "tsc --noEmit && cd dashboard && npx tsc --noEmit",
-    "start": "node dist/index.js",
+    "build": "tsup && npm run build:dashboard",
+    "build:cli": "tsup",
+    "build:dashboard": "cd dashboard && npm ci --prefer-offline && npm run build",
+    "typecheck": "tsc --noEmit",
+    "typecheck:all": "tsc --noEmit && cd dashboard && npx tsc --noEmit",
+    "start": "node dist/cli.js",
     "test": "vitest run"
   },
   "keywords": [
@@ -31,20 +33,21 @@
     "cli"
   ],
   "engines": {
-    "node": ">=18"
+    "node": ">=22.12.0"
   },
   "dependencies": {
-    "@anthropic-ai/sdk": "^0.36.0",
-    "better-sqlite3": "^11.8.1",
-    "chokidar": "^3.6.0",
-    "commander": "^12.1.0",
+    "@anthropic-ai/sdk": "^1.20.0",
+    "better-sqlite3": "^13.2.0",
+    "chokidar": "^5.0.0",
+    "commander": "^15.1.0",
     "picocolors": "^1.1.1"
   },
   "devDependencies": {
-    "@types/better-sqlite3": "^7.6.12",
-    "@types/node": "^22.10.5",
-    "tsx": "^4.19.2",
-    "typescript": "^5.7.3",
-    "vitest": "^2.0.0"
+    "@types/better-sqlite3": "^7.6.13",
+    "@types/node": "^22.20.8",
+    "tsup": "^9.0.0",
+    "tsx": "^4.23.15",
+    "typescript": "~6.0.3",
+    "vitest": "^5.1.2"
   }
 }
