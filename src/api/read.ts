@@ -1,5 +1,5 @@
-import { openSqlite, type Db } from "../db/driver";
-import { isInitialized, dbPath } from "../db/database";
+import type { Db } from "../db/driver";
+import { isInitialized, openReadonlyDatabase } from "../db/database";
 import {
   listSessions,
   getSessionById,
@@ -14,7 +14,7 @@ import { loadScoringConfig } from "../config";
 import type { AgentStats, CheckDelta, CoverageOverTimePoint, ScoreOverTimePoint, SessionDetail, SessionSummary } from "./types";
 
 function openReadonlyDb(repoRoot: string): Db {
-  return openSqlite(dbPath(repoRoot), { readOnly: true });
+  return openReadonlyDatabase(repoRoot);
 }
 
 export function listSessionsSummary(repoRoot: string): SessionSummary[] {

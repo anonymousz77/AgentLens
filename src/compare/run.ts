@@ -1,6 +1,6 @@
-import { openSqlite, type Db } from "../db/driver";
+import type { Db } from "../db/driver";
 import pc from "picocolors";
-import { isInitialized, dbPath } from "../db/database";
+import { isInitialized, openReadonlyDatabase } from "../db/database";
 import { getAgentSessions } from "../db/sessions";
 import {
   descriptiveStats,
@@ -37,7 +37,7 @@ interface CompareOutput {
 }
 
 function openReadonly(repoRoot: string): Db {
-  return openSqlite(dbPath(repoRoot), { readOnly: true });
+  return openReadonlyDatabase(repoRoot);
 }
 
 function groupByAgent(
