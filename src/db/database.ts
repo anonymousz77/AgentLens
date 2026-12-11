@@ -1,6 +1,6 @@
 import path from "node:path";
 import fs from "node:fs";
-import Database from "better-sqlite3";
+import { openSqlite, transaction, type Db } from "./driver";
 import { SCHEMA_SQL, SCHEMA_VERSION } from "./schema";
 
 export const AGENTLENS_DIR = ".agentlens";
@@ -26,15 +26,16 @@ export function dbPath(repoRoot: string): string {
  *
  * Safe to call repeatedly — uses CREATE TABLE IF NOT EXISTS throughout.
  */
-export function openDatabase(repoRoot: string): Database.Database {
+export function openDatabase(repoRoot: string): Db {
   const dir = agentlensDir(repoRoot);
   fs.mkdirSync(dir, { recursive: true });
 
   const isNew = !fs.existsSync(dbPath(repoRoot));
-  const db = new Database(dbPath(repoRoot));
-  db.pragma("journal_mode = WAL");
-  db.pragma("foreign_keys = ON");
+  const db = openSqlite(dbPath(repoRoot));
 
+  // Schema + migrations apply atomically: a crash mid-migration leaves the
+  // previous version intact rather than a half-migrated database.
+  transaction(db, () => {
   // Apply base schema (idempotent — CREATE TABLE IF NOT EXISTS throughout).
   db.exec(SCHEMA_SQL);
 
@@ -69,6 +70,7 @@ export function openDatabase(repoRoot: string): Database.Database {
     "INSERT INTO meta (key, value) VALUES ('schema_version', ?) " +
       "ON CONFLICT(key) DO UPDATE SET value = excluded.value"
   ).run(String(SCHEMA_VERSION));
+  });
 
   return db;
 }

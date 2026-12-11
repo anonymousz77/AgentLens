@@ -1,4 +1,4 @@
-import Database from "better-sqlite3";
+import { openSqlite, type Db } from "../db/driver";
 import { isInitialized, dbPath } from "../db/database";
 import {
   listSessions,
@@ -13,8 +13,8 @@ import { detectRegressions } from "../scoring/regressions";
 import { loadScoringConfig } from "../config";
 import type { AgentStats, CheckDelta, CoverageOverTimePoint, ScoreOverTimePoint, SessionDetail, SessionSummary } from "./types";
 
-function openReadonlyDb(repoRoot: string): Database.Database {
-  return new Database(dbPath(repoRoot), { readonly: true });
+function openReadonlyDb(repoRoot: string): Db {
+  return openSqlite(dbPath(repoRoot), { readOnly: true });
 }
 
 export function listSessionsSummary(repoRoot: string): SessionSummary[] {

@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
-import Database from "better-sqlite3";
+import { openSqlite } from "./driver";
 import fs from "node:fs";
 import path from "node:path";
 import os from "node:os";
@@ -8,8 +8,7 @@ import { openDatabase } from "./database";
 // Builds a v2-schema DB (sessions table without task/cost_estimated) to simulate
 // a database created before Phase 7c (schema v3).
 function buildV2Db(dbFile: string): void {
-  const db = new Database(dbFile);
-  db.pragma("journal_mode = WAL");
+  const db = openSqlite(dbFile);
   db.exec(`
     CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS sessions (

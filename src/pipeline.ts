@@ -22,7 +22,7 @@ import { resolveCost } from "./run/wiring";
 import type { Check, CheckKind, CheckPhase } from "./types";
 import type { ScoreResult } from "./scoring/score";
 import type { DetectedRegression } from "./scoring/regressions";
-import type Database from "better-sqlite3";
+import { transaction, type Db } from "./db/driver";
 
 export interface PreCheckResult {
   kind: CheckKind;
@@ -97,7 +97,7 @@ export function runChecks(repoRoot: string): PreCheckResult[] {
 }
 
 function storeChecks(
-  db: Database.Database,
+  db: Db,
   sessionId: string,
   results: PreCheckResult[],
   phase: CheckPhase
@@ -125,7 +125,7 @@ export function captureWatchPreBaseline(repoRoot: string): WatchPreBaseline {
 }
 
 export function openSessionFromPreBaseline(
-  db: Database.Database,
+  db: Db,
   repoRoot: string,
   pre: WatchPreBaseline,
   agentName: string | null = null
@@ -143,7 +143,7 @@ export function openSessionFromPreBaseline(
 
 export function captureBaseline(
   repoRoot: string,
-  db: Database.Database,
+  db: Db,
   opts?: { agentName?: string | null; notes?: string | null; task?: string | null }
 ): BaselineHandle {
   const pre = captureWatchPreBaseline(repoRoot);
@@ -160,7 +160,7 @@ export function captureBaseline(
 
 export function finalizeSession(
   repoRoot: string,
-  db: Database.Database,
+  db: Db,
   handle: BaselineHandle,
   costOverride?: { tokensIn: number; tokensOut: number }
 ): SessionFinalResult {
@@ -176,7 +176,7 @@ export function finalizeSession(
   const finalCheckResults = runChecks(repoRoot);
   storeChecks(db, handle.sessionId, finalCheckResults, "final");
 
-  db.transaction(() => {
+  transaction(db, () => {
     updateSession(db, {
       id: handle.sessionId,
       ended_at: endedAt,
@@ -189,7 +189,7 @@ export function finalizeSession(
       lines_removed: linesRemoved,
       patch,
     });
-  })();
+  });
 
   const baseline = getChecksByPhase(db, handle.sessionId, "baseline");
   const final = getChecksByPhase(db, handle.sessionId, "final");
@@ -199,7 +199,7 @@ export function finalizeSession(
   const scoreResult = computeScore({ baseline, final }, scoringConfig);
   const regressions = detectRegressions(baseline, final, diff?.patch ?? "");
 
-  db.transaction(() => {
+  transaction(db, () => {
     updateSessionScore(db, handle.sessionId, scoreResult.score);
     for (const reg of regressions) {
       insertRegression(db, {
@@ -210,7 +210,7 @@ export function finalizeSession(
         severity: reg.severity,
       });
     }
-  })();
+  });
 
   const costConfig = loadCostConfig(repoRoot);
   const { tokens, cost_usd, cost_estimated } = resolveCost(
