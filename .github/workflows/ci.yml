@@ -32,7 +32,7 @@ jobs:
       - run: npm test
       - run: npm run build:cli
       - name: CLI smoke test
-        run: node dist/cli.js --version
+        run: node dist/cli/index.js --version
 
   dashboard:
     name: dashboard build

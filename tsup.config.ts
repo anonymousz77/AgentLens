@@ -1,13 +1,15 @@
 import { defineConfig } from "tsup";
 
 export default defineConfig({
-  entry: { cli: "src/index.ts" },
+  entry: { index: "src/index.ts" },
   format: ["esm"],
   target: "node22",
   platform: "node",
-  outDir: "dist",
+  // The CLI bundle lives in its own folder so `clean` can wipe it without
+  // touching dist/dashboard, which the dashboard build writes separately.
+  outDir: "dist/cli",
   splitting: true,
   sourcemap: true,
-  clean: ["cli.js", "cli.js.map", "chunk-*.js", "chunk-*.js.map"],
+  clean: true,
   shims: false,
 });

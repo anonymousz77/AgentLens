@@ -13,17 +13,19 @@ const DEFAULT_PORT = 4319;
 
 /**
  * Locates the built dashboard assets. In the published package the CLI bundle
- * lives in dist/ next to dist/dashboard/; when running from source (tsx) the
- * module lives in src/commands/ and the build output is ../../dist/dashboard.
+ * lives in dist/cli/ next to dist/dashboard/; when running from source (tsx)
+ * the module lives in src/commands/ and the build output is ../../dist/dashboard.
  */
 export function resolveDashboardRoot(
   moduleUrl: string = import.meta.url,
   exists: (p: string) => boolean = fs.existsSync
 ): string {
-  const candidates = [
-    fileURLToPath(new URL("./dashboard/", moduleUrl)),
-    fileURLToPath(new URL("../../dist/dashboard/", moduleUrl)),
-  ];
+  const candidates = [fileURLToPath(new URL("../dashboard/", moduleUrl))];
+  // Only a module running from the source tree (src/commands/*.ts via tsx)
+  // may look outside its own directory; an installed bundle never does.
+  if (/\/src\/commands\/[^/]+\.ts$/.test(new URL(moduleUrl).pathname)) {
+    candidates.push(fileURLToPath(new URL("../../dist/dashboard/", moduleUrl)));
+  }
   return candidates.find((c) => exists(path.join(c, "index.html"))) ?? candidates[0]!;
 }
 
