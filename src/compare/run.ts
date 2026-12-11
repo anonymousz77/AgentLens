@@ -1,6 +1,6 @@
-import Database from "better-sqlite3";
+import type { Db } from "../db/driver";
 import pc from "picocolors";
-import { isInitialized, dbPath } from "../db/database";
+import { isInitialized, openReadonlyDatabase } from "../db/database";
 import { getAgentSessions } from "../db/sessions";
 import {
   descriptiveStats,
@@ -36,8 +36,8 @@ interface CompareOutput {
   pairwise: AnnotatedPairwise[];
 }
 
-function openReadonly(repoRoot: string): Database.Database {
-  return new Database(dbPath(repoRoot), { readonly: true });
+function openReadonly(repoRoot: string): Db {
+  return openReadonlyDatabase(repoRoot);
 }
 
 function groupByAgent(

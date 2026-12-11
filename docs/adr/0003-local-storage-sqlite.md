@@ -1,6 +1,6 @@
 # ADR-0003: Local storage in SQLite via better-sqlite3
 
-- Status: Accepted
+- Status: Superseded by [ADR-0013](0013-node-sqlite-driver.md) (driver only; SQLite storage stands)
 - Date: 2026-12-11
 
 ## Context

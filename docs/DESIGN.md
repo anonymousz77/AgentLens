@@ -260,8 +260,9 @@ user's checkout is never touched), re-running only the regressed check kind,
 with retries to absorb flaky tests. Probes ≤ ⌈log₂ n⌉ + 1.
 
 ### 5.6 Storage (`src/db`)
-SQLite (WAL, foreign keys) in `.skry/skry.db` via `better-sqlite3`
-([ADR-0003](adr/0003-local-storage-sqlite.md)). Schema v4 adds
+SQLite (WAL, foreign keys) in `.skry/skry.db` via Node's built-in `node:sqlite`
+([ADR-0003](adr/0003-local-storage-sqlite.md), driver per
+[ADR-0013](adr/0013-node-sqlite-driver.md)) — no native dependency to compile. Schema v4 adds
 `agent_usage`, `tool_calls`, `capture_events`, `check_cache`, `sync_state`.
 Migrations are forward-only, idempotent and run inside a transaction on open;
 the `meta.schema_version` row is authoritative.
@@ -477,8 +478,8 @@ Matrix: Ubuntu, macOS, Windows × Node 22, 24, 26.
 
 Each is detailed in its ADR.
 - Keep the AgentLens npm name → impossible (owned by another publisher).
-- Node built-in `node:sqlite` instead of `better-sqlite3` → still experimental
-  on Node 22 (supported until 2027-04); revisit then.
+- `better-sqlite3` instead of `node:sqlite` → no version installs cleanly on
+  Windows across npm 10 and npm 11 (ADR-0013).
 - Capture only via git diffs → cannot see tokens, cost, tool calls.
 - Docker sandbox for checks → heavy, unavailable on many dev machines; the
   env allow-list + optional OS network isolation covers the realistic threats.
