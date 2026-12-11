@@ -1,22 +1,22 @@
-# AgentLens
+# Skry
 
-> Local-first observability and scoring for AI coding-agent sessions.
+> Local-first quality scoring and observability for AI coding-agent sessions. **Formerly AgentLens** — the npm package is [`skry`](https://www.npmjs.com/package/skry); the unscoped `agentlens` package on npm is an unrelated project.
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](#license)
-[![Node](https://img.shields.io/badge/node-%3E%3D18-brightgreen.svg)](https://nodejs.org)
-[![Tests](https://img.shields.io/badge/tests-252%20passing-brightgreen.svg)](#)
+[![Node](https://img.shields.io/badge/node-%3E%3D22.13-brightgreen.svg)](https://nodejs.org)
+[![CI](https://github.com/anonymousz77/AgentLens/actions/workflows/ci.yml/badge.svg)](https://github.com/anonymousz77/AgentLens/actions/workflows/ci.yml)
 
-## What is AgentLens
+## What is Skry
 
-AgentLens instruments AI coding-agent sessions (Claude Code, Cursor, Aider, …): it snapshots your repo before and after an agent works, runs your project's own tests, type-checker, and linter, and computes a **0–100 session quality score** answering whether the session made the codebase better or quietly worse. Everything stays on your machine in local SQLite — no data leaves by default.
+Skry instruments AI coding-agent sessions (Claude Code, Cursor, Aider, …): it snapshots your repo before and after an agent works, runs your project's own tests, type-checker, and linter, and computes a **0–100 session quality score** answering whether the session made the codebase better or quietly worse. Everything stays on your machine in local SQLite — no data leaves by default.
 
 ## Quickstart
 
 ```bash
-npx agentlens init          # initialize .agentlens/ in the current repo (or: npm i -g agentlens)
-agentlens watch             # auto-record sessions while an agent works
-agentlens dashboard         # open the local dashboard (http://localhost:4319)
-agentlens dashboard --demo  # explore with synthetic data — no setup required
+npx skry init               # initialize .skry/ in the current repo (or: npm i -g skry)
+skry watch             # auto-record sessions while an agent works
+skry dashboard         # open the local dashboard (http://localhost:4319)
+skry dashboard --demo  # explore with synthetic data — no setup required
 ```
 
 ## Features
@@ -38,12 +38,12 @@ agentlens dashboard --demo  # explore with synthetic data — no setup required
 ## CI mode
 
 ```bash
-agentlens ci --min-score 80              # exit 1 if score < 80 or a critical regression
-agentlens ci --base main --comment       # delta vs base ref, post a sticky PR comment
-agentlens ci --min-score 80 --no-fail    # report-only: always exit 0
+skry ci --min-score 80              # exit 1 if score < 80 or a critical regression
+skry ci --base main --comment       # delta vs base ref, post a sticky PR comment
+skry ci --min-score 80 --no-fail    # report-only: always exit 0
 ```
 
-The gate exits `0` when the score is at or above `--min-score` (default `70`) and there are no critical regressions, otherwise `1`. Pass `--no-fail` to always exit `0` (report-only). Run `agentlens ci init` to scaffold a starter `.github/workflows/agentlens.yml`.
+The gate exits `0` when the score is at or above `--min-score` (default `70`) and there are no critical regressions, otherwise `1`. Pass `--no-fail` to always exit `0` (report-only). Run `skry ci init` to scaffold a starter `.github/workflows/skry.yml`.
 
 ## Architecture
 
@@ -53,7 +53,7 @@ The gate exits `0` when the score is at or above `--min-score` (default `70`) an
        ▼
   ┌─────────┐   reads/writes   ┌──────────────────────────┐
   │   CLI   │ ───────────────▶ │  SQLite                  │
-  │agentlens│                  │  .agentlens/agentlens.db │
+  │skry│                  │  .skry/skry.db │
   └─────────┘                  └──────────────────────────┘
                                           │ serves
                                           ▼
@@ -66,10 +66,10 @@ The gate exits `0` when the score is at or above `--min-score` (default `70`) an
 ## Demo mode
 
 ```bash
-agentlens dashboard --demo
+skry dashboard --demo
 ```
 
-Launches the dashboard backed by ~36 deterministic, in-memory synthetic sessions (seeded, so screenshots are reproducible). It never reads or writes your real database — handy for trying AgentLens with zero setup.
+Launches the dashboard backed by ~36 deterministic, in-memory synthetic sessions (seeded, so screenshots are reproducible). It never reads or writes your real database — handy for trying Skry with zero setup.
 
 ## Roadmap
 
@@ -79,6 +79,10 @@ Launches the dashboard backed by ~36 deterministic, in-memory synthetic sessions
 - [x] Landing page
 - [ ] npm publish (next)
 - [ ] Opt-in telemetry (next)
+
+## Upgrading from AgentLens
+
+Run any `skry` command in a repository that has an `.agentlens/` directory and it is moved to `.skry/` automatically, keeping your session history. `AGENTLENS_*` environment variables still work (with a deprecation notice) — rename them to `SKRY_*`. Replace any `.github/workflows/agentlens.yml` with the output of `skry ci init`.
 
 ## Contributing
 
