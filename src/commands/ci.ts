@@ -7,6 +7,8 @@ import { appendJobSummary, formatMarkdownReport, parseGHContext, postStickyComme
 import { loadCiConfig } from "../config";
 import { printScoreReport } from "../scoring/format";
 import { VERSION } from "../version";
+import { spawnSync } from "node:child_process";
+import { TOOL_DIR, detectProjectSetup, toolManifest, workflowTemplate } from "../ci/scaffold";
 
 export interface CIOptions {
   base?: string;
@@ -110,36 +112,6 @@ export async function runCI(cwd: string, opts: CIOptions): Promise<void> {
   process.exit(pass ? 0 : 1);
 }
 
-/**
- * Starter workflow. The Skry version is pinned to the CLI that generated the
- * file so CI never silently picks up a different major version, and the
- * package is always resolved as `skry` (an unscoped `agentlens` on npm belongs
- * to an unrelated project).
- */
-export function workflowTemplate(version: string): string {
-  return `name: Skry CI
-on:
-  pull_request:
-    branches: [main, master]
-jobs:
-  skry:
-    runs-on: ubuntu-latest
-    permissions:
-      pull-requests: write
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          fetch-depth: 0
-      - uses: actions/setup-node@v7
-        with:
-          node-version: '24'
-      - run: npm ci
-      - run: npx --yes skry@${version} ci --comment
-        env:
-          GITHUB_TOKEN: \${{ secrets.GITHUB_TOKEN }}
-`;
-}
-
 export function runCIInit(cwd: string, opts: { force?: boolean } = {}): void {
   const workflowDir = path.join(cwd, ".github", "workflows");
   const workflowPath = path.join(workflowDir, "skry.yml");
@@ -152,14 +124,38 @@ export function runCIInit(cwd: string, opts: { force?: boolean } = {}): void {
     return;
   }
 
+  const setup = detectProjectSetup(cwd);
   fs.mkdirSync(workflowDir, { recursive: true });
-  fs.writeFileSync(workflowPath, workflowTemplate(VERSION), "utf8");
+  fs.writeFileSync(workflowPath, workflowTemplate(setup), "utf8");
+
+  const toolDir = path.join(cwd, TOOL_DIR);
+  fs.mkdirSync(toolDir, { recursive: true });
+  fs.writeFileSync(path.join(toolDir, "package.json"), toolManifest(VERSION), "utf8");
+
   console.log(pc.green("✓") + " wrote .github/workflows/skry.yml");
+  console.log(pc.green("✓") + ` wrote .github/skry/package.json (pins skry@${VERSION})`);
+
+  // The lockfile carries the tarball's integrity hash, so CI installs exactly
+  // this build of Skry and never resolves the name from the registry at run time.
+  const lock = spawnSync("npm", ["install", "--package-lock-only", "--ignore-scripts", "--no-audit", "--no-fund"], {
+    cwd: toolDir,
+    stdio: "ignore",
+    shell: process.platform === "win32",
+  });
+  if (lock.status === 0) {
+    console.log(pc.green("✓") + " locked it in .github/skry/package-lock.json");
+  } else {
+    console.log(
+      pc.yellow("  Could not create the lockfile automatically.") +
+        ` Run ${pc.bold("npm install --package-lock-only --prefix .github/skry")} and commit it.`
+    );
+  }
+
   if (fs.existsSync(path.join(workflowDir, "agentlens.yml"))) {
     console.log(
       pc.yellow("  Found .github/workflows/agentlens.yml from AgentLens.") +
         " It runs `npx agentlens`, which is an unrelated npm package — delete it."
     );
   }
-  console.log(pc.dim("  Commit it and open a PR to see Skry CI in action."));
+  console.log(pc.dim("  Commit .github/ and open a PR to see Skry CI in action."));
 }
