@@ -1,3 +1,4 @@
+import path from "node:path";
 import { watch as watchFs } from "chokidar";
 import pc from "picocolors";
 import { isInitialized, openDatabase } from "../db/database";
@@ -11,6 +12,19 @@ import { SessionWatcher, realTimer } from "../watch/watcher";
 import type { WatchPreBaseline, BaselineHandle } from "../pipeline";
 
 export const WATCH_IGNORED = /(^|\/)(\.git|\.agentlens|node_modules|dist)(\/|$)/;
+
+/**
+ * Builds chokidar's ignore matcher. The pattern is tested against the path
+ * *relative to the watched root*, so a repository that itself lives under a
+ * directory named `dist` or `node_modules` is still watched.
+ */
+export function watchIgnoreMatcher(root: string): (p: string) => boolean {
+  return (p: string) => {
+    const rel = path.relative(root, p).replace(/\\/g, "/");
+    if (rel === "" || rel.startsWith("../")) return false;
+    return WATCH_IGNORED.test(rel);
+  };
+}
 
 export interface WatchOptions {
   agent?: string;
@@ -84,7 +98,7 @@ export function runWatch(cwd: string, opts: WatchOptions = {}): Promise<void> {
   const fsWatcher = watchFs(cwd, {
     // chokidar tests RegExp matchers against the whole path with forward
     // slashes on every platform (globs were removed in chokidar v4).
-    ignored: WATCH_IGNORED,
+    ignored: watchIgnoreMatcher(cwd),
     ignoreInitial: true,
     persistent: true,
     awaitWriteFinish: { stabilityThreshold: 100, pollInterval: 50 },

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { WATCH_IGNORED } from "./watch";
+import path from "node:path";
+import { WATCH_IGNORED, watchIgnoreMatcher } from "./watch";
 
 describe("WATCH_IGNORED", () => {
   it.each([
@@ -20,5 +21,24 @@ describe("WATCH_IGNORED", () => {
     "/repo/my_node_modules_notes.md",
   ])("watches %s", (p) => {
     expect(WATCH_IGNORED.test(p)).toBe(false);
+  });
+});
+
+describe("watchIgnoreMatcher", () => {
+  const root = path.resolve("/home/u/dist/myapp");
+  const ignore = watchIgnoreMatcher(root);
+
+  it("still watches a repo that lives under a directory named dist", () => {
+    expect(ignore(path.join(root, "src", "a.ts"))).toBe(false);
+  });
+
+  it("ignores build and VCS directories inside the repo", () => {
+    expect(ignore(path.join(root, "dist", "cli.js"))).toBe(true);
+    expect(ignore(path.join(root, "node_modules", "x", "i.js"))).toBe(true);
+    expect(ignore(path.join(root, ".git", "HEAD"))).toBe(true);
+  });
+
+  it("never ignores the root itself", () => {
+    expect(ignore(root)).toBe(false);
   });
 });
