@@ -1,5 +1,5 @@
 import crypto from "node:crypto";
-import type { Db } from "./driver";
+import { all, get, type Db } from "./driver";
 import type {
   Check,
   CheckKind,
@@ -143,31 +143,23 @@ export function getChecksByPhase(
   sessionId: string,
   phase: CheckPhase
 ): Check[] {
-  return db
-    .prepare("SELECT * FROM checks WHERE session_id = ? AND phase = ?")
-    .all(sessionId, phase) as unknown as Check[];
+  return all<Check>(db, "SELECT * FROM checks WHERE session_id = ? AND phase = ?", sessionId, phase);
 }
 
 export function listSessions(db: Db): SessionListRow[] {
-  return db
-    .prepare(
-      "SELECT s.id, s.agent_name, s.started_at, s.ended_at, s.score, " +
+  return all<SessionListRow>(db, "SELECT s.id, s.agent_name, s.started_at, s.ended_at, s.score, " +
         "s.task, s.cost_estimated, " +
         "d.files_changed, d.lines_added, d.lines_removed " +
         "FROM sessions s " +
         "LEFT JOIN diffs d ON d.session_id = s.id " +
-        "ORDER BY s.started_at DESC"
-    )
-    .all() as unknown as SessionListRow[];
+        "ORDER BY s.started_at DESC");
 }
 
 export function getDiff(
   db: Db,
   sessionId: string
 ): Diff | undefined {
-  return db
-    .prepare("SELECT * FROM diffs WHERE session_id = ?")
-    .get(sessionId) as Diff | undefined;
+  return get<Diff>(db, "SELECT * FROM diffs WHERE session_id = ?", sessionId);
 }
 
 export function insertRegression(
@@ -213,28 +205,20 @@ export function getSessionById(
   db: Db,
   id: string
 ): Session | undefined {
-  return db
-    .prepare("SELECT * FROM sessions WHERE id = ?")
-    .get(id) as Session | undefined;
+  return get<Session>(db, "SELECT * FROM sessions WHERE id = ?", id);
 }
 
 export function getLatestSession(
   db: Db
 ): Session | undefined {
-  return db
-    .prepare("SELECT * FROM sessions ORDER BY started_at DESC LIMIT 1")
-    .get() as Session | undefined;
+  return get<Session>(db, "SELECT * FROM sessions ORDER BY started_at DESC LIMIT 1");
 }
 
 export function getRegressionsBySession(
   db: Db,
   sessionId: string
 ): Regression[] {
-  return db
-    .prepare(
-      "SELECT * FROM regressions WHERE session_id = ? ORDER BY severity, description"
-    )
-    .all(sessionId) as unknown as Regression[];
+  return all<Regression>(db, "SELECT * FROM regressions WHERE session_id = ? ORDER BY severity, description", sessionId);
 }
 
 export interface InsertJudgeScoreParams {
@@ -268,9 +252,7 @@ export function getJudgeScoresBySession(
   db: Db,
   sessionId: string
 ): JudgeScore[] {
-  return db
-    .prepare("SELECT * FROM judge_scores WHERE session_id = ?")
-    .all(sessionId) as unknown as JudgeScore[];
+  return all<JudgeScore>(db, "SELECT * FROM judge_scores WHERE session_id = ?", sessionId);
 }
 
 export interface AgentSessionRow {
@@ -281,9 +263,5 @@ export interface AgentSessionRow {
 
 /** Fetch all sessions that have an agent_name set, for use in agent comparison. */
 export function getAgentSessions(db: Db): AgentSessionRow[] {
-  return db
-    .prepare(
-      "SELECT agent_name, score, cost_usd FROM sessions WHERE agent_name IS NOT NULL ORDER BY started_at DESC"
-    )
-    .all() as unknown as AgentSessionRow[];
+  return all<AgentSessionRow>(db, "SELECT agent_name, score, cost_usd FROM sessions WHERE agent_name IS NOT NULL ORDER BY started_at DESC");
 }

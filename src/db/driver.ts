@@ -75,33 +75,44 @@ export function openSqlite(file: string, opts: OpenOptions = {}): Db {
   return db;
 }
 
+/** Runs a query and returns all rows typed as `T` (the one cast lives here). */
+export function all<T>(db: Db, sql: string, ...params: SqlValue[]): T[] {
+  return db.prepare(sql).all(...params) as unknown as T[];
+}
+
+/** Runs a query and returns the first row typed as `T`, or undefined. */
+export function get<T>(db: Db, sql: string, ...params: SqlValue[]): T | undefined {
+  return db.prepare(sql).get(...params) as unknown as T | undefined;
+}
+
 /**
  * Runs `fn` inside a transaction: commits on success, rolls back and rethrows
- * on failure. Nested calls join the outer transaction.
+ * on failure. A nested call runs in a SAVEPOINT, so a failing inner block that
+ * the caller catches rolls back only its own writes.
  */
 export function transaction<T>(db: Db, fn: () => T): T {
-  // `DatabaseSync#isTransaction` only exists from Node 22.16, so nesting is
+  // `DatabaseSync#isTransaction` only exists from Node 22.16, so depth is
   // tracked here to support the whole 22.13+ range.
   const depth = txDepth.get(db) ?? 0;
-  if (depth > 0) {
-    txDepth.set(db, depth + 1);
-    try {
-      return fn();
-    } finally {
-      txDepth.set(db, depth);
-    }
-  }
-  db.exec("BEGIN IMMEDIATE");
-  txDepth.set(db, 1);
+  const savepoint = `skry_sp_${depth}`;
+  db.exec(depth === 0 ? "BEGIN IMMEDIATE" : `SAVEPOINT ${savepoint}`);
+  txDepth.set(db, depth + 1);
   try {
     const result = fn();
-    db.exec("COMMIT");
+    db.exec(depth === 0 ? "COMMIT" : `RELEASE ${savepoint}`);
     return result;
   } catch (err) {
-    db.exec("ROLLBACK");
+    // SQLite may already have rolled back on its own (disk full, I/O error);
+    // a failing ROLLBACK must not mask the original error.
+    try {
+      db.exec(depth === 0 ? "ROLLBACK" : `ROLLBACK TO ${savepoint}; RELEASE ${savepoint}`);
+    } catch {
+      /* keep the original error */
+    }
     throw err;
   } finally {
-    txDepth.delete(db);
+    if (depth === 0) txDepth.delete(db);
+    else txDepth.set(db, depth);
   }
 }
 

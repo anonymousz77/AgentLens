@@ -57,7 +57,39 @@ describe("transaction", () => {
     db.close();
   });
 
-  it("joins an outer transaction instead of nesting BEGIN", () => {
+  it("rolls back only the inner block when a nested failure is caught", () => {
+    const db = freshDb();
+    transaction(db, () => {
+      db.prepare("INSERT INTO t VALUES (?)").run(1);
+      try {
+        transaction(db, () => {
+          db.prepare("INSERT INTO t VALUES (?)").run(2);
+          throw new Error("inner");
+        });
+      } catch {
+        /* handled by the caller */
+      }
+      db.prepare("INSERT INTO t VALUES (?)").run(3);
+    });
+    expect(db.prepare("SELECT v FROM t ORDER BY v").all()).toEqual([{ v: 1 }, { v: 3 }]);
+    db.close();
+  });
+
+  it("rethrows the original error even if ROLLBACK fails", () => {
+    const db = freshDb();
+    expect(() =>
+      transaction(db, () => {
+        db.exec("ROLLBACK"); // simulate SQLite aborting the transaction itself
+        throw new Error("disk full");
+      })
+    ).toThrow("disk full");
+    // the connection is usable afterwards
+    transaction(db, () => db.prepare("INSERT INTO t VALUES (?)").run(9));
+    expect(db.prepare("SELECT COUNT(*) AS n FROM t").get()).toEqual({ n: 1 });
+    db.close();
+  });
+
+  it("rolls back the outer transaction when the outer body throws", () => {
     const db = freshDb();
     expect(() =>
       transaction(db, () => {

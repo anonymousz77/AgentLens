@@ -75,6 +75,11 @@ export function openDatabase(repoRoot: string): Db {
   return db;
 }
 
+/** Opens the existing database read-only (dashboard API, compare). */
+export function openReadonlyDatabase(repoRoot: string): Db {
+  return openSqlite(dbPath(repoRoot), { readOnly: true });
+}
+
 /**
  * Returns true if a repo root already has an initialized AgentLens database.
  */
