@@ -41,3 +41,17 @@ built from source) have `.agentlens/` directories, `AGENTLENS_*` variables and
 - Tests cover: fresh init, migration of a populated `.agentlens/`, both
   directories present, env fallback precedence, idempotent re-run.
 - Docs, UI strings, CLI output and the dashboard title all say Skry.
+
+## Amendment (2026-12-12, from code review of the implementation)
+- **Migration mechanics.** The original copy-verify-keep fallback could fork
+  data into two diverging copies when an old AgentLens process still had the
+  database open, and a rename-directory-then-rename-file order let a concurrent
+  process create an empty `.skry/skry.db` in between. The implementation instead
+  renames the database files inside `.agentlens/` first and then renames the
+  directory (one atomic commit point), serialises concurrent Skry processes on a
+  lock file, and — if a file is locked — uses `.agentlens/` in place and retries
+  on a later run. No copy is ever made. One resolver (`dataDir()`) supplies every
+  path (DB, config, active session, caches) so config is never read from the
+  wrong directory.
+- **Environment.** AgentLens never read any environment variables, so there is
+  no `AGENTLENS_*` fallback to keep; Skry's variables are `SKRY_*` only.
