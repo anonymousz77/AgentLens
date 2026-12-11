@@ -128,8 +128,15 @@ function printTable(output: CompareOutput, pairwiseMode: boolean): void {
     const pw = pairwise[0];
     const byName = (name: string): AgentGroup | undefined =>
       agents.find((g) => g.agentName === name);
+    const pairA = pw ? byName(pw.agentA) : undefined;
+    const pairB = pw ? byName(pw.agentB) : undefined;
+    // Use the pair's order only when both names resolve to distinct groups;
+    // otherwise fall back to the sorted order so a group is never compared
+    // against itself.
     const [a, b] = (
-      pw ? [byName(pw.agentA) ?? agents[0], byName(pw.agentB) ?? agents[1]] : agents
+      pairA !== undefined && pairB !== undefined && pairA !== pairB
+        ? [pairA, pairB]
+        : agents
     ) as [AgentGroup, AgentGroup];
 
     console.log();
