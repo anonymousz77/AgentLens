@@ -105,7 +105,7 @@ export async function calibrateWithFixtures(
   };
 }
 
-// ─── Public (loads fixtures from disk) ───────────────────────────────────────
+// ─── Public (fixtures are bundled via JSON import) ───────────────────────────
 
 export async function calibrate(
   provider: JudgeProvider,
