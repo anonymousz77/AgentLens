@@ -37,7 +37,7 @@ export default function NavBar() {
           className="text-sm font-semibold tracking-tight"
           style={{ fontFamily: "Archivo, sans-serif", color: "var(--text-primary)" }}
         >
-          AgentLens
+          Skry
         </span>
       </div>
 

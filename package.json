@@ -1,17 +1,42 @@
 {
-  "name": "agentlens",
+  "name": "skry",
   "version": "0.0.1",
-  "description": "Observability & evaluation toolkit for AI coding agents. Did this agent session make the codebase better or quietly worse?",
+  "description": "Quality scoring and observability for AI coding agents: did this agent session leave the codebase better or quietly worse, and what did it cost? (formerly AgentLens)",
+  "keywords": [
+    "ai",
+    "coding-agent",
+    "observability",
+    "evaluation",
+    "claude-code",
+    "codex",
+    "gemini-cli",
+    "cursor",
+    "aider",
+    "cli",
+    "quality"
+  ],
+  "homepage": "https://github.com/anonymousz77/AgentLens#readme",
+  "bugs": {
+    "url": "https://github.com/anonymousz77/AgentLens/issues"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/anonymousz77/AgentLens.git"
+  },
   "license": "MIT",
+  "author": "Lakshya",
   "type": "module",
   "bin": {
-    "agentlens": "./dist/cli/index.js"
+    "skry": "./dist/cli/index.js"
   },
   "files": [
     "dist",
     "README.md",
     "LICENSE"
   ],
+  "engines": {
+    "node": ">=22.13.0"
+  },
   "scripts": {
     "dev": "tsx src/index.ts",
     "build": "tsup && npm run build:dashboard",
@@ -21,19 +46,6 @@
     "typecheck:all": "tsc --noEmit && cd dashboard && npx tsc --noEmit",
     "start": "node dist/cli/index.js",
     "test": "vitest run"
-  },
-  "keywords": [
-    "ai",
-    "coding-agent",
-    "observability",
-    "evaluation",
-    "claude-code",
-    "cursor",
-    "aider",
-    "cli"
-  ],
-  "engines": {
-    "node": ">=22.13.0"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.20.0",

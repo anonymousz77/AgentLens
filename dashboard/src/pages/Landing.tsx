@@ -56,7 +56,7 @@ function LandingNav() {
             letterSpacing: "-0.01em",
           }}
         >
-          AgentLens
+          Skry
         </span>
       </div>
 
@@ -134,7 +134,7 @@ function HeroSection() {
   const [copied, setCopied] = useState(false);
 
   const handleCopy = () => {
-    navigator.clipboard.writeText("npx agentlens init").then(() => {
+    navigator.clipboard.writeText("npx skry init").then(() => {
       setCopied(true);
       setTimeout(() => setCopied(false), 2000);
     });
@@ -235,7 +235,7 @@ function HeroSection() {
               (e.currentTarget.style.background = "var(--bg-surface)")
             }
           >
-            <span>$ npx agentlens init</span>
+            <span>$ npx skry init</span>
             <span
               style={{
                 fontSize: "11px",
@@ -391,7 +391,7 @@ const FEATURES = [
   {
     Icon: Shield,
     title: "CI Mode",
-    body: "agentlens ci --min-score 72 gates merges by score.",
+    body: "skry ci --min-score 72 gates merges by score.",
   },
 ] as const;
 
@@ -635,7 +635,7 @@ function LivePreview() {
 
       <img
         src="/preview.png"
-        alt="AgentLens constellation dashboard"
+        alt="Skry constellation dashboard"
         // Hide gracefully rather than show a broken-image icon if the static
         // screenshot hasn't been dropped into dashboard/public/ yet.
         onError={(e) => {
@@ -677,7 +677,7 @@ function LivePreview() {
 // ─── CI block ─────────────────────────────────────────────────────────────────
 
 const CI_LINES: { text: string; green?: true }[] = [
-  { text: "$ agentlens ci --min-score 72", green: true },
+  { text: "$ skry ci --min-score 72", green: true },
   { text: "✓  Snapshot taken   (3 files changed)", green: true },
   { text: "✓  Tests            147 passed · 0 failed", green: true },
   { text: "✓  Type-check       0 errors", green: true },
@@ -778,7 +778,7 @@ function Footer() {
           margin: 0,
         }}
       >
-        © 2025 AgentLens — MIT License
+        © 2026 Skry — MIT License
       </p>
       <div style={{ display: "flex", gap: "20px" }}>
         {[

@@ -1,11 +1,15 @@
 import fs from "node:fs";
 import path from "node:path";
+import os from "node:os";
 import pc from "picocolors";
 import { scorePR } from "../ci/scorePR";
 import { shouldFail } from "../ci/gate";
 import { appendJobSummary, formatMarkdownReport, parseGHContext, postStickyComment } from "../ci/github";
 import { loadCiConfig } from "../config";
 import { printScoreReport } from "../scoring/format";
+import { VERSION } from "../version";
+import { spawnSync } from "node:child_process";
+import { TOOL_DIR, detectProjectSetup, toolManifest, workflowTemplate } from "../ci/scaffold";
 
 export interface CIOptions {
   base?: string;
@@ -68,7 +72,7 @@ export async function runCI(cwd: string, opts: CIOptions): Promise<void> {
       : pc.dim("clean baseline");
 
   console.log("");
-  console.log(pc.bold("AgentLens CI") + "  " + modeLabel);
+  console.log(pc.bold("Skry CI") + "  " + modeLabel);
   if (result.baselineNote) {
     console.log(pc.yellow(`  note: ${result.baselineNote}`));
   }
@@ -109,43 +113,57 @@ export async function runCI(cwd: string, opts: CIOptions): Promise<void> {
   process.exit(pass ? 0 : 1);
 }
 
-const WORKFLOW_TEMPLATE = `name: AgentLens CI
-on:
-  pull_request:
-    branches: [main, master]
-jobs:
-  agentlens:
-    runs-on: ubuntu-latest
-    permissions:
-      pull-requests: write
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          fetch-depth: 0
-      - uses: actions/setup-node@v7
-        with:
-          node-version: '24'
-      - run: npm ci
-      - run: npm run build
-      - run: npx agentlens ci --comment
-        env:
-          GITHUB_TOKEN: \${{ secrets.GITHUB_TOKEN }}
-`;
-
 export function runCIInit(cwd: string, opts: { force?: boolean } = {}): void {
   const workflowDir = path.join(cwd, ".github", "workflows");
-  const workflowPath = path.join(workflowDir, "agentlens.yml");
+  const workflowPath = path.join(workflowDir, "skry.yml");
 
   if (fs.existsSync(workflowPath) && !opts.force) {
     console.log(
-      pc.yellow("  .github/workflows/agentlens.yml already exists.") +
+      pc.yellow("  .github/workflows/skry.yml already exists.") +
         " Pass --force to overwrite."
     );
     return;
   }
 
+  // Fail closed: lock the exact Skry build first (the lockfile carries its
+  // integrity hash). Without a lockfile the workflow could not install Skry
+  // safely, so nothing is written.
+  const toolDir = path.join(cwd, TOOL_DIR);
+  const staging = fs.mkdtempSync(path.join(os.tmpdir(), "skry-ci-init-"));
+  try {
+    fs.writeFileSync(path.join(staging, "package.json"), toolManifest(VERSION), "utf8");
+    const lock = spawnSync(
+      "npm",
+      ["install", "--package-lock-only", "--ignore-scripts", "--no-audit", "--no-fund"],
+      { cwd: staging, encoding: "utf8", shell: process.platform === "win32" }
+    );
+    if (lock.status !== 0 || !fs.existsSync(path.join(staging, "package-lock.json"))) {
+      console.error(
+        pc.red(`  Could not lock skry@${VERSION} from the npm registry; no files were written.`) +
+          "\n  " +
+          (lock.stderr ?? "").trim().split("\n").slice(-3).join("\n  ") +
+          `\n  Run ${pc.bold("skry ci init")} from a published Skry release (npx skry@latest ci init).`
+      );
+      process.exitCode = 1;
+      return;
+    }
+    fs.mkdirSync(toolDir, { recursive: true });
+    fs.copyFileSync(path.join(staging, "package.json"), path.join(toolDir, "package.json"));
+    fs.copyFileSync(path.join(staging, "package-lock.json"), path.join(toolDir, "package-lock.json"));
+  } finally {
+    fs.rmSync(staging, { recursive: true, force: true });
+  }
+
   fs.mkdirSync(workflowDir, { recursive: true });
-  fs.writeFileSync(workflowPath, WORKFLOW_TEMPLATE, "utf8");
-  console.log(pc.green("✓") + " wrote .github/workflows/agentlens.yml");
-  console.log(pc.dim("  Commit it and open a PR to see AgentLens CI in action."));
+  fs.writeFileSync(workflowPath, workflowTemplate(detectProjectSetup(cwd)), "utf8");
+  console.log(pc.green("✓") + " wrote .github/workflows/skry.yml");
+  console.log(pc.green("✓") + ` pinned skry@${VERSION} in .github/skry/package.json + package-lock.json`);
+
+  if (fs.existsSync(path.join(workflowDir, "agentlens.yml"))) {
+    console.log(
+      pc.yellow("  Found .github/workflows/agentlens.yml from AgentLens.") +
+        " It runs `npx agentlens`, which is an unrelated npm package — delete it."
+    );
+  }
+  console.log(pc.dim("  Commit .github/ and open a PR to see Skry CI in action."));
 }

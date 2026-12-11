@@ -7,7 +7,7 @@ import path from "node:path";
 export function createWorktree(repoRoot: string, baseSha: string): string {
   const wtPath = path.join(
     os.tmpdir(),
-    `agentlens-wt-${crypto.randomBytes(8).toString("hex")}`
+    `skry-wt-${crypto.randomBytes(8).toString("hex")}`
   );
 
   execFileSync("git", ["worktree", "add", "--detach", wtPath, baseSha], {

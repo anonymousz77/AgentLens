@@ -1,5 +1,5 @@
 /**
- * Canonical AgentLens database schema.
+ * Canonical Skry database schema.
  *
  * Kept as an inlined string (rather than a separate .sql file) so it survives
  * compilation/bundling without any runtime file-path resolution. This is the

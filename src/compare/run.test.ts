@@ -13,7 +13,7 @@ import { runCompare } from "./run";
 const repos: string[] = [];
 
 function tempRepo(): string {
-  const r = mkdtempSync(join(tmpdir(), "agentlens-compare-test-"));
+  const r = mkdtempSync(join(tmpdir(), "skry-compare-test-"));
   repos.push(r);
   return r;
 }
@@ -62,7 +62,7 @@ describe("runCompare — self-comparison guard", () => {
 // ---------------------------------------------------------------------------
 
 describe("runCompare — uninitialized DB", () => {
-  it("throws when AgentLens is not initialized", () => {
+  it("throws when Skry is not initialized", () => {
     const repo = tempRepo(); // no openDatabase called — not initialized
     expect(() => runCompare(repo, {})).toThrow(/not initialized/i);
   });

@@ -1,7 +1,7 @@
 import path from "node:path";
 import pc from "picocolors";
 import { isInitialized } from "../db/database";
-import { agentlensDir, openDatabase } from "../db/database";
+import { skryDir, openDatabase } from "../db/database";
 import { getDiff, getJudgeScoresBySession, getLatestSession, getSessionById, insertJudgeScore } from "../db/sessions";
 import { loadJudgeConfig } from "../config";
 import { selectProvider, MockProvider } from "../judge/provider";
@@ -9,7 +9,7 @@ import { judgeSession } from "../judge/judge";
 import { calibrate } from "../judge/calibrate";
 import { DEFAULT_CONFIG } from "../types";
 
-// ─── agentlens judge [--task <desc>] [sessionId] ──────────────────────────────
+// ─── skry judge [--task <desc>] [sessionId] ──────────────────────────────
 
 export async function runJudge(
   cwd: string,
@@ -17,7 +17,7 @@ export async function runJudge(
   opts: { task?: string }
 ): Promise<void> {
   if (!isInitialized(cwd)) {
-    console.error(pc.red("Not initialized. Run `agentlens init` first."));
+    console.error(pc.red("Not initialized. Run `skry init` first."));
     process.exit(1);
   }
 
@@ -28,7 +28,7 @@ export async function runJudge(
   if (!provider) {
     console.log(
       pc.yellow("No judge provider configured.") +
-        "\n\nTo enable the LLM judge, add a `judge` block to .agentlens/config.json:\n" +
+        "\n\nTo enable the LLM judge, add a `judge` block to .skry/config.json:\n" +
         pc.dim(
           JSON.stringify(
             { judge: { provider: "anthropic", model: "claude-haiku-4-5-20251001", baseURL: null } },
@@ -63,7 +63,7 @@ export async function runJudge(
     process.exit(1);
   }
 
-  const cacheDir = path.join(agentlensDir(cwd), "judge-cache");
+  const cacheDir = path.join(skryDir(cwd), "judge-cache");
 
   // Default task to the session's stored task when not explicitly passed.
   const effectiveTask = opts.task ?? session.task ?? undefined;
@@ -119,7 +119,7 @@ export async function runJudge(
   console.log(
     pc.dim(
       "Qualitative scores only — not blended into the deterministic 0-100 score.\n" +
-        "Run `agentlens judge calibrate` to measure judge reliability."
+        "Run `skry judge calibrate` to measure judge reliability."
     )
   );
 
@@ -133,7 +133,7 @@ export async function runJudge(
   db.close();
 }
 
-// ─── agentlens judge calibrate ────────────────────────────────────────────────
+// ─── skry judge calibrate ────────────────────────────────────────────────
 
 export async function runJudgeCalibrate(cwd: string): Promise<void> {
   // Load config if initialized; fall back to defaults gracefully.
@@ -157,7 +157,7 @@ export async function runJudgeCalibrate(cwd: string): Promise<void> {
   }
 
   const cacheDir = isInitialized(cwd)
-    ? path.join(agentlensDir(cwd), "judge-cache")
+    ? path.join(skryDir(cwd), "judge-cache")
     : undefined;
 
   if (usingMock) {

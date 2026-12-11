@@ -130,7 +130,7 @@ export function scorePR(repoRoot: string, opts: ScorePROptions = {}): CIPRResult
     } catch {
       console.warn(
         pc.yellow(
-          `agentlens ci: cannot resolve base ref "${effectiveBase}", falling back to clean baseline`
+          `skry ci: cannot resolve base ref "${effectiveBase}", falling back to clean baseline`
         )
       );
       baseSha = "";
@@ -144,7 +144,7 @@ export function scorePR(repoRoot: string, opts: ScorePROptions = {}): CIPRResult
         baselinePreChecks = runner(wtPath);
       } catch (e) {
         console.warn(
-          pc.yellow(`agentlens ci: worktree checks failed (${String(e)}), falling back to clean baseline`)
+          pc.yellow(`skry ci: worktree checks failed (${String(e)}), falling back to clean baseline`)
         );
       } finally {
         if (wtPath) {

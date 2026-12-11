@@ -1,5 +1,5 @@
 /**
- * Core domain types for AgentLens.
+ * Core domain types for Skry.
  * These mirror the SQLite schema (see src/db/schema.ts) one-to-one.
  */
 
@@ -64,7 +64,7 @@ export interface JudgeScore {
 }
 
 /**
- * Scoring weights. Persisted in .agentlens/config.json so users can tune them.
+ * Scoring weights. Persisted in .skry/config.json so users can tune them.
  * Used by the scoring engine (Phase 3).
  */
 export interface ScoringConfig {
@@ -102,7 +102,7 @@ export interface CiConfig {
   min_score: number;
 }
 
-export interface AgentLensConfig {
+export interface SkryConfig {
   version: number;
   scoring: ScoringConfig;
   cost: CostConfig;
@@ -110,7 +110,7 @@ export interface AgentLensConfig {
   ci: CiConfig;
 }
 
-export const DEFAULT_CONFIG: AgentLensConfig = {
+export const DEFAULT_CONFIG: SkryConfig = {
   version: 1,
   scoring: {
     base_score: 100,

@@ -42,18 +42,18 @@ export default function EmptyState() {
         <div className="space-y-1 mono-sm" style={{ color: "var(--text-muted)", lineHeight: 1.7 }}>
           <p>
             <span style={{ color: "var(--text-dim)" }}>$</span>{" "}
-            <span style={{ color: "var(--text-primary)" }}>agentlens session start</span>
+            <span style={{ color: "var(--text-primary)" }}>skry session start</span>
           </p>
           <p style={{ color: "var(--text-dim)", paddingLeft: "12px" }}>
             # let your agent work...
           </p>
           <p>
             <span style={{ color: "var(--text-dim)" }}>$</span>{" "}
-            <span style={{ color: "var(--text-primary)" }}>agentlens session end</span>
+            <span style={{ color: "var(--text-primary)" }}>skry session end</span>
           </p>
           <p>
             <span style={{ color: "var(--text-dim)" }}>$</span>{" "}
-            <span style={{ color: "var(--text-primary)" }}>agentlens dashboard</span>
+            <span style={{ color: "var(--text-primary)" }}>skry dashboard</span>
           </p>
         </div>
       </div>

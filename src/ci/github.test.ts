@@ -12,7 +12,7 @@ describe("parseGHContext", () => {
   const origEnv = { ...process.env };
 
   beforeEach(() => {
-    tmpFile = path.join(os.tmpdir(), `agentlens-test-event-${Date.now()}.json`);
+    tmpFile = path.join(os.tmpdir(), `skry-test-event-${Date.now()}.json`);
   });
 
   afterEach(() => {
@@ -54,7 +54,7 @@ describe("chooseCommentAction", () => {
   it("returns PATCH with id when marker comment exists", () => {
     const comments = [
       { id: 1, body: "unrelated comment" },
-      { id: 2, body: "<!-- agentlens-report -->\n## AgentLens CI Report" },
+      { id: 2, body: "<!-- skry-report -->\n## Skry CI Report" },
     ];
     const result = chooseCommentAction(comments);
     expect(result.action).toBe("patch");
@@ -91,7 +91,7 @@ function makeResult(overrides: Partial<CIPRResult> = {}): CIPRResult {
 describe("formatMarkdownReport", () => {
   it("contains the sticky-comment marker", () => {
     const md = formatMarkdownReport(makeResult(), true);
-    expect(md).toContain("<!-- agentlens-report -->");
+    expect(md).toContain("<!-- skry-report -->");
   });
 
   it("contains the score", () => {

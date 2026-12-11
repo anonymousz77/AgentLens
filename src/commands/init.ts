@@ -1,7 +1,7 @@
 import path from "node:path";
 import fs from "node:fs";
 import pc from "picocolors";
-import { openDatabase, agentlensDir, isInitialized } from "../db/database";
+import { openDatabase, skryDir, isInitialized } from "../db/database";
 import { DEFAULT_CONFIG } from "../types";
 
 const CONFIG_FILENAME = "config.json";
@@ -11,25 +11,25 @@ export interface InitOptions {
 }
 
 /**
- * `agentlens init` — prepare the current repo for tracking.
+ * `skry init` — prepare the current repo for tracking.
  *
- * Creates .agentlens/ with a SQLite database and a default config.json.
+ * Creates .skry/ with a SQLite database and a default config.json.
  * Idempotent unless --force is passed (which only rewrites config, never
  * touches existing session data).
  */
 export function runInit(cwd: string, opts: InitOptions = {}): void {
   const repoRoot = cwd;
-  const dir = agentlensDir(repoRoot);
+  const dir = skryDir(repoRoot);
   const configPath = path.join(dir, CONFIG_FILENAME);
 
   const alreadyInitialized = isInitialized(repoRoot);
 
   if (alreadyInitialized && !opts.force) {
     console.log(
-      pc.yellow("AgentLens is already initialized here.") +
-        `\n  ${pc.dim("db:")}     ${pc.cyan(path.join(dir, "agentlens.db"))}` +
+      pc.yellow("Skry is already initialized here.") +
+        `\n  ${pc.dim("db:")}     ${pc.cyan(path.join(dir, "skry.db"))}` +
         `\n  ${pc.dim("config:")} ${pc.cyan(configPath)}` +
-        `\n\nRun ${pc.bold("agentlens init --force")} to reset the config (session data is preserved).`
+        `\n\nRun ${pc.bold("skry init --force")} to reset the config (session data is preserved).`
     );
     return;
   }
@@ -38,7 +38,7 @@ export function runInit(cwd: string, opts: InitOptions = {}): void {
   const db = openDatabase(repoRoot);
   db.close();
 
-  // Exclude .agentlens/ from git so DB writes don't pollute session diffs.
+  // Exclude .skry/ from git so DB writes don't pollute session diffs.
   const gitignorePath = path.join(dir, ".gitignore");
   if (!fs.existsSync(gitignorePath)) {
     fs.writeFileSync(gitignorePath, "*\n");
@@ -50,10 +50,11 @@ export function runInit(cwd: string, opts: InitOptions = {}): void {
   }
 
   console.log(
-    pc.green(pc.bold("✓ AgentLens initialized")) +
+    pc.green(pc.bold("✓ Skry initialized")) +
       `\n  ${pc.dim("repo:")}   ${pc.cyan(repoRoot)}` +
-      `\n  ${pc.dim("db:")}     ${pc.cyan(path.join(dir, "agentlens.db"))}` +
+      `\n  ${pc.dim("db:")}     ${pc.cyan(path.join(dir, "skry.db"))}` +
       `\n  ${pc.dim("config:")} ${pc.cyan(configPath)}` +
-      `\n\nNext: run your coding agent, then ${pc.bold("agentlens watch")} (coming soon).`
+      `\n\nNext: ${pc.bold("skry run --agent <name> -- <agent command>")} to score one agent run,` +
+      `\n      or ${pc.bold("skry watch")} to record sessions automatically.`
   );
 }

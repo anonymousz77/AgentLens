@@ -264,16 +264,21 @@ SQLite (WAL, foreign keys) in `.skry/skry.db` via Node's built-in `node:sqlite`
 ([ADR-0003](adr/0003-local-storage-sqlite.md), driver per
 [ADR-0013](adr/0013-node-sqlite-driver.md)) — no native dependency to compile. Schema v4 adds
 `agent_usage`, `tool_calls`, `capture_events`, `check_cache`, `sync_state`.
-Migrations are forward-only, idempotent and run inside a transaction on open;
-the `meta.schema_version` row is authoritative.
+Migrations are forward-only, run inside one transaction on open, and test the
+actual table shape (`PRAGMA table_info`) rather than trusting the stored
+`meta.schema_version`, so they are idempotent even on databases whose version
+row is missing or stale.
 
-`.agentlens/` → `.skry/` migration ([ADR-0002](adr/0002-rename-to-skry.md)):
-on any command, if `.agentlens/` exists and `.skry/` does not, Skry checkpoints
-the WAL, renames the directory atomically (same filesystem), renames
-`agentlens.db` → `skry.db`, and records `migrated_from` in `meta`. If both
-exist, `.skry/` wins and a warning names the stale directory. `AGENTLENS_*`
-environment variables are honoured as fallbacks for their `SKRY_*`
-equivalents, with a one-line deprecation notice.
+All per-repository paths (database, config, active-session file, caches) come
+from one resolver, `dataDir()` in `src/db/paths.ts`, which performs the
+`.agentlens/` → `.skry/` migration ([ADR-0002](adr/0002-rename-to-skry.md))
+before anything is read. Under a lock file inside `.agentlens/`, it checkpoints
+the WAL, renames `agentlens.db` → `skry.db` *inside* the legacy directory, then
+renames the directory — the single atomic commit point, so a concurrent process
+sees either the complete old layout or the complete new one. If a file is held
+open (an old AgentLens process on Windows), nothing is copied: the legacy
+directory is used in place and the move completes on a later run. If both
+directories exist, `.skry/` wins with a one-time warning.
 
 ### 5.7 Dashboard (`dashboard/`)
 React + Vite SPA with three data modes behind one `DataSource` interface:

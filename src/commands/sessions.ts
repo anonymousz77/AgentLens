@@ -32,7 +32,7 @@ function formatStats(row: SessionListRow): string {
 export function runSessions(cwd: string, opts: { json?: boolean } = {}): void {
   if (!isInitialized(cwd)) {
     throw new Error(
-      "AgentLens is not initialized here. Run `agentlens init` first."
+      "Skry is not initialized here. Run `skry init` first."
     );
   }
 

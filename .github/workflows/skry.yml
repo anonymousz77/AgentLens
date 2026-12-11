@@ -1,11 +1,12 @@
-name: AgentLens CI
+name: Skry (dogfood)
 on:
   pull_request:
     branches: [main, master]
 jobs:
-  agentlens:
+  skry:
     runs-on: ubuntu-latest
     permissions:
+      contents: read
       pull-requests: write
     steps:
       - uses: actions/checkout@v7
@@ -16,6 +17,6 @@ jobs:
           node-version: '22'
       - run: npm ci
       - run: npm run build
-      - run: npx agentlens ci --comment
+      - run: node dist/cli/index.js ci --comment
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

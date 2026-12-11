@@ -255,7 +255,7 @@ export function runBisectSearch(
 function printBisectResult(result: BisectResult): void {
   if (result.culprit === null && result.range === null) {
     console.log(
-      pc.yellow("agentlens bisect: no regression found in the bisected range.")
+      pc.yellow("skry bisect: no regression found in the bisected range.")
     );
     return;
   }
@@ -263,7 +263,7 @@ function printBisectResult(result: BisectResult): void {
   if (result.culprit === null && result.range !== null) {
     console.log(
       pc.yellow(
-        "agentlens bisect: culprit could not be uniquely identified — skipped commits straddle the transition."
+        "skry bisect: culprit could not be uniquely identified — skipped commits straddle the transition."
       )
     );
     console.log(
@@ -331,17 +331,17 @@ export async function executeBisect(
     if (opts.json) {
       process.stdout.write(JSON.stringify({ error: msg }) + "\n");
     } else {
-      console.log(pc.yellow(`agentlens bisect: ${msg}`));
+      console.log(pc.yellow(`skry bisect: ${msg}`));
     }
     return null;
   }
 
   if (!opts.json) {
     console.log(
-      `agentlens bisect: target check: ${pc.cyan(target.kind)}  (${target.reason})`
+      `skry bisect: target check: ${pc.cyan(target.kind)}  (${target.reason})`
     );
     console.log(
-      `agentlens bisect: bisecting commits between ${pc.dim(baseSha.slice(0, 12))}..${pc.dim(finalSha.slice(0, 12))}`
+      `skry bisect: bisecting commits between ${pc.dim(baseSha.slice(0, 12))}..${pc.dim(finalSha.slice(0, 12))}`
     );
   }
 
@@ -368,7 +368,7 @@ export async function executeBisect(
         }) + "\n"
       );
     } else {
-      console.log(pc.yellow(`agentlens bisect: ${msg}`));
+      console.log(pc.yellow(`skry bisect: ${msg}`));
     }
     return null;
   }
