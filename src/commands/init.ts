@@ -1,7 +1,7 @@
 import path from "node:path";
 import fs from "node:fs";
 import pc from "picocolors";
-import { openDatabase, agentlensDir, isInitialized } from "../db/database";
+import { openDatabase, skryDir, isInitialized } from "../db/database";
 import { DEFAULT_CONFIG } from "../types";
 
 const CONFIG_FILENAME = "config.json";
@@ -19,7 +19,7 @@ export interface InitOptions {
  */
 export function runInit(cwd: string, opts: InitOptions = {}): void {
   const repoRoot = cwd;
-  const dir = agentlensDir(repoRoot);
+  const dir = skryDir(repoRoot);
   const configPath = path.join(dir, CONFIG_FILENAME);
 
   const alreadyInitialized = isInitialized(repoRoot);

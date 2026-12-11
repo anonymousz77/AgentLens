@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import pc from "picocolors";
-import { agentlensDir, isInitialized, openDatabase } from "../db/database";
+import { skryDir, isInitialized, openDatabase } from "../db/database";
 import { assertGitRepo } from "../git/snapshot";
 import { captureBaseline, finalizeSession } from "../pipeline";
 import { getChecksByPhase } from "../db/sessions";
@@ -21,7 +21,7 @@ interface ActiveSession {
 }
 
 function activePath(repoRoot: string): string {
-  return path.join(agentlensDir(repoRoot), "active.json");
+  return path.join(skryDir(repoRoot), "active.json");
 }
 
 function shortId(id: string): string {
