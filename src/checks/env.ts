@@ -2,82 +2,70 @@
  * Environment policy for child processes that run a project's checks
  * (ADR-0005). Checks inherit only what toolchains need; credentials in the
  * developer's shell are not handed to test code unless explicitly allowed.
+ *
+ * Three layers, all applied to every variable not explicitly allowed:
+ *  1. the *name* must be on a closed allow-list of known-safe variables;
+ *  2. the name must not look like a credential (defence in depth);
+ *  3. the *value* must not look like a credential (URL userinfo, known token
+ *     formats, private keys, JWTs) — e.g. `GOPROXY=https://user:pat@proxy`.
  */
 
-/** Exact variable names that are always passed through. */
-const ALLOW_EXACT = new Set([
-  "PATH",
-  "PATHEXT",
-  "HOME",
-  "USERPROFILE",
-  "HOMEDRIVE",
-  "HOMEPATH",
-  "USER",
-  "USERNAME",
-  "LOGNAME",
-  "SHELL",
-  "TMP",
-  "TEMP",
-  "TMPDIR",
-  "LANG",
-  "LANGUAGE",
-  "TZ",
-  "TERM",
-  "CI",
-  "COLORTERM",
-  "FORCE_COLOR",
-  "NO_COLOR",
-  "SYSTEMROOT",
-  "SystemRoot",
-  "SYSTEMDRIVE",
-  "WINDIR",
-  "COMSPEC",
-  "ComSpec",
-  "APPDATA",
-  "LOCALAPPDATA",
-  "PROGRAMDATA",
-  "PROGRAMFILES",
-  "PROGRAMFILES(X86)",
-  "ProgramFiles",
-  "ProgramFiles(x86)",
-  "COMMONPROGRAMFILES",
-  "NUMBER_OF_PROCESSORS",
-  "PROCESSOR_ARCHITECTURE",
-  "OS",
-  "VIRTUAL_ENV",
-  "CONDA_PREFIX",
-  "GOPATH",
-  "GOROOT",
-  "GOCACHE",
-  "GOFLAGS",
-  "GOBIN",
-  "GOENV",
-  "GOMODCACHE",
-  "GOPROXY",
-  "GOPRIVATE",
-  "GOTOOLCHAIN",
-  "CARGO_HOME",
-  "RUSTUP_HOME",
-  "JAVA_HOME",
-  "PNPM_HOME",
-  "VOLTA_HOME",
-  "NVM_DIR",
-  "UV_CACHE_DIR",
-  "PIP_CACHE_DIR",
-  "npm_config_cache",
-  "PLAYWRIGHT_BROWSERS_PATH",
-  "XDG_CACHE_HOME",
-  "XDG_CONFIG_HOME",
-  "XDG_DATA_HOME",
-  "XDG_RUNTIME_DIR",
-]);
+/** Exact variable names that may be passed through. */
+const ALLOW_EXACT = new Set(
+  [
+    // process basics
+    "PATH", "PATHEXT", "HOME", "USERPROFILE", "HOMEDRIVE", "HOMEPATH", "USER", "USERNAME", "LOGNAME",
+    "SHELL", "TMP", "TEMP", "TMPDIR", "LANG", "LANGUAGE", "TZ", "TERM", "CI", "COLORTERM",
+    "FORCE_COLOR", "NO_COLOR",
+    // Windows system
+    "SYSTEMROOT", "SYSTEMDRIVE", "WINDIR", "COMSPEC", "APPDATA", "LOCALAPPDATA", "PROGRAMDATA",
+    "PROGRAMFILES", "PROGRAMFILES(X86)", "PROGRAMW6432", "COMMONPROGRAMFILES", "COMMONPROGRAMFILES(X86)",
+    "NUMBER_OF_PROCESSORS", "PROCESSOR_ARCHITECTURE", "OS",
+    // XDG
+    "XDG_CACHE_HOME", "XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_RUNTIME_DIR",
+    // Node
+    "NODE_ENV", "NODE_OPTIONS", "NODE_PATH", "NODE_EXTRA_CA_CERTS", "NODE_NO_WARNINGS",
+    "NPM_CONFIG_CACHE", "PNPM_HOME", "VOLTA_HOME", "NVM_DIR", "PLAYWRIGHT_BROWSERS_PATH",
+    // Python
+    "PYTHONPATH", "PYTHONHOME", "PYTHONDONTWRITEBYTECODE", "PYTHONUNBUFFERED", "PYTHONIOENCODING",
+    "PYTHONHASHSEED", "PYTHONWARNINGS", "PYTHONUTF8", "VIRTUAL_ENV", "CONDA_PREFIX",
+    "UV_CACHE_DIR", "PIP_CACHE_DIR", "PYTEST_ADDOPTS", "MYPYPATH",
+    // Go (GOPROXY/GOFLAGS values are still screened below)
+    "GOPATH", "GOROOT", "GOCACHE", "GOFLAGS", "GOBIN", "GOENV", "GOMODCACHE", "GOPROXY",
+    "GOPRIVATE", "GONOSUMDB", "GOTOOLCHAIN", "GOOS", "GOARCH", "CGO_ENABLED",
+    // Rust
+    "CARGO_HOME", "CARGO_TARGET_DIR", "CARGO_TERM_COLOR", "CARGO_INCREMENTAL", "RUSTUP_HOME",
+    "RUSTUP_TOOLCHAIN", "RUSTFLAGS", "RUST_BACKTRACE", "RUST_LOG",
+    // JVM
+    "JAVA_HOME",
+  ].map((n) => n.toUpperCase())
+);
 
-/** Variable-name prefixes that toolchains use for configuration. */
-const ALLOW_PREFIX = ["LC_", "NODE_", "PYTHON", "PYTEST_", "MYPY", "RUFF_", "VITEST", "JEST_", "TS_NODE_", "RUST", "CARGO_"];
+/** Locale variables (`LC_ALL`, `LC_CTYPE`, …) are passed by prefix. */
+const ALLOW_PREFIX = ["LC_"];
 
-/** Names that look like credentials are dropped even if a prefix matches. */
-const SECRET_PATTERN =
-  /(TOKEN|SECRET|PASSWORD|PASSWD|API_?KEY|ACCESS_?KEY|PRIVATE_?KEY|CREDENTIAL|SESSION|AUTH|COOKIE|DSN|WEBHOOK)/i;
+/** Names that look like credentials. `PATH`/`PATHEXT` must not match `PAT`. */
+export const SECRET_NAME =
+  /(TOKEN|SECRET|PASS(WORD|WD|PHRASE)?|(^|_)PAT($|_)|(^|_)KEY($|_)|API_?KEY|ACCESS_?KEY|CREDENTIAL|AUTH|SESSION|COOKIE|DSN|WEBHOOK|SIGNATURE|SALT)/i;
+
+/** Values that look like credentials, whatever the variable is called. */
+const SECRET_VALUE_PATTERNS: RegExp[] = [
+  /[a-z][a-z0-9+.-]*:\/\/[^\s/@]+@/i, // URL userinfo (user:pass@ or token@)
+  /\bgh[pousr]_[A-Za-z0-9]{20,}/, // GitHub tokens
+  /\bgithub_pat_[A-Za-z0-9_]{20,}/,
+  /\bglpat-[A-Za-z0-9_-]{20,}/, // GitLab
+  /\bsk-(ant-)?[A-Za-z0-9_-]{20,}/, // OpenAI / Anthropic style
+  /\bxox[abprs]-[A-Za-z0-9-]{10,}/, // Slack
+  /\b(AKIA|ASIA)[0-9A-Z]{16}\b/, // AWS access key ids
+  /\bnpm_[A-Za-z0-9]{36}\b/,
+  /\bAIza[0-9A-Za-z_-]{35}\b/, // Google API keys
+  /-----BEGIN [A-Z ]*PRIVATE KEY-----/,
+  /\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}/, // JWT
+];
+
+export function looksLikeSecretValue(value: string): boolean {
+  return SECRET_VALUE_PATTERNS.some((re) => re.test(value));
+}
 
 export interface CheckEnvResult {
   env: NodeJS.ProcessEnv;
@@ -87,24 +75,26 @@ export interface CheckEnvResult {
 
 /**
  * Builds the environment for a check process.
- * @param allow extra variable names the user listed in `checks.env.allow`
+ * @param allow variable names the user listed in `checks.env.allow`; these
+ *   bypass all three layers because the user asked for them by name.
  */
 export function buildCheckEnv(parent: NodeJS.ProcessEnv, allow: readonly string[] = []): CheckEnvResult {
-  const extra = new Set(allow.map((a) => a.toUpperCase()));
+  const explicit = new Set(allow.map((a) => a.toUpperCase()));
   const env: NodeJS.ProcessEnv = {};
   const stripped: string[] = [];
   for (const [name, value] of Object.entries(parent)) {
     if (value === undefined) continue;
     const upper = name.toUpperCase();
-    const explicitlyAllowed = extra.has(upper);
-    const toolchain =
-      ALLOW_EXACT.has(name) || ALLOW_EXACT.has(upper) || ALLOW_PREFIX.some((p) => upper.startsWith(p));
-    if (explicitlyAllowed || (toolchain && !SECRET_PATTERN.test(upper))) {
-      env[name] = value;
-    } else {
-      stripped.push(name);
-    }
+    const passes =
+      explicit.has(upper) ||
+      ((ALLOW_EXACT.has(upper) || ALLOW_PREFIX.some((p) => upper.startsWith(p))) &&
+        !SECRET_NAME.test(upper) &&
+        !looksLikeSecretValue(value));
+    if (passes) env[name] = value;
+    else stripped.push(name);
   }
   stripped.sort();
+  // Windows: never let cmd.exe resolve executables from the current directory.
+  if (process.platform === "win32") env["NoDefaultCurrentDirectoryInExePath"] = "1";
   return { env, stripped };
 }
