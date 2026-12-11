@@ -14,7 +14,7 @@ import {
 import { listSessionsSummary, getSessionDetail, getStats } from "./read";
 
 function makeTempRepo(): string {
-  return mkdtempSync(join(tmpdir(), "agentlens-test-"));
+  return mkdtempSync(join(tmpdir(), "skry-test-"));
 }
 
 function seedSession(

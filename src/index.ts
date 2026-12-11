@@ -16,19 +16,21 @@ import { runAdapter } from "./commands/adapter";
 import { runBisect } from "./commands/bisect";
 import { runCompare, type CompareOptions } from "./compare/run";
 import type { CheckKind } from "./types";
+import { VERSION } from "./version";
+import { ENV_VARS, readIntEnv } from "./env";
 
 const program = new Command();
 
 program
-  .name("agentlens")
+  .name("skry")
   .description(
     "Observability & evaluation for AI coding agents — measure whether an agent session improved or quietly degraded your codebase."
   )
-  .version("0.0.1", "-v, --version", "print version");
+  .version(VERSION, "-v, --version", "print version");
 
 program
   .command("init")
-  .description("initialize AgentLens in the current repository")
+  .description("initialize Skry in the current repository")
   .option("-f, --force", "reset config (session data is preserved)", false)
   .action((opts: { force?: boolean }) => {
     runInit(process.cwd(), { force: opts.force });
@@ -92,13 +94,13 @@ program
   .command("watch")
   .description("watch the repo and auto-record sessions when an agent works")
   .option("--agent <name>", "name of the agent (e.g. claude-code)")
-  .option("--quiet <seconds>", "quiet period before session close (default: 45)", "45")
+  .option("--quiet <seconds>", "quiet period before session close (default: 45, env SKRY_WATCH_QUIET)")
   .action((opts: { agent?: string; quiet?: string }) => {
     runWatch(process.cwd(), {
       agent: opts.agent,
-      quiet: opts.quiet ? parseInt(opts.quiet, 10) : undefined,
+      quiet: opts.quiet ? parseInt(opts.quiet, 10) : readIntEnv(ENV_VARS.WATCH_QUIET, 45),
     }).catch((err: unknown) => {
-      console.error(pc.red("agentlens watch: " + String(err)));
+      console.error(pc.red("skry watch: " + String(err)));
       process.exit(1);
     });
   });
@@ -112,7 +114,7 @@ const judgeCmd = program
   .option("--task <description>", "task description — activates task_match scoring dimension")
   .action((sessionId: string | undefined, opts: { task?: string }) => {
     runJudge(process.cwd(), sessionId, opts).catch((err: unknown) => {
-      console.error(pc.red("agentlens judge: " + String(err)));
+      console.error(pc.red("skry judge: " + String(err)));
       process.exit(1);
     });
   });
@@ -124,7 +126,7 @@ judgeCmd
   )
   .action(() => {
     runJudgeCalibrate(process.cwd()).catch((err: unknown) => {
-      console.error(pc.red("agentlens judge calibrate: " + String(err)));
+      console.error(pc.red("skry judge calibrate: " + String(err)));
       process.exit(1);
     });
   });
@@ -139,14 +141,14 @@ const ciCmd = program
   .option("--json", "output machine-readable JSON", false)
   .action((opts: { base?: string; minScore?: string; comment?: boolean; fail?: boolean; json?: boolean }) => {
     runCI(process.cwd(), parseCICommandOpts(opts)).catch((err: unknown) => {
-      console.error(pc.red("agentlens ci: " + String(err)));
+      console.error(pc.red("skry ci: " + String(err)));
       process.exit(1);
     });
   });
 
 ciCmd
   .command("init")
-  .description("write a starter .github/workflows/agentlens.yml")
+  .description("write a starter .github/workflows/skry.yml")
   .option("-f, --force", "overwrite an existing workflow file", false)
   .action((opts: { force?: boolean }) => {
     runCIInit(process.cwd(), { force: opts.force });
@@ -196,7 +198,7 @@ program
         retries: opts.retries ? parseInt(opts.retries, 10) : 1,
         json: opts.json ?? false,
       }).catch((err: unknown) => {
-        console.error(pc.red("agentlens bisect: " + String(err)));
+        console.error(pc.red("skry bisect: " + String(err)));
         process.exit(1);
       });
     }
@@ -216,17 +218,17 @@ program
 program
   .command("dashboard")
   .description("launch the local web dashboard")
-  .option("-p, --port <number>", "port to listen on", String(4319))
+  .option("-p, --port <number>", "port to listen on (default: 4319, env SKRY_DASHBOARD_PORT)")
   .option("--demo", "show ~36 synthetic sessions instead of real DB data", false)
   .action((opts: { port?: string; demo?: boolean }) => {
     runDashboard(process.cwd(), {
-      port: opts.port ? parseInt(opts.port, 10) : undefined,
+      port: opts.port ? parseInt(opts.port, 10) : readIntEnv(ENV_VARS.DASHBOARD_PORT, 4319),
       demo: opts.demo,
     });
   });
 
 program.parseAsync(process.argv).catch((err) => {
-  console.error(pc.red("agentlens: unexpected error"));
+  console.error(pc.red("skry: unexpected error"));
   console.error(err);
   process.exit(1);
 });

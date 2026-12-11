@@ -140,7 +140,7 @@ function printTable(output: CompareOutput, pairwiseMode: boolean): void {
     ) as [AgentGroup, AgentGroup];
 
     console.log();
-    console.log(pc.bold(`AgentLens — pairwise comparison  (metric: ${metricLabel})`));
+    console.log(pc.bold(`Skry — pairwise comparison  (metric: ${metricLabel})`));
     console.log();
 
     for (const agent of [a, b]) {
@@ -211,7 +211,7 @@ function printTable(output: CompareOutput, pairwiseMode: boolean): void {
 
   // Summary table
   console.log();
-  console.log(pc.bold(`AgentLens — agent comparison  (metric: ${metricLabel})`));
+  console.log(pc.bold(`Skry — agent comparison  (metric: ${metricLabel})`));
   console.log();
 
   const col = {
@@ -291,7 +291,7 @@ export function runCompare(cwd: string, opts: CompareOptions): void {
   }
 
   if (!isInitialized(cwd)) {
-    throw new Error("AgentLens is not initialized here. Run `agentlens init` first.");
+    throw new Error("Skry is not initialized here. Run `skry init` first.");
   }
 
   const metric = opts.metric === "cost" ? "cost" : "score";
@@ -309,7 +309,7 @@ export function runCompare(cwd: string, opts: CompareOptions): void {
 
   if (groups.size === 0) {
     console.log(pc.dim("No sessions with agent_name recorded yet."));
-    console.log(pc.dim("Start a session with `agentlens session start --agent <name>` or use `agentlens run`."));
+    console.log(pc.dim("Start a session with `skry session start --agent <name>` or use `skry run`."));
     return;
   }
 

@@ -71,10 +71,10 @@ describe("schema migration v2 → v3", () => {
   let tmpDir: string;
 
   beforeEach(() => {
-    tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "agentlens-migrate-test-"));
-    // openDatabase looks for .agentlens/agentlens.db under the given repoRoot
-    fs.mkdirSync(path.join(tmpDir, ".agentlens"));
-    buildV2Db(path.join(tmpDir, ".agentlens", "agentlens.db"));
+    tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "skry-migrate-test-"));
+    // openDatabase looks for .skry/skry.db under the given repoRoot
+    fs.mkdirSync(path.join(tmpDir, ".skry"));
+    buildV2Db(path.join(tmpDir, ".skry", "skry.db"));
   });
 
   afterEach(() => {

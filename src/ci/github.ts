@@ -38,7 +38,9 @@ export function appendJobSummary(markdown: string): void {
   }
 }
 
-const COMMENT_MARKER = "<!-- agentlens-report -->";
+const COMMENT_MARKER = "<!-- skry-report -->";
+/** Marker written by AgentLens-era versions; still updated in place so a PR keeps one comment. */
+const LEGACY_COMMENT_MARKER = "<!-- agentlens-report -->";
 
 interface GHComment {
   id: number;
@@ -48,7 +50,9 @@ interface GHComment {
 export function chooseCommentAction(
   comments: GHComment[]
 ): { action: "patch"; id: number } | { action: "post" } {
-  const existing = comments.find((c) => c.body.includes(COMMENT_MARKER));
+  const existing =
+    comments.find((c) => c.body.includes(COMMENT_MARKER)) ??
+    comments.find((c) => c.body.includes(LEGACY_COMMENT_MARKER));
   if (existing) return { action: "patch", id: existing.id };
   return { action: "post" };
 }
@@ -74,7 +78,7 @@ export async function postStickyComment(
       { headers }
     );
     if (!listRes.ok) {
-      console.warn(`agentlens ci: could not list PR comments (${listRes.status})`);
+      console.warn(`skry ci: could not list PR comments (${listRes.status})`);
       return;
     }
     const comments = (await listRes.json()) as GHComment[];
@@ -86,7 +90,7 @@ export async function postStickyComment(
         { method: "PATCH", headers, body: JSON.stringify({ body }) }
       );
       if (!patchRes.ok) {
-        console.warn(`agentlens ci: could not update PR comment (${patchRes.status})`);
+        console.warn(`skry ci: could not update PR comment (${patchRes.status})`);
       }
     } else {
       const postRes = await fetch(
@@ -94,11 +98,11 @@ export async function postStickyComment(
         { method: "POST", headers, body: JSON.stringify({ body }) }
       );
       if (!postRes.ok) {
-        console.warn(`agentlens ci: could not post PR comment (${postRes.status})`);
+        console.warn(`skry ci: could not post PR comment (${postRes.status})`);
       }
     }
   } catch (e) {
-    console.warn(`agentlens ci: comment error — ${String(e)}`);
+    console.warn(`skry ci: comment error — ${String(e)}`);
   }
 }
 
@@ -113,7 +117,7 @@ export function formatMarkdownReport(result: CIPRResult, pass: boolean): string 
 
   const lines: string[] = [
     COMMENT_MARKER,
-    "## AgentLens CI Report",
+    "## Skry CI Report",
     "",
     `${badge} &nbsp; Score: **${result.score}/100** &nbsp; Mode: ${modeNote}`,
     "",

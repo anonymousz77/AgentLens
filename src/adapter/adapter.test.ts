@@ -2,10 +2,10 @@ import { describe, it, expect } from "vitest";
 import { generateAdapterRecipe } from "../commands/adapter";
 
 describe("generateAdapterRecipe", () => {
-  it("aider recipe is non-empty and contains agentlens run", () => {
+  it("aider recipe is non-empty and contains skry run", () => {
     const recipe = generateAdapterRecipe("aider");
     expect(recipe.length).toBeGreaterThan(0);
-    expect(recipe).toContain("agentlens run");
+    expect(recipe).toContain("skry run");
   });
 
   it("aider recipe references the aider tool", () => {
@@ -18,10 +18,10 @@ describe("generateAdapterRecipe", () => {
     expect(recipe).toContain("TEMPLATE");
   });
 
-  it("claude-code recipe is non-empty and contains agentlens run", () => {
+  it("claude-code recipe is non-empty and contains skry run", () => {
     const recipe = generateAdapterRecipe("claude-code");
     expect(recipe.length).toBeGreaterThan(0);
-    expect(recipe).toContain("agentlens run");
+    expect(recipe).toContain("skry run");
   });
 
   it("claude-code recipe includes a TEMPLATE notice", () => {
@@ -32,7 +32,7 @@ describe("generateAdapterRecipe", () => {
   it("unknown tool returns a non-empty generic recipe", () => {
     const recipe = generateAdapterRecipe("some-unknown-tool");
     expect(recipe.length).toBeGreaterThan(0);
-    expect(recipe).toContain("agentlens run");
+    expect(recipe).toContain("skry run");
     expect(recipe).toContain("some-unknown-tool");
   });
 

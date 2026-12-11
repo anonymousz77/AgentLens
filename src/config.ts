@@ -4,7 +4,7 @@ import { DEFAULT_CONFIG } from "./types";
 import type { CiConfig, CostConfig, JudgeConfig, ScoringConfig } from "./types";
 
 export function loadScoringConfig(repoRoot: string): ScoringConfig {
-  const configPath = path.join(repoRoot, ".agentlens", "config.json");
+  const configPath = path.join(repoRoot, ".skry", "config.json");
 
   if (!fs.existsSync(configPath)) {
     return { ...DEFAULT_CONFIG.scoring };
@@ -44,7 +44,7 @@ export function loadScoringConfig(repoRoot: string): ScoringConfig {
 }
 
 export function loadCostConfig(repoRoot: string): CostConfig {
-  const configPath = path.join(repoRoot, ".agentlens", "config.json");
+  const configPath = path.join(repoRoot, ".skry", "config.json");
 
   if (!fs.existsSync(configPath)) {
     return { ...DEFAULT_CONFIG.cost };
@@ -81,7 +81,7 @@ export function loadCostConfig(repoRoot: string): CostConfig {
 }
 
 export function loadCiConfig(repoRoot: string): CiConfig {
-  const configPath = path.join(repoRoot, ".agentlens", "config.json");
+  const configPath = path.join(repoRoot, ".skry", "config.json");
 
   if (!fs.existsSync(configPath)) {
     return { ...DEFAULT_CONFIG.ci };
@@ -118,7 +118,7 @@ export function loadCiConfig(repoRoot: string): CiConfig {
 }
 
 export function loadJudgeConfig(repoRoot: string): JudgeConfig {
-  const configPath = path.join(repoRoot, ".agentlens", "config.json");
+  const configPath = path.join(repoRoot, ".skry", "config.json");
 
   if (!fs.existsSync(configPath)) {
     return { ...DEFAULT_CONFIG.judge };
