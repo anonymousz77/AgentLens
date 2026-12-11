@@ -1,0 +1,503 @@
+# Skry — System Design
+
+> Skry (formerly AgentLens) measures whether an AI coding-agent session left a
+> codebase better or quietly worse, and what it cost. This document is the
+> engineering design of record. Decisions with real alternatives are recorded
+> as ADRs in [`docs/adr/`](adr/); this document links to them instead of
+> repeating them.
+
+| | |
+|---|---|
+| Status | Accepted — living document, updated with each architectural change |
+| Scope | CLI + local store, capture sources, check engine, scoring, dashboard, Skry Cloud |
+| Audience | Contributors, reviewers, operators of a self-hosted Skry Cloud |
+
+---
+
+## 1. Problem
+
+Coding agents (Claude Code, Codex CLI, Gemini CLI, Cursor, Aider) now write a
+large share of code. Their failure mode is silent: a session "finishes", the
+agent reports success, and only later does someone notice that two tests went
+red, a type error was suppressed, or the session burned $14 of tokens on a
+two-line fix. Teams have no per-session record of **quality delta** (did the
+project's own checks get better or worse?) joined with **effort** (tokens,
+cost, tool calls, wall time).
+
+Skry answers three questions for every agent session:
+
+1. **Quality** — what happened to the project's own tests, type-checker and
+   linter between the start and the end of the session? (0–100 score with an
+   itemised breakdown.)
+2. **Attribution** — which change introduced a regression? (diff-hunk
+   attribution inside a session; `O(log n)` bisection across commits.)
+3. **Effort** — how many tokens, dollars, tool calls and minutes did it take?
+   (read from the agent's own records, never guessed when real data exists.)
+
+## 2. Goals and non-goals
+
+### Goals
+- **G1 Zero-config local value.** `npx skry init` then a real score on the
+  user's own repo in under a minute; no account, no network.
+- **G2 Real capture.** Session boundaries and effort come from the agent's own
+  surfaces (Claude Code hooks/transcripts/OpenTelemetry, Codex/Gemini rollouts,
+  Cursor hooks, Aider history). The git-diff estimate is the fallback, and is
+  labelled as an estimate.
+- **G3 Deterministic, explainable scoring.** Same inputs → same score, with a
+  breakdown a reviewer can audit. Weights are user-configurable.
+- **G4 Safe by default.** Skry runs the project's own commands; it must never
+  corrupt the repo, leak credentials to child processes it does not need to,
+  or expose local data to the network.
+- **G5 Optional team mode.** `skry push` syncs *summaries* (never source code by
+  default) to a self-hostable Skry Cloud with per-org isolation.
+- **G6 Fast enough to be invisible.** Hooks fire on every agent turn; their
+  overhead and the check pipeline have explicit budgets (§9).
+
+### Non-goals
+- Replacing CI. Skry's CI mode gates on the *delta* a change introduces; it is
+  not a test runner.
+- Judging code quality with an LLM by default. The LLM judge is opt-in, stored
+  separately and never blended into the deterministic score (see §5.8).
+- Capturing prompt or response text. Skry records counts, timings, tool names
+  and costs. Prompt text is never persisted by the capture layer.
+- Hosting a multi-tenant SaaS with billing. Skry Cloud is self-hostable team
+  infrastructure; the public deployment exists to demonstrate it.
+
+## 3. Current state (audit of `main` @ a845542, 2026-12-11)
+
+| Area | Finding | Resolution |
+|---|---|---|
+| Build/test | `tsc` clean, 25 files / 252 tests pass | Kept; CI added (PR #1) |
+| CI | Only workflow ran the tool's own PR scoring; no tests/typecheck; Node 20 (EOL) | `ci.yml` test gate; OS × Node matrix |
+| Naming | README quickstart `npx agentlens init` installs an unrelated npm package | Rename to Skry, publish `skry` ([ADR-0002](adr/0002-rename-to-skry.md)) |
+| Parsers | pytest summary read positionally (failed-first output mis-parsed); vitest same defect | Fixed by name (PR #2 for pytest; vitest in parser hardening) |
+| Check runner | Sequential `spawnSync(shell:true)`, full environment inherited, no cancellation | Async pool + sandbox policy ([ADR-0005](adr/0005-check-execution-pool-and-sandbox.md)) |
+| Local API | `Access-Control-Allow-Origin: *` on `localhost:4319` lets any website read session data; no Host check (DNS rebinding) | Same-origin only, Host allow-list (§10) |
+| Static server | Traversal guard uses bare `startsWith` (sibling-prefix bypass), no URI decoding | `path.relative` containment check, decode + reject NUL |
+| Cost | Diff-size heuristic unless tokens passed by hand | Real usage from transcripts/OTLP ([ADR-0004](adr/0004-layered-session-capture.md)) |
+| Dashboard API | `listSessionsSummary` runs one regressions query per session (N+1) | Single aggregate query + pagination |
+| Repo hygiene | No LICENSE file, no SECURITY/CONTRIBUTING/CHANGELOG, no templates | Added |
+
+## 4. System context
+
+```
+                        ┌───────────────────────────── developer machine ─────────────────────────────┐
+                        │                                                                            │
+  Claude Code ──hooks──▶│  skry hook <event>  ──┐                                                     │
+  (stdin JSON)          │                        │                                                    │
+  Claude Code ──OTLP───▶│  skry otel (127.0.0.1:4318) ─┐                                              │
+  (http/json|protobuf)  │                        │     │                                              │
+  ~/.claude/projects ──▶│  transcript reader ────┼─────┼──▶  Capture normaliser ──▶ SQLite (.skry/)  │
+  ~/.codex/sessions  ──▶│  codex / gemini /      │     │          │                       ▲   │       │
+  ~/.gemini/tmp      ──▶│  aider readers ────────┘     │          │                       │   │       │
+  Cursor hooks.json  ──▶│  skry hook --source cursor ──┘          ▼                       │   ▼       │
+                        │                                 Session lifecycle ──▶ Check engine │ Dashboard│
+  git working tree  ◀──▶│  snapshot / diff (git plumbing)   (start/finalize)   (pool+sandbox)│ :4319    │
+                        │                                                                │  │          │
+                        │  skry push ── summaries only, redacted ────────────────────────┼──┘          │
+                        └────────────────────────────────────────────────────────────────┼─────────────┘
+                                                                                         │ HTTPS, Bearer API key
+                                                    ┌──────────────── Skry Cloud ─────────▼──────────────┐
+                                                    │ Vercel Functions  POST /api/v1/ingest              │
+                                                    │   validate → auth (hashed key) → rate limit →      │
+                                                    │   idempotent upsert                                │
+                                                    │ Supabase Postgres (RLS per org, pg_cron retention) │
+                                                    │ Org dashboard (same React UI, Supabase Auth + RLS) │
+                                                    │ Sentry (API + dashboard errors, traces)            │
+                                                    └────────────────────────────────────────────────────┘
+```
+
+**Trust boundaries** (numbered for the threat model in §10):
+- **TB1** agent process → Skry (hook stdin, transcript files, OTLP requests).
+- **TB2** Skry → child processes it spawns (project test/type/lint commands).
+- **TB3** browser → local dashboard server (`127.0.0.1:4319`).
+- **TB4** developer machine → Skry Cloud (public internet).
+- **TB5** org member's browser → Supabase (RLS is the only gate).
+
+## 5. Components
+
+### 5.1 CLI (`src/cli`, `src/commands`)
+A thin `commander` front-end. Every command is a function taking `(cwd, options)`
+and returning data; printing is separate so commands are testable and callable
+from the library API. Heavy subsystems (dashboard server, OTLP receiver, judge,
+cloud client) are loaded with dynamic `import()` so `skry hook` and
+`skry --version` pay only for what they use (§9).
+
+Public surface (`skry --help`):
+
+| Command | Purpose |
+|---|---|
+| `init` | Create `.skry/` (DB, config, `.gitignore`), migrating `.agentlens/` if present |
+| `session start/end` | Manual session boundaries |
+| `run --agent X -- cmd` | Wrap any CLI agent: baseline → run → finalize |
+| `watch` | File-activity boundaries with a quiet period |
+| `hooks install/uninstall/status` | Install Claude Code (and Cursor) hooks |
+| `hook <event>` | Hook entry point (reads event JSON on stdin) |
+| `ingest <source>` | Import sessions from Claude Code, Codex, Gemini, Aider records |
+| `otel serve` | Local OTLP/HTTP receiver for Claude Code metrics + events |
+| `check`, `score`, `sessions`, `stats`, `compare` | Inspect |
+| `bisect <session>` | Find the first commit that introduced a check regression |
+| `ci`, `ci init` | Score a PR and gate the build |
+| `judge`, `judge calibrate` | Optional LLM judge |
+| `dashboard [--demo]` | Local web UI |
+| `push`, `cloud login/status` | Skry Cloud sync |
+| `doctor` | Environment diagnostics (detected checks, hook status, versions) |
+
+### 5.2 Session lifecycle and git capture (`src/pipeline.ts`, `src/git`)
+A session is the interval between a **baseline** and a **finalize**:
+
+1. **Baseline**: write a snapshot commit of the working tree (including
+   untracked, non-ignored files) using a *temporary index file*
+   (`GIT_INDEX_FILE`), so the user's real index and branch are never touched;
+   run checks; store `phase='baseline'` results.
+2. **Finalize**: snapshot again, `git diff s0 s1` (numstat + patch), run checks,
+   compute score and regressions, resolve effort (§5.3), store in one
+   transaction.
+
+Snapshot commits are dangling objects (no ref), so they cost nothing and are
+reclaimed by `git gc`. Boundary sources, in priority order:
+
+| Source | Start | End | Agent identity |
+|---|---|---|---|
+| Claude Code hooks | `SessionStart` | `Stop` (turn end) / `SessionEnd` | `session_id` from hook input |
+| Cursor hooks | `sessionStart` | `stop` / `sessionEnd` | `conversation_id` |
+| `skry run` | before spawn | child exit | `--agent` |
+| `skry session start/end` | manual | manual | `--agent` |
+| `skry watch` | first file event | quiet period (default 45 s) | `--agent` or `watch` |
+
+A Claude Code session spans many turns. `hooks.granularity` chooses what a
+Skry session is: `session` (default — baseline at `SessionStart`, finalize at
+`SessionEnd`) or `turn` (baseline at `UserPromptSubmit`, finalize at `Stop`,
+giving one score per task at the cost of a check run per turn). A session that
+never ended (agent crash) is finalised when the next one starts in the same
+repository.
+
+Hooks must return quickly, but checks take seconds to minutes, and the agent
+starts editing immediately. So the hook does only the cheap, synchronous part —
+write the snapshot commit `s0` (tens of milliseconds) — and hands the rest to a
+detached worker. The worker runs the baseline checks against a **detached
+worktree of `s0`**, not the live tree, so the agent's edits cannot leak into
+the baseline. Dependency directories (`node_modules`, `.venv`, `venv`) are
+linked into the worktree rather than reinstalled. The check cache (§5.4) makes
+the common case free: the baseline of a session usually equals the final state
+of the previous one, which was already checked.
+
+Snapshots seed the temporary index from the real `.git/index`, so `git add -A`
+re-hashes only files whose stat data changed instead of the whole tree.
+
+### 5.3 Effort capture: transcripts, OTLP, adapters (`src/capture`)
+All sources normalise into one model ([ADR-0004](adr/0004-layered-session-capture.md)):
+
+```ts
+interface AgentUsage {
+  source: "claude-code-transcript" | "claude-code-otel" | "codex" | "gemini" |
+          "cursor-hooks" | "aider" | "manual" | "diff-estimate";
+  agentSessionId: string | null;   // the agent's own id
+  model: string | null;            // dominant model by output tokens
+  inputTokens: number; outputTokens: number;
+  cacheReadTokens: number; cacheWriteTokens: number;
+  costUsd: number | null;          // null when not derivable — never invented
+  costSource: "reported" | "priced" | "estimated" | null;
+  toolCalls: ToolCallStat[];       // name, count, errors, total duration
+  startedAt: string | null; endedAt: string | null; activeMs: number | null;
+}
+```
+
+| Source | Location / transport | What it yields | Notes |
+|---|---|---|---|
+| Claude Code transcript | `~/.claude/projects/<cwd-slug>/<session_id>.jsonl` (+ `<id>/subagents/*.jsonl`) | per-request usage, model, tool_use / tool_result, timestamps | One API response is split across several lines that **repeat the same `message.id` and `usage`** — usage is de-duplicated by `message.id` or it is double-counted. Subagent transcripts are included. |
+| Claude Code OTLP | `POST /v1/metrics`, `/v1/logs` on `127.0.0.1:4318`, `http/json` or `http/protobuf` | `claude_code.cost.usage`, `claude_code.token.usage` (type = input/output/cacheRead/cacheCreation), `api_request` / `tool_result` events with `session.id` | Cost is Claude Code's own `cost_usd` (`costSource: "reported"`). |
+| Codex CLI | `~/.codex/sessions/YYYY/MM/DD/rollout-*.jsonl` | `token_count` events (`last_token_usage` deltas; `total_token_usage` is cumulative), `token_usage_record`, `function_call` / `custom_tool_call` / `local_shell_call` items, `turn_context.model` | Totals summed from per-response usage, never from repeated cumulative snapshots. |
+| Gemini CLI | `~/.gemini/tmp/<project_hash>/chats/session-*.jsonl` (legacy `.json`) | per-message `tokens {input, output, cached, thoughts, tool, total}`, `toolCalls[]`, `model` | JSONL is append-only: first line = metadata, later lines with the same message `id` replace earlier ones, `{"$set":…}` updates metadata, `{"$rewindTo": id}` truncates. |
+| Cursor | `.cursor/hooks.json` → `skry hook --source cursor` | session boundaries, `postToolUse` tool name + duration, `afterFileEdit` | Cursor does not expose token usage locally; tokens/cost stay `null` (not estimated) and the UI says so. |
+| Aider | `<repo>/.aider.chat.history.md` | per-message `Tokens: N sent, M received. Cost: $a message, $b session.`, sessions delimited by `# aider chat started at …` | Handles `1,234` and `1.2k` forms. |
+
+Precedence when several sources describe the same session: OTLP-reported cost
+> transcript-priced cost > manual tokens > diff estimate. Token counts prefer
+the transcript (complete) over OTLP (sampled on an export interval). The
+`costSource` column makes the provenance visible in every view.
+
+Pricing (`src/capture/pricing.ts`) is a versioned table per model id with
+input / output / cache-read / cache-write rates; unknown models yield
+`costUsd: null` rather than a guess.
+
+### 5.4 Check engine (`src/checks`)
+- **Detection** finds test / type / lint commands per ecosystem (JS/TS:
+  vitest, jest, tsc, eslint; Python: pytest, mypy, ruff; Go: `go test`,
+  `go vet`; Rust: `cargo test`, `cargo clippy`), overridable in config.
+- **Execution** ([ADR-0005](adr/0005-check-execution-pool-and-sandbox.md)): an
+  async pool runs the detected checks concurrently (default concurrency
+  `min(3, cpus-1)`), each with a timeout, an output cap (10 MiB, tail-kept),
+  process-tree kill on timeout/cancel, and an `AbortSignal` wired to Ctrl+C.
+  Commands are spawned **without a shell** (argv arrays, Windows `.cmd` shims
+  resolved explicitly), with an **environment allow-list** (PATH, HOME, locale,
+  toolchain variables; secrets such as `*_TOKEN`, `*_KEY`, `AWS_*`,
+  `ANTHROPIC_API_KEY` removed unless allow-listed in config). Optional
+  OS-level network isolation where the platform provides it (Linux
+  `unshare -n`, macOS `sandbox-exec`) via `checks.sandbox.network: "deny"`.
+- **Parsing**: pure functions `(output, exitCode) → {passed, failed, total,
+  coverage_pct}`; counts read by name, never by position; unknown output with
+  non-zero exit → one synthetic failure (so a crashed runner is never scored
+  as clean).
+- **Cache and incremental** ([ADR-0006](adr/0006-content-addressed-check-cache.md)):
+  results are cached under the key `sha256(treeSha, command, toolchain
+  fingerprint)`; the snapshot tree SHA makes the key content-addressed, so
+  `watch` re-baselines, CI re-runs and bisect revisits are free. ESLint and
+  Ruff (file-local tools) run incrementally on changed files and merge with
+  cached per-file counts; tests and type checks are whole-tree only.
+
+### 5.5 Scoring, regressions, bisection (`src/scoring`, `src/bisect`)
+Score = clamp(0, 100, `base` + Σ adjustments), adjustments from test
+regressions (green→red, when the suite did not shrink), new failures, build
+break (suite produced zero results after a passing baseline), coverage delta,
+type-error delta and lint-error delta; weights in `.skry/config.json`.
+Breakdown items are sorted for determinism. Regressions are attributed to the
+most plausible file and first hunk in the session diff (test files for test
+regressions, source files otherwise).
+
+Bisection binary-searches `good..bad` commits in a **detached worktree** (the
+user's checkout is never touched), re-running only the regressed check kind,
+with retries to absorb flaky tests. Probes ≤ ⌈log₂ n⌉ + 1.
+
+### 5.6 Storage (`src/db`)
+SQLite (WAL, foreign keys) in `.skry/skry.db` via `better-sqlite3`
+([ADR-0003](adr/0003-local-storage-sqlite.md)). Schema v4 adds
+`agent_usage`, `tool_calls`, `capture_events`, `check_cache`, `sync_state`.
+Migrations are forward-only, idempotent and run inside a transaction on open;
+the `meta.schema_version` row is authoritative.
+
+`.agentlens/` → `.skry/` migration ([ADR-0002](adr/0002-rename-to-skry.md)):
+on any command, if `.agentlens/` exists and `.skry/` does not, Skry checkpoints
+the WAL, renames the directory atomically (same filesystem), renames
+`agentlens.db` → `skry.db`, and records `migrated_from` in `meta`. If both
+exist, `.skry/` wins and a warning names the stale directory. `AGENTLENS_*`
+environment variables are honoured as fallbacks for their `SKRY_*`
+equivalents, with a one-line deprecation notice.
+
+### 5.7 Dashboard (`dashboard/`)
+React + Vite SPA with three data modes behind one `DataSource` interface:
+`local` (served by `skry dashboard` from the CLI's own HTTP server, reading the
+local DB), `demo` (deterministic synthetic data, no backend — the public demo)
+and `cloud` (Supabase client with the signed-in user's JWT; RLS decides what
+is visible). Views degrade honestly when a mode lacks data (Cloud never has
+diffs because source is never uploaded).
+
+### 5.8 LLM judge (`src/judge`)
+Opt-in qualitative scoring (readability, scope discipline, task match) with a
+provider abstraction (Anthropic, any OpenAI-compatible endpoint incl. local
+Ollama, deterministic mock), response cache keyed by diff + prompt + model,
+strict JSON validation with one corrective retry, and a calibration command
+that reports agreement against hand-labelled fixtures. Judge scores are stored
+separately and never change the deterministic score.
+
+### 5.9 CI mode (`src/ci`)
+`skry ci` scores HEAD against the merge base inside a temporary worktree,
+prints/posts a sticky PR comment, and exits non-zero when the score is below
+`--min-score` or a critical regression exists. `skry ci init` writes a
+workflow that pins the `skry` package (not an unscoped name).
+
+### 5.10 Skry Cloud (`cloud/`)
+Optional, self-hostable ([ADR-0007](adr/0007-cloud-vercel-supabase.md),
+[ADR-0008](adr/0008-summaries-only-sync.md),
+[ADR-0009](adr/0009-rate-limiting-and-idempotency-in-postgres.md)).
+
+**Push client** (`skry push`): selects local sessions whose content hash
+differs from `sync_state`, maps them to `CloudSessionSummary` (scores, check
+counts, diff *statistics*, effort, agent, model, timestamps, regression
+descriptions without file paths), applies redaction, sends batches of ≤ 100
+with an `Idempotency-Key` derived from the batch contents, retries 429/5xx
+with exponential backoff + full jitter honouring `Retry-After`, and records
+acknowledged hashes. Never sent by default: patches, raw check output, file
+paths, repo paths, task text (sent only after secret-pattern redaction when
+`cloud.include.task` is enabled).
+
+**Ingestion API** (Vercel Function, Node runtime, `POST /api/v1/ingest`):
+1. Reject bodies > 1 MiB; parse; validate with a strict schema (unknown keys
+   rejected, numeric bounds).
+2. Authenticate `Authorization: Bearer skry_<prefix>_<secret>`: look up the
+   row by public prefix, compare `sha256(secret)` in constant time; revoked
+   keys fail.
+3. Rate limit per key with a Postgres token bucket (atomic `UPDATE … RETURNING`
+   in one RPC); 429 + `Retry-After` when empty.
+4. Idempotency: `(org_id, idempotency_key)` receipt table; a replay returns the
+   stored response without re-writing.
+5. Upsert sessions `ON CONFLICT (org_id, id) DO UPDATE … WHERE content_hash IS
+   DISTINCT FROM excluded.content_hash` — retried or overlapping batches are
+   harmless.
+6. Respond `{accepted, unchanged, rejected[]}`; errors and traces go to Sentry.
+
+**Database**: `orgs`, `org_members`, `api_keys` (prefix + hash only),
+`cloud_sessions`, `ingest_receipts`, `rate_limit_buckets`. RLS on every table;
+members read their orgs' sessions; only the service role writes sessions; API
+keys are created through a `SECURITY DEFINER` RPC that returns the plaintext
+once. Retention: a daily `pg_cron` job deletes sessions older than the org's
+`retention_days` (default 90) and receipts older than 7 days.
+
+**Org dashboard**: the same dashboard build in `cloud` mode, Supabase Auth
+(email magic link), plus a public read-only demo org fed by real `skry push`
+runs of this repository.
+
+## 6. Data model
+
+### 6.1 Local (SQLite, schema v4)
+
+| Table | Key columns | Notes |
+|---|---|---|
+| `sessions` | id, repo_path, agent_name, agent_session_id, started_at, ended_at, git_base_sha, git_head_sha, score, tokens, cost_usd, cost_estimated, cost_source, task | `agent_session_id` unique per source |
+| `diffs` | session_id, files_changed, lines_added, lines_removed, patch | patch stays local forever |
+| `checks` | session_id, kind, phase, passed, failed, total, coverage_pct, runtime_ms, raw_output, cached | |
+| `regressions` | session_id, description, file, hunk, severity | |
+| `judge_scores` | session_id, dimension, score, confidence, rationale | |
+| `agent_usage` | session_id, source, model, input/output/cache tokens, cost_usd, cost_source, active_ms | one row per source |
+| `tool_calls` | session_id, tool_name, calls, errors, total_ms | aggregated, no arguments |
+| `capture_events` | id, source, agent_session_id, event, received_at, payload_digest | hook/OTLP audit trail, bounded |
+| `check_cache` | key, kind, result_json, created_at | LRU-pruned |
+| `sync_state` | session_id, content_hash, pushed_at | |
+
+### 6.2 Cloud (Postgres)
+`cloud_sessions(org_id, id, agent_name, model, started_at, ended_at, score,
+checks jsonb, diff_stats jsonb, usage jsonb, tool_calls jsonb, regressions
+jsonb, task_redacted, repo_fingerprint, content_hash, ingested_at,
+updated_at)`; primary key `(org_id, id)`; index `(org_id, started_at desc)`.
+`repo_fingerprint` is `sha256` of the normalised remote URL so sessions can be
+grouped by repository without storing its name.
+
+## 7. Key flows
+
+**Claude Code session with hooks**
+1. `SessionStart` → `skry hook session-start` reads stdin JSON, records the
+   event, spawns a *detached* `skry internal baseline --agent-session <id>`
+   and exits (< budget). The detached process snapshots + runs checks.
+2. Turns proceed; `Stop` hooks append a `capture_events` row (async hook).
+3. `SessionEnd` → detached `skry internal finalize`: waits for any baseline
+   still running (lock file), snapshots, runs checks, scores, then parses the
+   transcript at `transcript_path` for usage/tool calls and stores both.
+
+**Push**: `skry push` → select changed sessions → redact → batch → POST with
+Idempotency-Key → on 2xx mark `sync_state`; on 429/5xx back off; on 4xx
+report the rejected ids and stop (never loop on a client error).
+
+## 8. Failure modes
+
+| Failure | Effect | Handling |
+|---|---|---|
+| Test command hangs | Session never finalises | Per-check timeout (default 5 min) → process-tree kill → check recorded as timed-out failure |
+| User hits Ctrl+C mid-check | Orphaned children | AbortSignal → kill tree → partial session marked `aborted`, no score |
+| Agent crashes, no `SessionEnd` | Dangling baseline | Next `SessionStart` for the repo finalises the stale session first |
+| Transcript missing or still being written | No usage | Retry read on finalize; fall back to OTLP or estimate; `cost_source` says which |
+| Transcript format drift | Wrong numbers | Strict per-line schema; unknown line types skipped and counted; contract tests on recorded fixtures fail loudly in CI |
+| Two Skry processes write the DB | `SQLITE_BUSY` | WAL + `busy_timeout`; finalize/baseline serialised by a per-repo lock file |
+| Worktree cleanup follows a linked `node_modules` and deletes the real one | Data loss in the user's checkout | Links are removed with `unlink` before the worktree is deleted; integration test asserts the source directory survives on all three OSes |
+| Hook throws | Agent shows a hook error | Hook entry catches everything, logs to `.skry/logs/hooks.log`, always exits 0 |
+| OTLP payload malformed or huge | Receiver DoS | 4 MiB body limit, 400 on decode failure, bound to 127.0.0.1 |
+| `.agentlens` → `.skry` rename across devices | Migration fails | Fallback copy + verify + keep source, then warn |
+| Cloud unreachable | Push fails | Local data unaffected; retry with backoff; state only advances on 2xx |
+| Duplicate/overlapping batches | Double counting | Idempotency receipts + content-hash upsert |
+| Supabase outage | Ingest 5xx | Client retries; API returns 503 with `Retry-After`; Sentry alert |
+| Leaked API key | Unauthorised writes to one org | Keys are per-org, revocable, hashed at rest; rate limit caps blast radius |
+
+## 9. Performance budgets
+
+Measured by committed benchmarks (`bench/`, results in `bench/results/`) on
+the CI runner and the reference laptop; a budget that is not met is reported
+as such, not silently relaxed.
+
+| Path | Budget | How measured |
+|---|---|---|
+| `skry hook <event>` wall time (hook returns to agent) | p95 ≤ 250 ms (Node cold start dominated) | `bench/hook.bench.ts`, 50 runs |
+| Transcript ingest throughput | ≥ 20 MB/s single core | `bench/ingest.bench.ts` on a generated 50 MB transcript |
+| `computeScore` + `detectRegressions` | p95 ≤ 2 ms per session (1 MiB patch) | `bench/scoring.bench.ts`, 10k iterations |
+| Bisection on a 1,000-commit repo | ≤ 11 probes; wall time reported | `bench/bisect.bench.ts` with a generated repo |
+| Dashboard `/api/sessions` with 10k sessions | p95 ≤ 50 ms | `bench/api.bench.ts` |
+| Cloud ingest, 50-session batch | p95 ≤ 800 ms at 10 req/s sustained | k6 (`cloud/load/ingest.k6.js`), results committed |
+
+## 10. Security and threat model
+
+Assets: source code and patches (local only), check output (local only),
+session summaries (local; cloud when pushed), API keys, org membership.
+
+| # | Boundary | Threat (STRIDE) | Mitigation |
+|---|---|---|---|
+| T1 | TB2 | Child test process reads developer secrets from env (I) | Env allow-list; secrets stripped by default; documented opt-in |
+| T2 | TB2 | Malicious repo's tests run arbitrary code (E) | Inherent — Skry runs *your* commands, exactly as `npm test` would. Documented; optional network deny; never run checks on untrusted PRs without the CI sandbox (`pull_request` not `pull_request_target`) |
+| T3 | TB2 | Shell injection via detected command strings (T) | No shell; argv arrays; config commands parsed into argv, not passed to a shell |
+| T4 | TB3 | Any website reads `localhost:4319/api/*` (I) | No CORS headers; `Host` must be `localhost`/`127.0.0.1:<port>` (DNS-rebinding guard); bound to 127.0.0.1 |
+| T5 | TB3 | Path traversal from static server (I) | Decoded path, NUL rejected, `path.relative` containment |
+| T6 | TB1 | Forged hook/OTLP input (S/T) | Local-only listener; inputs schema-validated; transcript paths must resolve under the Claude config directory (`$CLAUDE_CONFIG_DIR` or `~/.claude`) |
+| T7 | TB4 | Source code leaves the machine (I) | Summaries-only schema enforced by the server (unknown keys rejected) and the client; redaction; `--dry-run` shows exactly what would be sent |
+| T8 | TB4 | API key theft from DB dump (I) | Only `sha256(secret)` + public prefix stored; constant-time compare |
+| T9 | TB4 | Ingest flooding (D) | Per-key token bucket, body limit, batch cap, Vercel platform DDoS protection |
+| T10 | TB5 | Cross-org data access (I) | RLS on every table, tested with per-role SQL tests; service role key only server-side |
+| T11 | Supply chain | Compromised publish (T) | npm trusted publishing (OIDC, no long-lived token) with provenance; SBOM; lockfile; `npm audit` + CodeQL in CI |
+| T12 | Git | Skry corrupts repo state (T) | Temp index file for snapshots, detached worktrees for bisect/CI, never writes refs |
+
+## 11. Observability
+
+- **Local**: `--verbose` / `SKRY_LOG=debug` structured logs to stderr;
+  `.skry/logs/hooks.log` (rotated at 1 MiB) for hook/OTLP activity because
+  hooks have no visible terminal; `skry doctor` reports detection, hook
+  installation, DB schema version, last capture per source.
+- **Cloud**: Sentry for the API (errors + traces, release tagged with the git
+  SHA) and the dashboard (errors, no session replay of org data); structured
+  JSON logs per request (`request_id`, org id, batch size, accepted, latency);
+  `GET /api/v1/health` checks DB reachability.
+
+## 12. Testing strategy
+
+| Layer | Tooling | Gate |
+|---|---|---|
+| Unit | Vitest | every PR |
+| Property | fast-check: score bounds/monotonicity/determinism, parsers total on arbitrary input, migration idempotence | every PR |
+| Contract | Recorded, anonymised fixtures for each capture source; schema snapshots | every PR |
+| Integration | Real git repos in temp dirs; real child processes (timeouts, kill, env scrub) | every PR, 3 OS |
+| E2E | Playwright against the built dashboard (demo + local server) | every PR |
+| Mutation | Stryker on `src/scoring`, `src/checks/parsers`, `src/capture` | weekly + on demand; score in README |
+| Load | k6 against Skry Cloud | manual/release; results committed |
+| Benchmarks | `bench/` | manual/release; results committed |
+| Coverage | V8 coverage, thresholds enforced in CI | every PR |
+
+Matrix: Ubuntu, macOS, Windows × Node 22, 24, 26.
+
+## 13. Release strategy
+
+- **Versioning**: SemVer via Changesets; every user-visible PR carries a
+  changeset; `CHANGELOG.md` is generated.
+- **Publishing**: GitHub Actions on `main` opens a "Version Packages" PR;
+  merging it publishes `skry` to npm with **trusted publishing** (OIDC) and
+  provenance attestations ([ADR-0011](adr/0011-release-changesets-trusted-publishing.md)),
+  attaches a CycloneDX SBOM to the GitHub Release.
+- **Compatibility**: CLI flags, config keys and the public library API
+  (`skry` exports, API report checked in CI) follow SemVer; DB migrations are
+  forward-only and automatic.
+- **Cloud**: Vercel preview per PR, production on merge; SQL migrations are
+  additive and applied before the code that needs them; rollback = Vercel
+  instant rollback (schema stays compatible one version back).
+
+## 14. Alternatives (summary)
+
+Each is detailed in its ADR.
+- Keep the AgentLens npm name → impossible (owned by another publisher).
+- Node built-in `node:sqlite` instead of `better-sqlite3` → still experimental
+  on Node 22 (supported until 2027-04); revisit then.
+- Capture only via git diffs → cannot see tokens, cost, tool calls.
+- Docker sandbox for checks → heavy, unavailable on many dev machines; the
+  env allow-list + optional OS network isolation covers the realistic threats.
+- Redis/Upstash for rate limiting → extra vendor; Postgres bucket is enough at
+  this scale and keeps self-hosting to two services.
+- Keep the 3D robot landing → could not reach a premium bar; replaced with a
+  product-first page that runs the real scoring engine in the browser.
+
+## 15. Risks and open questions
+
+- Agent record formats are undocumented or change often (Claude Code
+  transcripts, Gemini JSONL). Mitigation: tolerant parsers, contract fixtures,
+  `skry doctor` surfaces unknown-line counts.
+- Pricing tables go stale. Mitigation: dated table, `cost_source` shown, OTLP
+  reported cost preferred.
+- Windows process-tree kill and `.cmd` shim resolution are subtle; covered by
+  Windows CI integration tests.
+- Supabase's built-in email sender is rate-limited on the free tier, which
+  limits magic-link sign-ups on the public deployment; self-hosters configure
+  their own SMTP. The public demo org needs no sign-in.
+- Per-turn granularity multiplies check runs; it is opt-in and relies on the
+  cache for unchanged trees.
