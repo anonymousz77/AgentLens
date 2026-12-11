@@ -1,24 +1,24 @@
 import path from "node:path";
 import fs from "node:fs";
 import { openSqlite, transaction, type Db } from "./driver";
-import { migrateLegacyDataDir } from "./legacy";
+import { dataDir } from "./paths";
 import { SCHEMA_SQL, SCHEMA_VERSION } from "./schema";
 
-export const SKRY_DIR = ".skry";
-export const DB_FILENAME = "skry.db";
+export { DB_FILENAME, SKRY_DIR } from "./paths";
 
 /**
- * Returns the path to the .skry data directory for a given repo root.
+ * Returns the path to the data directory for a given repo root (normally
+ * `.skry/`; see ./paths.ts for the AgentLens migration).
  */
 export function skryDir(repoRoot: string): string {
-  return path.join(repoRoot, SKRY_DIR);
+  return dataDir(repoRoot).dir;
 }
 
 /**
  * Returns the path to the SQLite database file for a given repo root.
  */
 export function dbPath(repoRoot: string): string {
-  return path.join(skryDir(repoRoot), DB_FILENAME);
+  return dataDir(repoRoot).dbFile;
 }
 
 /**
@@ -28,7 +28,6 @@ export function dbPath(repoRoot: string): string {
  * Safe to call repeatedly — uses CREATE TABLE IF NOT EXISTS throughout.
  */
 export function openDatabase(repoRoot: string): Db {
-  migrateLegacyDataDir(repoRoot);
   const dir = skryDir(repoRoot);
   fs.mkdirSync(dir, { recursive: true });
 
@@ -89,6 +88,5 @@ function hasColumn(db: Db, table: string, column: string): boolean {
  * (migrating an Skry-era `.skry/` directory first, if present).
  */
 export function isInitialized(repoRoot: string): boolean {
-  migrateLegacyDataDir(repoRoot);
   return fs.existsSync(dbPath(repoRoot));
 }
