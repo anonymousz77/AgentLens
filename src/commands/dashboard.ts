@@ -1,13 +1,31 @@
 import http from "http";
 import { execSync } from "child_process";
 import pc from "picocolors";
-import path from "path";
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { isInitialized } from "../db/database";
 import { listSessionsSummary } from "../api/read";
 import { handleApi } from "../server/api";
 import { serveStatic } from "../server/static";
 
 const DEFAULT_PORT = 4319;
+
+/**
+ * Locates the built dashboard assets. In the published package the CLI bundle
+ * lives in dist/ next to dist/dashboard/; when running from source (tsx) the
+ * module lives in src/commands/ and the build output is ../../dist/dashboard.
+ */
+export function resolveDashboardRoot(
+  moduleUrl: string = import.meta.url,
+  exists: (p: string) => boolean = fs.existsSync
+): string {
+  const candidates = [
+    fileURLToPath(new URL("./dashboard/", moduleUrl)),
+    fileURLToPath(new URL("../../dist/dashboard/", moduleUrl)),
+  ];
+  return candidates.find((c) => exists(path.join(c, "index.html"))) ?? candidates[0]!;
+}
 
 function openBrowser(url: string): void {
   try {
@@ -55,9 +73,7 @@ export function runDashboard(
 
   const port = opts.port ?? DEFAULT_PORT;
 
-  // __dirname in the compiled output is dist/commands/
-  // The dashboard static assets live at dist/dashboard/
-  const staticRoot = path.join(__dirname, "..", "dashboard");
+  const staticRoot = resolveDashboardRoot();
 
   const server = http.createServer((req, res) => {
     const url = new URL(req.url ?? "/", `http://localhost:${port}`);

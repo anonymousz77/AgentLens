@@ -1,5 +1,4 @@
-import fs from "node:fs";
-import path from "node:path";
+import labeledFixtures from "./fixtures/labeled.json";
 import type { JudgeConfig } from "../types";
 import type { JudgeProvider } from "./provider";
 import { judgeSession } from "./judge";
@@ -113,8 +112,6 @@ export async function calibrate(
   config: JudgeConfig,
   cacheDir?: string
 ): Promise<CalibrationReport> {
-  const fixturesPath = path.join(__dirname, "fixtures", "labeled.json");
-  const raw = fs.readFileSync(fixturesPath, "utf8");
-  const fixtures = JSON.parse(raw) as CalibrationFixture[];
+  const fixtures = labeledFixtures as CalibrationFixture[];
   return calibrateWithFixtures(fixtures, provider, config, cacheDir);
 }

@@ -24,10 +24,7 @@ export class AnthropicProvider implements JudgeProvider {
     }
 
     // Loaded lazily so the SDK does not inflate startup for non-Anthropic providers.
-    // eslint-disable-next-line @typescript-eslint/no-require-imports
-    const { default: Anthropic } = require("@anthropic-ai/sdk") as {
-      default: typeof import("@anthropic-ai/sdk").default;
-    };
+    const { default: Anthropic } = await import("@anthropic-ai/sdk");
 
     const client = new Anthropic({ apiKey: key });
     const message = await client.messages.create({
