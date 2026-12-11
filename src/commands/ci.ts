@@ -1,5 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
+import os from "node:os";
 import pc from "picocolors";
 import { scorePR } from "../ci/scorePR";
 import { shouldFail } from "../ci/gate";
@@ -124,32 +125,39 @@ export function runCIInit(cwd: string, opts: { force?: boolean } = {}): void {
     return;
   }
 
-  const setup = detectProjectSetup(cwd);
-  fs.mkdirSync(workflowDir, { recursive: true });
-  fs.writeFileSync(workflowPath, workflowTemplate(setup), "utf8");
-
+  // Fail closed: lock the exact Skry build first (the lockfile carries its
+  // integrity hash). Without a lockfile the workflow could not install Skry
+  // safely, so nothing is written.
   const toolDir = path.join(cwd, TOOL_DIR);
-  fs.mkdirSync(toolDir, { recursive: true });
-  fs.writeFileSync(path.join(toolDir, "package.json"), toolManifest(VERSION), "utf8");
-
-  console.log(pc.green("✓") + " wrote .github/workflows/skry.yml");
-  console.log(pc.green("✓") + ` wrote .github/skry/package.json (pins skry@${VERSION})`);
-
-  // The lockfile carries the tarball's integrity hash, so CI installs exactly
-  // this build of Skry and never resolves the name from the registry at run time.
-  const lock = spawnSync("npm", ["install", "--package-lock-only", "--ignore-scripts", "--no-audit", "--no-fund"], {
-    cwd: toolDir,
-    stdio: "ignore",
-    shell: process.platform === "win32",
-  });
-  if (lock.status === 0) {
-    console.log(pc.green("✓") + " locked it in .github/skry/package-lock.json");
-  } else {
-    console.log(
-      pc.yellow("  Could not create the lockfile automatically.") +
-        ` Run ${pc.bold("npm install --package-lock-only --prefix .github/skry")} and commit it.`
+  const staging = fs.mkdtempSync(path.join(os.tmpdir(), "skry-ci-init-"));
+  try {
+    fs.writeFileSync(path.join(staging, "package.json"), toolManifest(VERSION), "utf8");
+    const lock = spawnSync(
+      "npm",
+      ["install", "--package-lock-only", "--ignore-scripts", "--no-audit", "--no-fund"],
+      { cwd: staging, encoding: "utf8", shell: process.platform === "win32" }
     );
+    if (lock.status !== 0 || !fs.existsSync(path.join(staging, "package-lock.json"))) {
+      console.error(
+        pc.red(`  Could not lock skry@${VERSION} from the npm registry; no files were written.`) +
+          "\n  " +
+          (lock.stderr ?? "").trim().split("\n").slice(-3).join("\n  ") +
+          `\n  Run ${pc.bold("skry ci init")} from a published Skry release (npx skry@latest ci init).`
+      );
+      process.exitCode = 1;
+      return;
+    }
+    fs.mkdirSync(toolDir, { recursive: true });
+    fs.copyFileSync(path.join(staging, "package.json"), path.join(toolDir, "package.json"));
+    fs.copyFileSync(path.join(staging, "package-lock.json"), path.join(toolDir, "package-lock.json"));
+  } finally {
+    fs.rmSync(staging, { recursive: true, force: true });
   }
+
+  fs.mkdirSync(workflowDir, { recursive: true });
+  fs.writeFileSync(workflowPath, workflowTemplate(detectProjectSetup(cwd)), "utf8");
+  console.log(pc.green("✓") + " wrote .github/workflows/skry.yml");
+  console.log(pc.green("✓") + ` pinned skry@${VERSION} in .github/skry/package.json + package-lock.json`);
 
   if (fs.existsSync(path.join(workflowDir, "agentlens.yml"))) {
     console.log(

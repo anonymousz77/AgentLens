@@ -4,7 +4,7 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { detectProjectSetup, toolManifest, workflowTemplate, type ProjectSetup } from "./scaffold";
 
-const setups: ProjectSetup[] = ["npm", "pnpm", "yarn", "python", "none"];
+const setups: ProjectSetup[] = ["npm", "pnpm", "pnpm-pinned", "yarn-classic", "yarn-berry", "python", "none"];
 
 describe("workflowTemplate (supply-chain safety)", () => {
   it.each(setups)("never resolves skry from the registry at run time (%s)", (setup) => {
@@ -30,6 +30,19 @@ describe("workflowTemplate (supply-chain safety)", () => {
   });
 });
 
+describe("workflowTemplate install steps", () => {
+  it("gives pnpm an explicit version only when package.json does not pin one", () => {
+    expect(workflowTemplate("pnpm")).toContain("version: 10");
+    expect(workflowTemplate("pnpm-pinned")).not.toContain("version: 10");
+  });
+
+  it("uses the right frozen-lockfile flag per Yarn generation", () => {
+    expect(workflowTemplate("yarn-classic")).toContain("yarn install --frozen-lockfile");
+    expect(workflowTemplate("yarn-classic")).not.toContain("--immutable");
+    expect(workflowTemplate("yarn-berry")).toContain("yarn install --immutable");
+  });
+});
+
 describe("toolManifest", () => {
   it("pins the exact version, not a range", () => {
     const pkg = JSON.parse(toolManifest("1.2.3")) as { devDependencies: Record<string, string>; private: boolean };
@@ -47,13 +60,25 @@ describe("detectProjectSetup", () => {
 
   it.each([
     ["pnpm-lock.yaml", "pnpm"],
-    ["yarn.lock", "yarn"],
     ["package-lock.json", "npm"],
     ["pyproject.toml", "python"],
     ["requirements.txt", "python"],
   ])("%s → %s", (file, expected) => {
     fs.writeFileSync(path.join(dir, file), "");
     expect(detectProjectSetup(dir)).toBe(expected);
+  });
+
+  it("uses the packageManager field for pnpm when present", () => {
+    fs.writeFileSync(path.join(dir, "pnpm-lock.yaml"), "");
+    fs.writeFileSync(path.join(dir, "package.json"), '{"packageManager":"pnpm@9.15.0"}');
+    expect(detectProjectSetup(dir)).toBe("pnpm-pinned");
+  });
+
+  it("distinguishes Yarn Classic from Yarn Berry lockfiles", () => {
+    fs.writeFileSync(path.join(dir, "yarn.lock"), '# yarn lockfile v1\n\nlodash@^4:\n  version "4.17.21"\n');
+    expect(detectProjectSetup(dir)).toBe("yarn-classic");
+    fs.writeFileSync(path.join(dir, "yarn.lock"), "__metadata:\n  version: 8\n");
+    expect(detectProjectSetup(dir)).toBe("yarn-berry");
   });
 
   it("returns none for an empty repo", () => {
