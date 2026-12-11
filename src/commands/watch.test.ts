@@ -4,6 +4,7 @@ import { WATCH_IGNORED } from "./watch";
 describe("WATCH_IGNORED", () => {
   it.each([
     "/repo/.git/index",
+    "/repo/.skry/skry.db",
     "/repo/.agentlens/agentlens.db",
     "/repo/node_modules/x/index.js",
     "/repo/packages/a/node_modules/y.js",

@@ -14,14 +14,14 @@ export interface RunOptions {
 
 export function runAgentRun(cwd: string, command: string[], opts: RunOptions): void {
   if (command.length === 0) {
-    console.error(pc.red("No command provided. Usage: agentlens run --agent <name> -- <command...>"));
+    console.error(pc.red("No command provided. Usage: skry run --agent <name> -- <command...>"));
     process.exit(1);
   }
 
   assertGitRepo(cwd);
 
   if (!isInitialized(cwd)) {
-    console.error(pc.red("Not initialized. Run `agentlens init` first."));
+    console.error(pc.red("Not initialized. Run `skry init` first."));
     process.exit(1);
   }
 

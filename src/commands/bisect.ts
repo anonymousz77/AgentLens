@@ -18,7 +18,7 @@ export async function runBisect(
 ): Promise<void> {
   if (!isInitialized(cwd)) {
     throw new Error(
-      "AgentLens is not initialized here. Run `agentlens init` first."
+      "Skry is not initialized here. Run `skry init` first."
     );
   }
 

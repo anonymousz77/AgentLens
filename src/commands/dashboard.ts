@@ -48,8 +48,8 @@ export function runDashboard(
   const explicitDemo = opts.demo ?? false;
 
   if (!explicitDemo && !isInitialized(repoRoot)) {
-    console.error(pc.red("Error: AgentLens is not initialised in this directory."));
-    console.error(pc.dim("Run `agentlens init` first."));
+    console.error(pc.red("Error: Skry is not initialised in this directory."));
+    console.error(pc.dim("Run `skry init` first."));
     process.exit(1);
   }
 
@@ -106,7 +106,7 @@ export function runDashboard(
   server.listen(port, "127.0.0.1", () => {
     const url = `http://localhost:${port}`;
     console.log(
-      `\n  ${pc.bold("AgentLens Dashboard")}  ${pc.dim("→")}  ${pc.cyan(url)}\n`
+      `\n  ${pc.bold("Skry Dashboard")}  ${pc.dim("→")}  ${pc.cyan(url)}\n`
     );
     console.log(pc.dim("  Press Ctrl+C to stop.\n"));
     openBrowser(url);
@@ -115,7 +115,7 @@ export function runDashboard(
   server.on("error", (err: NodeJS.ErrnoException) => {
     if (err.code === "EADDRINUSE") {
       console.error(
-        pc.red(`\n  Port ${port} is already in use. Try: agentlens dashboard --port <number>\n`)
+        pc.red(`\n  Port ${port} is already in use. Try: skry dashboard --port <number>\n`)
       );
     } else {
       console.error(pc.red("Server error:"), err.message);

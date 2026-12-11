@@ -15,7 +15,7 @@ import { getSessionDetail } from "../api/read";
 export function runScore(cwd: string, sessionId?: string, opts: { json?: boolean } = {}): void {
   if (!isInitialized(cwd)) {
     throw new Error(
-      "AgentLens is not initialized here. Run `agentlens init` first."
+      "Skry is not initialized here. Run `skry init` first."
     );
   }
 
@@ -26,7 +26,7 @@ export function runScore(cwd: string, sessionId?: string, opts: { json?: boolean
         throw new Error(`Session not found: ${sessionId}`);
       }
       throw new Error(
-        "No sessions recorded yet. Run `agentlens session start` first."
+        "No sessions recorded yet. Run `skry session start` first."
       );
     }
     process.stdout.write(JSON.stringify(detail, null, 2) + "\n");
@@ -45,7 +45,7 @@ export function runScore(cwd: string, sessionId?: string, opts: { json?: boolean
     if (sessionId !== undefined) {
       throw new Error(`Session not found: ${sessionId}`);
     }
-    throw new Error("No sessions recorded yet. Run `agentlens session start` first.");
+    throw new Error("No sessions recorded yet. Run `skry session start` first.");
   }
 
   if (session.ended_at === null) {

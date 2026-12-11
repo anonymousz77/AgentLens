@@ -81,7 +81,7 @@ function hasColumn(db: Db, table: string, column: string): boolean {
 
 /**
  * Returns true if a repo root already has an initialized Skry database
- * (migrating an AgentLens-era `.agentlens/` directory first, if present).
+ * (migrating an Skry-era `.skry/` directory first, if present).
  */
 export function isInitialized(repoRoot: string): boolean {
   migrateLegacyDataDir(repoRoot);

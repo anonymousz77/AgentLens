@@ -6,6 +6,7 @@ import { shouldFail } from "../ci/gate";
 import { appendJobSummary, formatMarkdownReport, parseGHContext, postStickyComment } from "../ci/github";
 import { loadCiConfig } from "../config";
 import { printScoreReport } from "../scoring/format";
+import { VERSION } from "../version";
 
 export interface CIOptions {
   base?: string;
@@ -68,7 +69,7 @@ export async function runCI(cwd: string, opts: CIOptions): Promise<void> {
       : pc.dim("clean baseline");
 
   console.log("");
-  console.log(pc.bold("AgentLens CI") + "  " + modeLabel);
+  console.log(pc.bold("Skry CI") + "  " + modeLabel);
   if (result.baselineNote) {
     console.log(pc.yellow(`  note: ${result.baselineNote}`));
   }
@@ -109,43 +110,56 @@ export async function runCI(cwd: string, opts: CIOptions): Promise<void> {
   process.exit(pass ? 0 : 1);
 }
 
-const WORKFLOW_TEMPLATE = `name: AgentLens CI
+/**
+ * Starter workflow. The Skry version is pinned to the CLI that generated the
+ * file so CI never silently picks up a different major version, and the
+ * package is always resolved as `skry` (an unscoped `agentlens` on npm belongs
+ * to an unrelated project).
+ */
+export function workflowTemplate(version: string): string {
+  return `name: Skry CI
 on:
   pull_request:
     branches: [main, master]
 jobs:
-  agentlens:
+  skry:
     runs-on: ubuntu-latest
     permissions:
       pull-requests: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
-          node-version: '20'
+          node-version: '24'
       - run: npm ci
-      - run: npm run build
-      - run: npx agentlens ci --comment
+      - run: npx --yes skry@${version} ci --comment
         env:
           GITHUB_TOKEN: \${{ secrets.GITHUB_TOKEN }}
 `;
+}
 
 export function runCIInit(cwd: string, opts: { force?: boolean } = {}): void {
   const workflowDir = path.join(cwd, ".github", "workflows");
-  const workflowPath = path.join(workflowDir, "agentlens.yml");
+  const workflowPath = path.join(workflowDir, "skry.yml");
 
   if (fs.existsSync(workflowPath) && !opts.force) {
     console.log(
-      pc.yellow("  .github/workflows/agentlens.yml already exists.") +
+      pc.yellow("  .github/workflows/skry.yml already exists.") +
         " Pass --force to overwrite."
     );
     return;
   }
 
   fs.mkdirSync(workflowDir, { recursive: true });
-  fs.writeFileSync(workflowPath, WORKFLOW_TEMPLATE, "utf8");
-  console.log(pc.green("✓") + " wrote .github/workflows/agentlens.yml");
-  console.log(pc.dim("  Commit it and open a PR to see AgentLens CI in action."));
+  fs.writeFileSync(workflowPath, workflowTemplate(VERSION), "utf8");
+  console.log(pc.green("✓") + " wrote .github/workflows/skry.yml");
+  if (fs.existsSync(path.join(workflowDir, "agentlens.yml"))) {
+    console.log(
+      pc.yellow("  Found .github/workflows/agentlens.yml from AgentLens.") +
+        " It runs `npx agentlens`, which is an unrelated npm package — delete it."
+    );
+  }
+  console.log(pc.dim("  Commit it and open a PR to see Skry CI in action."));
 }
