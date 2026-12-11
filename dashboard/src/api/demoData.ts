@@ -3,7 +3,7 @@
 // the dashboard is built with VITE_DEMO=1 (see api/client.ts).
 //
 // Keep in sync with src/server/demo.ts: same seed and generation order produce
-// the identical 36 sessions the CLI `agentlens dashboard --demo` renders.
+// the identical 36 sessions the CLI `skry dashboard --demo` renders.
 
 import type {
   Session,

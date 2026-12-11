@@ -11,7 +11,7 @@ import {
 import { SessionWatcher, realTimer } from "../watch/watcher";
 import type { WatchPreBaseline, BaselineHandle } from "../pipeline";
 
-export const WATCH_IGNORED = /(^|\/)(\.git|\.agentlens|node_modules|dist)(\/|$)/;
+export const WATCH_IGNORED = /(^|\/)(\.git|\.skry|\.agentlens|node_modules|dist)(\/|$)/;
 
 /**
  * Builds chokidar's ignore matcher. The pattern is tested against the path
@@ -34,7 +34,7 @@ export interface WatchOptions {
 export function runWatch(cwd: string, opts: WatchOptions = {}): Promise<void> {
   if (!isInitialized(cwd)) {
     throw new Error(
-      "AgentLens is not initialized here. Run `agentlens init` first."
+      "Skry is not initialized here. Run `skry init` first."
     );
   }
   assertGitRepo(cwd);
@@ -42,7 +42,7 @@ export function runWatch(cwd: string, opts: WatchOptions = {}): Promise<void> {
   const quietMs = (opts.quiet ?? 45) * 1000;
   const agentName = opts.agent ?? "watch";
 
-  console.log(pc.dim("agentlens watch: capturing baseline..."));
+  console.log(pc.dim("skry watch: capturing baseline..."));
   let preBaseline: WatchPreBaseline = captureWatchPreBaseline(cwd);
   let currentHandle: BaselineHandle | null = null;
 
@@ -114,7 +114,7 @@ export function runWatch(cwd: string, opts: WatchOptions = {}): Promise<void> {
     fsWatcher
       .close()
       .then(() => {
-        console.log(pc.dim("agentlens watch stopped."));
+        console.log(pc.dim("skry watch stopped."));
         process.exit(0);
       })
       .catch(() => {

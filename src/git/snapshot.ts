@@ -26,7 +26,7 @@ export function assertGitRepo(repoRoot: string): void {
 export function takeSnapshot(repoRoot: string): string {
   const tmpIdx = path.join(
     os.tmpdir(),
-    `agentlens-idx-${crypto.randomBytes(8).toString("hex")}`
+    `skry-idx-${crypto.randomBytes(8).toString("hex")}`
   );
 
   const git = (args: string[], extraEnv?: NodeJS.ProcessEnv): string =>
@@ -49,7 +49,7 @@ export function takeSnapshot(repoRoot: string): string {
       "-p",
       headSha,
       "-m",
-      "agentlens snapshot",
+      "skry snapshot",
     ]);
     return commitSha;
   } finally {

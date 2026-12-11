@@ -1,3 +1,5 @@
+> **Historical document.** This is the original planning spec written when the project was called AgentLens. It is kept for context only; the current design of record is [`docs/DESIGN.md`](../DESIGN.md).
+
 # AgentLens — Project Specification
 
 > Master spec for the AgentLens build. Self-contained. This is the source of truth for scope, architecture, data model, and build order. Working name is **AgentLens**; rename freely.

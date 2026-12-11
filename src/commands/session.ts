@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import pc from "picocolors";
-import { agentlensDir, isInitialized, openDatabase } from "../db/database";
+import { skryDir, isInitialized, openDatabase } from "../db/database";
 import { assertGitRepo } from "../git/snapshot";
 import { captureBaseline, finalizeSession } from "../pipeline";
 import { getChecksByPhase } from "../db/sessions";
@@ -21,7 +21,7 @@ interface ActiveSession {
 }
 
 function activePath(repoRoot: string): string {
-  return path.join(agentlensDir(repoRoot), "active.json");
+  return path.join(skryDir(repoRoot), "active.json");
 }
 
 function shortId(id: string): string {
@@ -85,14 +85,14 @@ export function runSessionStart(
 
   if (!isInitialized(cwd)) {
     throw new Error(
-      "AgentLens is not initialized here. Run `agentlens init` first."
+      "Skry is not initialized here. Run `skry init` first."
     );
   }
 
   const active = activePath(cwd);
   if (fs.existsSync(active)) {
     throw new Error(
-      "A session is already active. Run `agentlens session end` first."
+      "A session is already active. Run `skry session end` first."
     );
   }
 
@@ -130,7 +130,7 @@ export function runSessionStart(
       " started." +
       (baselineSummary ? pc.dim(" Baseline:" + baselineSummary + ".") : "") +
       " Run your agent, then " +
-      pc.bold("agentlens session end") +
+      pc.bold("skry session end") +
       "."
   );
 }
@@ -145,7 +145,7 @@ export function runSessionEnd(cwd: string, opts: SessionEndOptions = {}): void {
 
   if (!fs.existsSync(active)) {
     throw new Error(
-      "No active session. Run `agentlens session start` first."
+      "No active session. Run `skry session start` first."
     );
   }
 
