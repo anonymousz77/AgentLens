@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { fetchMeta } from "../api/client";
 
-const DISMISS_KEY = "agentlens-demo-banner-dismissed";
+const DISMISS_KEY = "skry-demo-banner-dismissed";
 
 export default function DemoBanner() {
   const [autoDemo,  setAutoDemo]  = useState(false);
@@ -60,7 +60,7 @@ export default function DemoBanner() {
             padding: "1px 5px",
           }}
         >
-          agentlens session start
+          skry session start
         </code>{" "}
         to record your first real session.
       </span>
