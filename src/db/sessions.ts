@@ -1,5 +1,5 @@
 import crypto from "node:crypto";
-import Database from "better-sqlite3";
+import { all, get, type Db } from "./driver";
 import type {
   Check,
   CheckKind,
@@ -55,7 +55,7 @@ export interface InsertRegressionParams {
 }
 
 export function insertSession(
-  db: Database.Database,
+  db: Db,
   params: InsertSessionParams
 ): string {
   const id = crypto.randomUUID();
@@ -76,7 +76,7 @@ export function insertSession(
 }
 
 export function updateSession(
-  db: Database.Database,
+  db: Db,
   params: UpdateSessionParams
 ): void {
   db.prepare(
@@ -85,7 +85,7 @@ export function updateSession(
 }
 
 export function insertDiff(
-  db: Database.Database,
+  db: Db,
   params: InsertDiffParams
 ): string {
   const id = crypto.randomUUID();
@@ -116,7 +116,7 @@ export interface InsertCheckParams {
 }
 
 export function insertCheck(
-  db: Database.Database,
+  db: Db,
   params: InsertCheckParams
 ): string {
   const id = crypto.randomUUID();
@@ -139,39 +139,31 @@ export function insertCheck(
 }
 
 export function getChecksByPhase(
-  db: Database.Database,
+  db: Db,
   sessionId: string,
   phase: CheckPhase
 ): Check[] {
-  return db
-    .prepare("SELECT * FROM checks WHERE session_id = ? AND phase = ?")
-    .all(sessionId, phase) as Check[];
+  return all<Check>(db, "SELECT * FROM checks WHERE session_id = ? AND phase = ?", sessionId, phase);
 }
 
-export function listSessions(db: Database.Database): SessionListRow[] {
-  return db
-    .prepare<[], SessionListRow>(
-      "SELECT s.id, s.agent_name, s.started_at, s.ended_at, s.score, " +
+export function listSessions(db: Db): SessionListRow[] {
+  return all<SessionListRow>(db, "SELECT s.id, s.agent_name, s.started_at, s.ended_at, s.score, " +
         "s.task, s.cost_estimated, " +
         "d.files_changed, d.lines_added, d.lines_removed " +
         "FROM sessions s " +
         "LEFT JOIN diffs d ON d.session_id = s.id " +
-        "ORDER BY s.started_at DESC"
-    )
-    .all() as SessionListRow[];
+        "ORDER BY s.started_at DESC");
 }
 
 export function getDiff(
-  db: Database.Database,
+  db: Db,
   sessionId: string
 ): Diff | undefined {
-  return db
-    .prepare("SELECT * FROM diffs WHERE session_id = ?")
-    .get(sessionId) as Diff | undefined;
+  return get<Diff>(db, "SELECT * FROM diffs WHERE session_id = ?", sessionId);
 }
 
 export function insertRegression(
-  db: Database.Database,
+  db: Db,
   params: InsertRegressionParams
 ): string {
   const id = crypto.randomUUID();
@@ -190,7 +182,7 @@ export function insertRegression(
 }
 
 export function updateSessionScore(
-  db: Database.Database,
+  db: Db,
   sessionId: string,
   score: number
 ): void {
@@ -198,7 +190,7 @@ export function updateSessionScore(
 }
 
 export function updateSessionCost(
-  db: Database.Database,
+  db: Db,
   sessionId: string,
   tokens: number,
   cost_usd: number,
@@ -210,31 +202,23 @@ export function updateSessionCost(
 }
 
 export function getSessionById(
-  db: Database.Database,
+  db: Db,
   id: string
 ): Session | undefined {
-  return db
-    .prepare("SELECT * FROM sessions WHERE id = ?")
-    .get(id) as Session | undefined;
+  return get<Session>(db, "SELECT * FROM sessions WHERE id = ?", id);
 }
 
 export function getLatestSession(
-  db: Database.Database
+  db: Db
 ): Session | undefined {
-  return db
-    .prepare("SELECT * FROM sessions ORDER BY started_at DESC LIMIT 1")
-    .get() as Session | undefined;
+  return get<Session>(db, "SELECT * FROM sessions ORDER BY started_at DESC LIMIT 1");
 }
 
 export function getRegressionsBySession(
-  db: Database.Database,
+  db: Db,
   sessionId: string
 ): Regression[] {
-  return db
-    .prepare(
-      "SELECT * FROM regressions WHERE session_id = ? ORDER BY severity, description"
-    )
-    .all(sessionId) as Regression[];
+  return all<Regression>(db, "SELECT * FROM regressions WHERE session_id = ? ORDER BY severity, description", sessionId);
 }
 
 export interface InsertJudgeScoreParams {
@@ -246,7 +230,7 @@ export interface InsertJudgeScoreParams {
 }
 
 export function insertJudgeScore(
-  db: Database.Database,
+  db: Db,
   params: InsertJudgeScoreParams
 ): string {
   const id = crypto.randomUUID();
@@ -265,12 +249,10 @@ export function insertJudgeScore(
 }
 
 export function getJudgeScoresBySession(
-  db: Database.Database,
+  db: Db,
   sessionId: string
 ): JudgeScore[] {
-  return db
-    .prepare("SELECT * FROM judge_scores WHERE session_id = ?")
-    .all(sessionId) as JudgeScore[];
+  return all<JudgeScore>(db, "SELECT * FROM judge_scores WHERE session_id = ?", sessionId);
 }
 
 export interface AgentSessionRow {
@@ -280,10 +262,6 @@ export interface AgentSessionRow {
 }
 
 /** Fetch all sessions that have an agent_name set, for use in agent comparison. */
-export function getAgentSessions(db: Database.Database): AgentSessionRow[] {
-  return db
-    .prepare(
-      "SELECT agent_name, score, cost_usd FROM sessions WHERE agent_name IS NOT NULL ORDER BY started_at DESC"
-    )
-    .all() as AgentSessionRow[];
+export function getAgentSessions(db: Db): AgentSessionRow[] {
+  return all<AgentSessionRow>(db, "SELECT agent_name, score, cost_usd FROM sessions WHERE agent_name IS NOT NULL ORDER BY started_at DESC");
 }
