@@ -7,13 +7,13 @@
 The CLI targeted Node ≥ 18 (end of life) and compiled to many CommonJS files
 with `tsc`. Hooks invoke `skry` on agent events, so start-up time matters; the
 package also needs a typed library API. Ecosystem state (2026-12): Node 22, 24
-and 26 are supported LTS lines; `commander` 15 and `better-sqlite3` 13 require
-Node ≥ 22; TypeScript 7 (native compiler) is current but its programmatic API
+and 26 are supported LTS lines; `commander` 15 requires Node ≥ 22.12 and `node:sqlite`
+is unflagged from 22.13 (ADR-0013); TypeScript 7 (native compiler) is current but its programmatic API
 is not yet what dts bundlers and mutation-testing checkers consume.
 
 ## Decision
-- `engines.node >= 22.12` (first 22.x with unflagged `require(esm)`), CI matrix
-  22/24/26.
+- `engines.node >= 22.13` (unflagged `require(esm)` and `node:sqlite`), CI
+  matrix 22/24/26.
 - Source stays TypeScript with bundler-style imports; `tsup` emits an ESM CLI
   bundle (`dist/cli.js`) with heavy subsystems split into lazily imported
   chunks, and a library entry (`dist/index.js` + `.cjs` + `.d.ts`).
