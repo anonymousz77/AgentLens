@@ -41,16 +41,18 @@ export async function runWatch(cwd: string, opts: WatchOptions = {}): Promise<vo
   const agentName = opts.agent ?? "watch";
 
   console.log(pc.dim("skry watch: capturing baseline..."));
-  // Baselines are checked in a detached worktree of their snapshot, so edits
-  // that begin while baseline checks are still running cannot leak into them.
   const capture = (): Promise<WatchPreBaseline | null> =>
-    captureWatchPreBaseline(cwd, { isolate: true }).catch((e: unknown) => {
+    captureWatchPreBaseline(cwd).catch((e: unknown) => {
       console.error(pc.red("⚠ baseline capture failed:"), String(e));
       return null;
     });
-  let preBaseline = capture();
+  // The baseline the *next* session will use. After a session ends it is
+  // replaced synchronously by a promise of that session's final state, so a
+  // session that starts while the previous one is still finalizing waits for
+  // it instead of reusing a stale baseline.
+  let preBaseline: Promise<WatchPreBaseline | null> = capture();
   let currentHandle: Promise<BaselineHandle | null> | null = null;
-  // Finalize + re-arm run strictly one at a time, in order.
+  // Finalizations run strictly one at a time, in order.
   let queue: Promise<void> = Promise.resolve();
 
   console.log(
@@ -61,43 +63,52 @@ export async function runWatch(cwd: string, opts: WatchOptions = {}): Promise<vo
     quietMs,
     {
       onSessionStart: () => {
-        currentHandle = preBaseline.then((pre) => {
-          if (pre === null) return null;
-          const db = openDatabase(cwd);
-          try {
-            const handle = openSessionFromPreBaseline(db, cwd, pre, agentName);
-            console.log(pc.green("▶") + " session started");
-            return handle;
-          } finally {
-            db.close();
-          }
-        });
+        currentHandle = preBaseline
+          .then((pre) => {
+            if (pre === null) return null;
+            const db = openDatabase(cwd);
+            try {
+              const handle = openSessionFromPreBaseline(db, cwd, pre, agentName);
+              console.log(pc.green("▶") + " session started");
+              return handle;
+            } finally {
+              db.close();
+            }
+          })
+          .catch((e: unknown) => {
+            console.error(pc.red("⚠ could not open session:"), String(e));
+            return null;
+          });
       },
       onSessionEnd: () => {
         const pending = currentHandle;
         currentHandle = null;
         if (pending === null) return;
-        queue = queue.then(async () => {
-          const handle = await pending;
-          if (handle !== null) {
-            const db = openDatabase(cwd);
-            try {
-              const result = await finalizeSession(cwd, db, handle);
-              const costStr = `${result.cost_estimated ? "est. " : ""}$${result.cost_usd.toFixed(4)}`;
-              const diffStr = `${result.filesChanged} file(s) changed`;
-              console.log(
-                pc.green("◼") + ` scored ${pc.bold(String(result.score))}/100` + pc.dim(` · ${diffStr} · ${costStr}`)
-              );
-            } catch (e) {
-              console.error(pc.red("⚠ session finalization failed:"), String(e));
-            } finally {
-              db.close();
-            }
+        const finished: Promise<WatchPreBaseline | null> = queue.then(async () => {
+          const handle = await pending; // never rejects (caught above)
+          if (handle === null) return capture();
+          const db = openDatabase(cwd);
+          try {
+            const result = await finalizeSession(cwd, db, handle);
+            const costStr = `${result.cost_estimated ? "est. " : ""}$${result.cost_usd.toFixed(4)}`;
+            const diffStr = `${result.filesChanged} file(s) changed`;
+            console.log(
+              pc.green("◼") + ` scored ${pc.bold(String(result.score))}/100` + pc.dim(` · ${diffStr} · ${costStr}`)
+            );
+            return result.next; // this session's end state is the next baseline
+          } catch (e) {
+            console.error(pc.red("⚠ session finalization failed:"), String(e));
+            return capture();
+          } finally {
+            db.close();
+            console.log(pc.dim("watching..."));
           }
-          console.log(pc.dim("watching..."));
-          preBaseline = capture();
-          await preBaseline;
         });
+        preBaseline = finished;
+        queue = finished.then(
+          () => undefined,
+          () => undefined
+        );
       },
     },
     realTimer

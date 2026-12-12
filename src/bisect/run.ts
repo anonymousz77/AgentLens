@@ -1,6 +1,6 @@
 import { execFileSync } from "node:child_process";
 import pc from "picocolors";
-import { bisectFirstBadAsync } from "./bisect";
+import { bisectFirstBad } from "./bisect";
 import { createWorktree, removeWorktree } from "../ci/worktree";
 import { runChecks } from "../pipeline";
 import type { Check, CheckKind } from "../types";
@@ -240,7 +240,7 @@ export async function runBisectSearch(
     return false;
   }
 
-  const firstBadIndex = await bisectFirstBadAsync(n, isBad);
+  const firstBadIndex = await bisectFirstBad(n, isBad);
 
   return {
     culpritIndex: firstBadIndex > 0 ? firstBadIndex : null,

@@ -1,6 +1,5 @@
 import pc from "picocolors";
 import { computeDiff } from "./git/diff";
-import { createWorktree, removeWorktree } from "./ci/worktree";
 import { takeSnapshot, currentHead } from "./git/snapshot";
 import {
   insertSession,
@@ -19,6 +18,7 @@ import { detectRegressions } from "./scoring/regressions";
 import { detectChecks } from "./checks/detect";
 import { runCommand } from "./checks/run";
 import { defaultConcurrency, runPool } from "./checks/pool";
+import { reapLeaders, type Leader } from "./checks/exec";
 import os from "node:os";
 import { selectParsers } from "./checks/parsers/index";
 import { resolveCost } from "./run/wiring";
@@ -61,6 +61,11 @@ export interface SessionFinalResult {
   regressions: DetectedRegression[];
   baseline: Check[];
   final: Check[];
+  /**
+   * The state this session ended in, usable as the next session's baseline
+   * (`skry watch` chains sessions this way instead of re-checking).
+   */
+  next: WatchPreBaseline;
 }
 
 export interface RunChecksOptions {
@@ -99,11 +104,16 @@ export async function runChecks(repoRoot: string, opts: RunChecksOptions = {}): 
   if (detected.type) plan.push({ kind: "type", spec: detected.type, parse: parsers.type });
   if (detected.lint) plan.push({ kind: "lint", spec: detected.lint, parse: parsers.lint });
 
+  const leaders: Leader[] = [];
+  let aborted = false;
   const results = await runPool(
     plan.map((task) => async (signal: AbortSignal | undefined): Promise<PreCheckResult | null> => {
       try {
-        const res = await runCommand(task.spec, repoRoot, cfg, signal);
-        if (res.aborted) return null;
+        const res = await runCommand(task.spec, repoRoot, cfg, signal, (l) => leaders.push(l));
+        if (res.aborted) {
+          aborted = true;
+          return null;
+        }
         const r = task.parse(res.output, res.exitCode);
         return {
           kind: task.kind,
@@ -122,7 +132,9 @@ export async function runChecks(repoRoot: string, opts: RunChecksOptions = {}): 
     { concurrency: cfg.concurrency ?? defaultConcurrency(os.availableParallelism()), signal: opts.signal }
   );
 
-  if (opts.signal?.aborted) throw new ChecksAbortedError();
+  // One process snapshot for the whole batch (Windows), in the background.
+  void reapLeaders(leaders).catch(() => {});
+  if (aborted || opts.signal?.aborted) throw new ChecksAbortedError();
   return results.filter((r): r is PreCheckResult => r !== null && r !== undefined);
 }
 
@@ -149,21 +161,12 @@ function storeChecks(
 
 export async function captureWatchPreBaseline(
   repoRoot: string,
-  opts: RunChecksOptions & { isolate?: boolean } = {}
+  opts: RunChecksOptions = {}
 ): Promise<WatchPreBaseline> {
   const s0Sha = takeSnapshot(repoRoot);
   const headSha = currentHead(repoRoot);
-  if (!opts.isolate) {
-    return { s0Sha, headSha, checkResults: await runChecks(repoRoot, opts) };
-  }
-  // Check the snapshot, not the live tree: an agent may already be editing.
-  const wtPath = createWorktree(repoRoot, s0Sha);
-  try {
-    const checkResults = await runChecks(wtPath, { ...opts, configRoot: repoRoot });
-    return { s0Sha, headSha, checkResults };
-  } finally {
-    removeWorktree(repoRoot, wtPath);
-  }
+  const checkResults = await runChecks(repoRoot, opts);
+  return { s0Sha, headSha, checkResults };
 }
 
 export function openSessionFromPreBaseline(
@@ -280,5 +283,6 @@ export async function finalizeSession(
     regressions,
     baseline,
     final,
+    next: { s0Sha: s1Sha, headSha, checkResults: finalCheckResults },
   };
 }
