@@ -11,6 +11,12 @@ import { serveStatic } from "../server/static";
 
 const DEFAULT_PORT = 4319;
 
+/** Only loopback Host headers (with the server's port) are served. */
+export function isAllowedHost(host: string | undefined, port: number): boolean {
+  if (host === undefined) return false;
+  return [`localhost:${port}`, `127.0.0.1:${port}`, `[::1]:${port}`].includes(host.toLowerCase());
+}
+
 /**
  * Locates the built dashboard assets. In the published package the CLI bundle
  * lives in dist/cli/ next to dist/dashboard/; when running from source (tsx)
@@ -78,6 +84,13 @@ export function runDashboard(
   const staticRoot = resolveDashboardRoot();
 
   const server = http.createServer((req, res) => {
+    // DNS-rebinding guard: a page on another origin that resolves its own
+    // hostname to 127.0.0.1 still sends its own Host header.
+    if (!isAllowedHost(req.headers.host, port)) {
+      res.writeHead(403, { "Content-Type": "text/plain" });
+      res.end("Forbidden: unexpected Host header");
+      return;
+    }
     const url = new URL(req.url ?? "/", `http://localhost:${port}`);
     const pathname = url.pathname;
 
