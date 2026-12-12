@@ -33,6 +33,8 @@ export interface ExecResult {
   aborted: boolean;
   /** True when output exceeded the cap and the head was dropped. */
   truncated: boolean;
+  /** Settles when background cleanup of leftover descendants has finished. */
+  cleanup: Promise<void>;
 }
 
 export const DEFAULT_TIMEOUT_MS = 300_000;
@@ -196,19 +198,38 @@ function systemToolOptions(): { cwd: string; env: NodeJS.ProcessEnv; windowsHide
   return { cwd: os.tmpdir(), env: { SystemRoot: systemRoot }, windowsHide: true };
 }
 
-function windowsProcessSnapshot(): WinProcess[] {
-  const ps = spawnSync(
-    windowsSystemTool("WindowsPowerShell\\v1.0\\powershell.exe"),
+/** Runs a system tool asynchronously (never blocks the event loop). */
+function runSystemTool(relative: string, args: string[], timeoutMs: number): Promise<string> {
+  return new Promise((resolve) => {
+    let out = "";
+    const child = nodeSpawn(windowsSystemTool(relative), args, { ...systemToolOptions(), stdio: ["ignore", "pipe", "ignore"] });
+    const timer = setTimeout(() => child.kill(), timeoutMs);
+    timer.unref();
+    child.stdout?.setEncoding("utf8");
+    child.stdout?.on("data", (c: string) => (out += c));
+    child.on("error", () => {
+      clearTimeout(timer);
+      resolve("");
+    });
+    child.on("close", () => {
+      clearTimeout(timer);
+      resolve(out);
+    });
+  });
+}
+
+async function windowsProcessSnapshot(): Promise<WinProcess[]> {
+  const out = await runSystemTool(
+    path.win32.join("WindowsPowerShell", "v1.0", "powershell.exe"),
     [
       "-NoProfile",
       "-NonInteractive",
       "-Command",
       "Get-CimInstance Win32_Process | ForEach-Object { '{0},{1},{2}' -f $_.ProcessId,$_.ParentProcessId,([DateTimeOffset]$_.CreationDate).ToUnixTimeMilliseconds() }",
     ],
-    { ...systemToolOptions(), encoding: "utf8", timeout: 20_000 }
+    60_000
   );
-  if (ps.status !== 0 || typeof ps.stdout !== "string") return [];
-  return ps.stdout
+  return out
     .split(/\r?\n/)
     .map((l) => l.trim().split(","))
     .filter((f) => f.length === 3)
@@ -240,31 +261,34 @@ export function descendantsOf(procs: WinProcess[], rootPid: number, rootStart: n
   return out;
 }
 
-function taskkill(pid: number): void {
-  spawnSync(windowsSystemTool("taskkill.exe"), ["/pid", String(pid), "/T", "/F"], {
-    ...systemToolOptions(),
-    stdio: "ignore",
-  });
+function taskkill(pid: number): Promise<string> {
+  return runSystemTool("taskkill.exe", ["/pid", String(pid), "/T", "/F"], 15_000);
 }
 
-/** Kills a process and every descendant, including ones whose parent already exited. */
-export function killTree(pid: number, startedAt: number, graceMs: number): void {
+/**
+ * Kills a process and every descendant, including ones whose parent already
+ * exited. Resolves when the kill signals have been sent (Windows: after the
+ * process snapshot and taskkill calls finish).
+ */
+export async function killTree(pid: number, startedAt: number, graceMs: number): Promise<void> {
   if (process.platform === "win32") {
-    const descendants = descendantsOf(windowsProcessSnapshot(), pid, startedAt);
-    taskkill(pid);
-    for (const d of descendants) taskkill(d);
+    await taskkill(pid); // stop the leader (and its live subtree) right away
+    for (const d of descendantsOf(await windowsProcessSnapshot(), pid, startedAt)) await taskkill(d);
     return;
   }
   signalGroup(pid, "SIGTERM");
-  setTimeout(() => signalGroup(pid, "SIGKILL"), graceMs).unref();
+  await new Promise<void>((resolve) =>
+    setTimeout(() => {
+      signalGroup(pid, "SIGKILL");
+      resolve();
+    }, graceMs).unref()
+  );
 }
 
-/** After a normal exit, kill leftover descendants without delaying the result. */
-function reapLeftovers(pid: number, startedAt: number): void {
+/** After a normal exit, kill leftover descendants (never delays the result). */
+async function reapLeftovers(pid: number, startedAt: number): Promise<void> {
   if (process.platform === "win32") {
-    setImmediate(() => {
-      for (const d of descendantsOf(windowsProcessSnapshot(), pid, startedAt)) taskkill(d);
-    }).unref();
+    for (const d of descendantsOf(await windowsProcessSnapshot(), pid, startedAt)) await taskkill(d);
   } else {
     signalGroup(pid, "SIGKILL");
   }
@@ -288,6 +312,7 @@ export function execCheck(spec: CommandSpec, opts: ExecOptions): Promise<ExecRes
     let timer: NodeJS.Timeout | undefined;
     let straggler: NodeJS.Timeout | undefined;
     let onAbort: (() => void) | undefined;
+    let cleanup: Promise<void> = Promise.resolve();
 
     const finish = (exitCode: number) => {
       if (settled) return;
@@ -302,6 +327,7 @@ export function execCheck(spec: CommandSpec, opts: ExecOptions): Promise<ExecRes
         timedOut,
         aborted,
         truncated: buffer.truncated,
+        cleanup,
       });
     };
 
@@ -341,7 +367,7 @@ export function execCheck(spec: CommandSpec, opts: ExecOptions): Promise<ExecRes
     };
     const terminate = () => {
       if (pid === undefined) return;
-      killTree(pid, start, graceMs);
+      cleanup = killTree(pid, start, graceMs).catch(() => {});
       straggler ??= setTimeout(() => forceSettle(child.exitCode ?? 137), graceMs + 1_000);
     };
     onAbort = () => {
@@ -366,12 +392,12 @@ export function execCheck(spec: CommandSpec, opts: ExecOptions): Promise<ExecRes
     child.on("exit", (code, signal) => {
       if (settled || pid === undefined) return;
       straggler ??= setTimeout(() => {
-        killTree(pid, start, graceMs);
+        cleanup = killTree(pid, start, graceMs).catch(() => {});
         forceSettle(code ?? (signal ? 128 : 1));
       }, graceMs);
     });
     child.on("close", (code, signal) => {
-      if (pid !== undefined) reapLeftovers(pid, start);
+      if (pid !== undefined) cleanup = reapLeftovers(pid, start).catch(() => {});
       finish(code ?? (signal ? 128 : 1));
     });
   });

@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { buildCheckEnv } from "./env";
 import {
   TailBuffer,
@@ -17,6 +17,9 @@ const node = process.execPath;
 const cwd = os.tmpdir();
 const env = buildCheckEnv(process.env).env;
 const script = (code: string) => ({ cmd: node, args: ["-e", code] });
+
+// Real child processes (and PowerShell on Windows) are slow on shared CI runners.
+vi.setConfig({ testTimeout: 60_000 });
 
 describe("windowsSystemTool", () => {
   it("builds absolute System32 paths from SystemRoot, never a bare name", () => {
@@ -144,34 +147,45 @@ describe("execCheck", () => {
 });
 
 describe("execCheck — descendants that outlive their parent", () => {
-  const markerDir = () => fs.mkdtempSync(path.join(os.tmpdir(), "skry-orphan-"));
-  const grandchildCode = (marker: string) =>
-    `setTimeout(() => require("fs").writeFileSync(${JSON.stringify(marker)}, "x"), 4000); setInterval(() => {}, 1000)`;
+  /** A grandchild that records its PID and then runs until killed. */
+  const grandchildCode = (pidFile: string) =>
+    `require("fs").writeFileSync(${JSON.stringify(pidFile)}, String(process.pid)); setInterval(() => {}, 1000)`;
+  const parentCode = (pidFile: string, stdio: "inherit" | "ignore") =>
+    `const fs = require("fs");
+     require("node:child_process").spawn(process.execPath, ["-e", ${JSON.stringify(grandchildCode(pidFile))}], { stdio: "${stdio}" });
+     const wait = () => (fs.existsSync(${JSON.stringify(pidFile)}) ? process.exit(0) : setTimeout(wait, 20));
+     wait();`;
+  const isAlive = (pid: number) => {
+    try {
+      process.kill(pid, 0);
+      return true;
+    } catch {
+      return false;
+    }
+  };
+  const waitUntilDead = async (pid: number, ms: number) => {
+    const deadline = Date.now() + ms;
+    while (isAlive(pid) && Date.now() < deadline) await new Promise((r) => setTimeout(r, 100));
+    return !isAlive(pid);
+  };
 
   it("kills a grandchild that keeps the output pipes open after the parent exits", async () => {
-    const marker = path.join(markerDir(), "alive");
-    // Parent spawns a grandchild that inherits stdout/stderr, then exits at once.
-    const code = `require("node:child_process").spawn(process.execPath, ["-e", ${JSON.stringify(
-      grandchildCode(marker)
-    )}], { stdio: "inherit" }); setTimeout(() => process.exit(0), 100);`;
+    const pidFile = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "skry-orphan-")), "pid");
     const started = Date.now();
-    const r = await execCheck(script(code), { cwd, env, timeoutMs: 60_000, killGraceMs: 300 });
-    expect(Date.now() - started).toBeLessThan(15_000); // settled despite the open pipe
+    const r = await execCheck(script(parentCode(pidFile, "inherit")), { cwd, env, timeoutMs: 120_000, killGraceMs: 300 });
     expect(r.timedOut).toBe(false);
-    await new Promise((res) => setTimeout(res, 5_000));
-    expect(fs.existsSync(marker)).toBe(false);
-  }, 30_000);
+    expect(Date.now() - started).toBeLessThan(60_000); // settled although the orphan held the pipe
+    await r.cleanup;
+    expect(await waitUntilDead(Number(fs.readFileSync(pidFile, "utf8")), 10_000)).toBe(true);
+  }, 120_000);
 
   it("reaps a detached-stdio grandchild left behind after a normal exit", async () => {
-    const marker = path.join(markerDir(), "alive");
-    const code = `require("node:child_process").spawn(process.execPath, ["-e", ${JSON.stringify(
-      grandchildCode(marker)
-    )}], { stdio: "ignore" }); setTimeout(() => process.exit(0), 100);`;
-    const r = await execCheck(script(code), { cwd, env, killGraceMs: 300 });
+    const pidFile = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "skry-orphan-")), "pid");
+    const r = await execCheck(script(parentCode(pidFile, "ignore")), { cwd, env, killGraceMs: 300 });
     expect(r.exitCode).toBe(0);
-    await new Promise((res) => setTimeout(res, 6_000));
-    expect(fs.existsSync(marker)).toBe(false);
-  }, 30_000);
+    await r.cleanup;
+    expect(await waitUntilDead(Number(fs.readFileSync(pidFile, "utf8")), 10_000)).toBe(true);
+  }, 120_000);
 
   it("descendantsOf follows dead parents and ignores PID reuse", () => {
     const t0 = 1_000_000;
