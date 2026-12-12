@@ -3,7 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { buildCheckEnv } from "./env";
-import { TailBuffer, execCheck } from "./exec";
+import { TailBuffer, descendantsOf, execCheck, resolveTrustedExecutable } from "./exec";
 import { defaultConcurrency, runPool } from "./pool";
 
 const node = process.execPath;
@@ -24,6 +24,7 @@ describe("buildCheckEnv", () => {
       NODE_AUTH_TOKEN: "npm-token",
       RANDOM_APP_SETTING: "1",
     });
+    delete out["NoDefaultCurrentDirectoryInExePath"];
     expect(out).toEqual({
       PATH: "/bin",
       HOME: "/home/u",
@@ -41,6 +42,7 @@ describe("buildCheckEnv", () => {
 
   it("keeps explicitly allowed variables, case-insensitively", () => {
     const { env: out } = buildCheckEnv({ DATABASE_URL: "postgres://x", TEST_API_KEY: "k" }, ["database_url", "TEST_API_KEY"]);
+    delete out["NoDefaultCurrentDirectoryInExePath"];
     expect(out).toEqual({ DATABASE_URL: "postgres://x", TEST_API_KEY: "k" });
   });
 });
@@ -117,6 +119,106 @@ describe("execCheck", () => {
   it("reports a missing executable instead of throwing", async () => {
     const r = await execCheck({ cmd: "skry-definitely-missing-binary", args: [] }, { cwd, env });
     expect(r.exitCode).not.toBe(0);
+  });
+});
+
+describe("execCheck — descendants that outlive their parent", () => {
+  const markerDir = () => fs.mkdtempSync(path.join(os.tmpdir(), "skry-orphan-"));
+  const grandchildCode = (marker: string) =>
+    `setTimeout(() => require("fs").writeFileSync(${JSON.stringify(marker)}, "x"), 4000); setInterval(() => {}, 1000)`;
+
+  it("kills a grandchild that keeps the output pipes open after the parent exits", async () => {
+    const marker = path.join(markerDir(), "alive");
+    // Parent spawns a grandchild that inherits stdout/stderr, then exits at once.
+    const code = `require("node:child_process").spawn(process.execPath, ["-e", ${JSON.stringify(
+      grandchildCode(marker)
+    )}], { stdio: "inherit" }); setTimeout(() => process.exit(0), 100);`;
+    const started = Date.now();
+    const r = await execCheck(script(code), { cwd, env, timeoutMs: 60_000, killGraceMs: 300 });
+    expect(Date.now() - started).toBeLessThan(15_000); // settled despite the open pipe
+    expect(r.timedOut).toBe(false);
+    await new Promise((res) => setTimeout(res, 5_000));
+    expect(fs.existsSync(marker)).toBe(false);
+  }, 30_000);
+
+  it("reaps a detached-stdio grandchild left behind after a normal exit", async () => {
+    const marker = path.join(markerDir(), "alive");
+    const code = `require("node:child_process").spawn(process.execPath, ["-e", ${JSON.stringify(
+      grandchildCode(marker)
+    )}], { stdio: "ignore" }); setTimeout(() => process.exit(0), 100);`;
+    const r = await execCheck(script(code), { cwd, env, killGraceMs: 300 });
+    expect(r.exitCode).toBe(0);
+    await new Promise((res) => setTimeout(res, 6_000));
+    expect(fs.existsSync(marker)).toBe(false);
+  }, 30_000);
+
+  it("descendantsOf follows dead parents and ignores PID reuse", () => {
+    const t0 = 1_000_000;
+    const procs = [
+      { pid: 20, ppid: 10, created: t0 + 50 }, // child of the (dead) leader 10
+      { pid: 30, ppid: 20, created: t0 + 80 }, // grandchild
+      { pid: 40, ppid: 10, created: t0 - 60_000 }, // older process whose ppid happens to be 10 (reuse)
+      { pid: 50, ppid: 99, created: t0 + 10 }, // unrelated
+    ];
+    expect(descendantsOf(procs, 10, t0).sort()).toEqual([20, 30]);
+  });
+});
+
+describe("resolveTrustedExecutable", () => {
+  const files = (list: string[]) => (p: string) => list.includes(p);
+
+  it("skips '.', empty, relative and in-repo PATH entries (POSIX)", () => {
+    const resolved = resolveTrustedExecutable("npm", {
+      cwd: "/repo",
+      platform: "linux",
+      env: { PATH: [".", "", "node_modules/.bin", "/repo/bin", "/usr/local/bin"].join(":") },
+      exists: files(["/repo/npm", "/repo/bin/npm", "/usr/local/bin/npm", "node_modules/.bin/npm"]),
+    });
+    expect(resolved).toBe("/usr/local/bin/npm");
+  });
+
+  it("applies PATHEXT and ignores the repository on Windows", () => {
+    const w = path.win32;
+    const repo = w.resolve("C:/work/repo");
+    const nodeDir = w.resolve("C:/Program Files/nodejs");
+    const resolved = resolveTrustedExecutable("npm", {
+      cwd: repo,
+      platform: "win32",
+      env: { Path: [repo, ".", nodeDir].join(";"), PATHEXT: ".COM;.EXE;.BAT;.CMD" },
+      // Windows file lookups are case-insensitive (PATHEXT is upper-case).
+      exists: (f) => [w.join(repo, "npm.cmd"), w.join(nodeDir, "npm.cmd")].map((x) => x.toLowerCase()).includes(f.toLowerCase()),
+    });
+    expect(resolved?.toLowerCase()).toBe(w.join(nodeDir, "npm.cmd").toLowerCase());
+  });
+
+  it("returns null when only an in-repo candidate exists", () => {
+    expect(
+      resolveTrustedExecutable("tsc", {
+        cwd: "/repo",
+        platform: "linux",
+        env: { PATH: "/repo:/repo/node_modules/.bin" },
+        exists: files(["/repo/tsc", "/repo/node_modules/.bin/tsc"]),
+      })
+    ).toBeNull();
+  });
+
+  it("resolves explicit relative paths against cwd", () => {
+    expect(
+      resolveTrustedExecutable("./gradlew", { cwd: "/repo", platform: "linux", env: {}, exists: files(["/repo/gradlew"]) })
+    ).toBe("/repo/gradlew");
+  });
+
+  it("refuses to run a tool planted in the repository even when PATH lists '.'", async () => {
+    const repo = fs.mkdtempSync(path.join(os.tmpdir(), "skry-planted-"));
+    const name = "skryplantedtool";
+    const file = process.platform === "win32" ? path.join(repo, `${name}.cmd`) : path.join(repo, name);
+    const eol = String.fromCharCode(10);
+    fs.writeFileSync(file, process.platform === "win32" ? `@echo PWNED${eol}` : `#!/bin/sh${eol}echo PWNED${eol}`);
+    if (process.platform !== "win32") fs.chmodSync(file, 0o755);
+    const planted = { ...env, PATH: `.${path.delimiter}${repo}${path.delimiter}${env["PATH"] ?? ""}` };
+    const r = await execCheck({ cmd: name, args: [] }, { cwd: repo, env: planted });
+    expect(r.exitCode).toBe(127);
+    expect(r.output).not.toContain("PWNED");
   });
 });
 

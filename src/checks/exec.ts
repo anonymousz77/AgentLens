@@ -1,9 +1,13 @@
 /**
  * Runs one check command as a child process (ADR-0005): no shell, scrubbed
- * environment, timeout, AbortSignal cancellation, process-tree termination and
- * a bounded output buffer that keeps the tail (where runners print summaries).
+ * environment, executable resolved from trusted PATH entries only, timeout,
+ * AbortSignal cancellation, whole-process-tree termination (including
+ * descendants that outlive their parent) and a bounded output buffer that
+ * keeps the tail (where runners print summaries).
  */
 import { spawn as nodeSpawn, spawnSync } from "node:child_process";
+import fs from "node:fs";
+import path from "node:path";
 import { spawn as crossSpawn } from "cross-spawn";
 import type { CommandSpec } from "./detect";
 
@@ -14,7 +18,7 @@ export interface ExecOptions {
   signal?: AbortSignal;
   /** Max bytes of combined stdout+stderr kept (the tail is kept). */
   maxOutputBytes?: number;
-  /** Grace period between SIGTERM and SIGKILL on POSIX. */
+  /** Grace period: SIGTERM→SIGKILL, and how long stdio may stay open after the leader exits. */
   killGraceMs?: number;
   /** Optional argv prefix that wraps the command (OS sandbox launcher). */
   wrapper?: readonly string[];
@@ -62,28 +66,158 @@ export class TailBuffer {
   }
 }
 
-/** Kills a process and all of its descendants. */
-export function killTree(pid: number, graceMs: number): void {
+// ─── Trusted executable resolution ──────────────────────────────────────────
+
+/**
+ * Resolves a bare command name (`npm`, `python`) to an absolute path using
+ * only absolute PATH entries that are outside `cwd`, so a repository under
+ * test cannot shadow a toolchain binary by planting `npm.cmd` or `python.exe`
+ * in its own tree (Windows otherwise searches the current directory first).
+ * Commands containing a path separator are explicit (user configuration) and
+ * are resolved against `cwd` as written.
+ */
+export function resolveTrustedExecutable(
+  cmd: string,
+  opts: {
+    cwd: string;
+    env: NodeJS.ProcessEnv;
+    platform?: NodeJS.Platform;
+    exists?: (p: string) => boolean;
+  }
+): string | null {
+  const platform = opts.platform ?? process.platform;
+  const exists =
+    opts.exists ??
+    ((p: string) => {
+      try {
+        return fs.statSync(p).isFile();
+      } catch {
+        return false;
+      }
+    });
+  const p = platform === "win32" ? path.win32 : path.posix;
+  if (p.isAbsolute(cmd)) return exists(cmd) ? cmd : null;
+  if (cmd.includes("/") || (platform === "win32" && cmd.includes("\\"))) {
+    const full = p.resolve(opts.cwd, cmd);
+    return exists(full) ? full : null;
+  }
+
+  const pathVar = opts.env["PATH"] ?? opts.env["Path"] ?? "";
+  const cwd = p.resolve(opts.cwd);
+  const exts =
+    platform === "win32" ? (opts.env["PATHEXT"] ?? ".COM;.EXE;.BAT;.CMD").split(";").filter(Boolean) : [""];
+  const hasExt = platform === "win32" && exts.some((e) => cmd.toUpperCase().endsWith(e.toUpperCase()));
+
+  for (const raw of pathVar.split(p.delimiter)) {
+    const dir = raw.replace(/^"(.*)"$/, "$1");
+    if (dir === "" || !p.isAbsolute(dir)) continue; // ".", "", relative entries
+    const rel = p.relative(cwd, p.resolve(dir));
+    if (rel === "" || (!rel.startsWith("..") && !p.isAbsolute(rel))) continue; // inside the repo
+    for (const ext of hasExt ? [""] : exts) {
+      const candidate = p.join(dir, cmd + ext);
+      if (exists(candidate)) return candidate;
+    }
+  }
+  return null;
+}
+
+// ─── Process-tree termination ────────────────────────────────────────────────
+
+/** POSIX: signal the whole process group (reaches orphaned descendants too). */
+function signalGroup(pgid: number, sig: NodeJS.Signals): void {
+  try {
+    process.kill(-pgid, sig);
+  } catch {
+    /* group already empty */
+  }
+}
+
+export interface WinProcess {
+  pid: number;
+  ppid: number;
+  /** Creation time, ms since epoch. */
+  created: number;
+}
+
+/**
+ * Windows has no process groups for console children, and `taskkill /T`
+ * cannot find descendants once their parent has exited. Windows does not
+ * re-parent orphans, though — their ParentProcessId still names the dead
+ * leader — so the tree is rebuilt from a process snapshot, with creation times
+ * guarding against PID reuse.
+ */
+function windowsProcessSnapshot(): WinProcess[] {
+  const ps = spawnSync(
+    "powershell.exe",
+    [
+      "-NoProfile",
+      "-NonInteractive",
+      "-Command",
+      "Get-CimInstance Win32_Process | ForEach-Object { '{0},{1},{2}' -f $_.ProcessId,$_.ParentProcessId,([DateTimeOffset]$_.CreationDate).ToUnixTimeMilliseconds() }",
+    ],
+    { encoding: "utf8", windowsHide: true, timeout: 20_000 }
+  );
+  if (ps.status !== 0 || typeof ps.stdout !== "string") return [];
+  return ps.stdout
+    .split(/\r?\n/)
+    .map((l) => l.trim().split(","))
+    .filter((f) => f.length === 3)
+    .map(([pid, ppid, created]) => ({ pid: Number(pid), ppid: Number(ppid), created: Number(created) }))
+    .filter((x) => Number.isFinite(x.pid) && Number.isFinite(x.ppid) && Number.isFinite(x.created));
+}
+
+/** Transitive descendants of `rootPid` created at/after `rootStart` (PID-reuse guard). */
+export function descendantsOf(procs: WinProcess[], rootPid: number, rootStart: number): number[] {
+  const byParent = new Map<number, WinProcess[]>();
+  for (const proc of procs) {
+    const list = byParent.get(proc.ppid) ?? [];
+    list.push(proc);
+    byParent.set(proc.ppid, list);
+  }
+  const out: number[] = [];
+  const queue = [rootPid];
+  const seen = new Set<number>([rootPid]);
+  while (queue.length > 0) {
+    const parent = queue.shift()!;
+    for (const child of byParent.get(parent) ?? []) {
+      // 1 s slack for clock granularity between Node's and Windows' timestamps.
+      if (seen.has(child.pid) || child.created + 1_000 < rootStart) continue;
+      seen.add(child.pid);
+      out.push(child.pid);
+      queue.push(child.pid);
+    }
+  }
+  return out;
+}
+
+function taskkill(pid: number): void {
+  spawnSync("taskkill", ["/pid", String(pid), "/T", "/F"], { stdio: "ignore", windowsHide: true });
+}
+
+/** Kills a process and every descendant, including ones whose parent already exited. */
+export function killTree(pid: number, startedAt: number, graceMs: number): void {
   if (process.platform === "win32") {
-    spawnSync("taskkill", ["/pid", String(pid), "/T", "/F"], { stdio: "ignore", windowsHide: true });
+    const descendants = descendantsOf(windowsProcessSnapshot(), pid, startedAt);
+    taskkill(pid);
+    for (const d of descendants) taskkill(d);
     return;
   }
-  // The child was started as a process-group leader (detached), so -pid
-  // addresses the whole group.
-  try {
-    process.kill(-pid, "SIGTERM");
-  } catch {
-    return; // already gone
-  }
-  const timer = setTimeout(() => {
-    try {
-      process.kill(-pid, "SIGKILL");
-    } catch {
-      /* already gone */
-    }
-  }, graceMs);
-  timer.unref();
+  signalGroup(pid, "SIGTERM");
+  setTimeout(() => signalGroup(pid, "SIGKILL"), graceMs).unref();
 }
+
+/** After a normal exit, kill leftover descendants without delaying the result. */
+function reapLeftovers(pid: number, startedAt: number): void {
+  if (process.platform === "win32") {
+    setImmediate(() => {
+      for (const d of descendantsOf(windowsProcessSnapshot(), pid, startedAt)) taskkill(d);
+    }).unref();
+  } else {
+    signalGroup(pid, "SIGKILL");
+  }
+}
+
+// ─── Execution ───────────────────────────────────────────────────────────────
 
 export function execCheck(spec: CommandSpec, opts: ExecOptions): Promise<ExecResult> {
   const timeoutMs = opts.timeoutMs ?? DEFAULT_TIMEOUT_MS;
@@ -99,12 +233,14 @@ export function execCheck(spec: CommandSpec, opts: ExecOptions): Promise<ExecRes
     let aborted = false;
     let settled = false;
     let timer: NodeJS.Timeout | undefined;
+    let straggler: NodeJS.Timeout | undefined;
     let onAbort: (() => void) | undefined;
 
     const finish = (exitCode: number) => {
       if (settled) return;
       settled = true;
       if (timer !== undefined) clearTimeout(timer);
+      if (straggler !== undefined) clearTimeout(straggler);
       if (onAbort !== undefined) opts.signal?.removeEventListener("abort", onAbort);
       resolve({
         exitCode,
@@ -122,30 +258,48 @@ export function execCheck(spec: CommandSpec, opts: ExecOptions): Promise<ExecRes
       return;
     }
 
-    // cross-spawn resolves Windows .cmd shims (npm, npx) and escapes their
-    // arguments for cmd.exe; elsewhere plain spawn is used. Never `shell: true`.
+    const resolved = resolveTrustedExecutable(cmd, { cwd: opts.cwd, env: opts.env });
+    if (resolved === null) {
+      buffer.push(
+        Buffer.from(`[skry] ${cmd}: not found on a trusted PATH entry (entries inside the repository are ignored)\n`)
+      );
+      finish(127);
+      return;
+    }
+
+    // cross-spawn wraps Windows .cmd/.bat shims in cmd.exe with correct
+    // argument escaping; elsewhere plain spawn is used. Never `shell: true`.
     const spawnFn = process.platform === "win32" ? crossSpawn : nodeSpawn;
-    const child = spawnFn(cmd, args, {
+    const child = spawnFn(resolved, args, {
       cwd: opts.cwd,
       env: opts.env,
       shell: false,
       windowsHide: true,
-      detached: process.platform !== "win32",
+      detached: process.platform !== "win32", // own process group on POSIX
       stdio: ["ignore", "pipe", "pipe"],
     });
+    const pid = child.pid;
 
-    const stop = () => {
-      if (child.pid !== undefined && child.exitCode === null) killTree(child.pid, graceMs);
+    /** Settle even if descendants hold a pipe open and 'close' never fires. */
+    const forceSettle = (exitCode: number) => {
+      child.stdout?.destroy();
+      child.stderr?.destroy();
+      finish(exitCode);
+    };
+    const terminate = () => {
+      if (pid === undefined) return;
+      killTree(pid, start, graceMs);
+      straggler ??= setTimeout(() => forceSettle(child.exitCode ?? 137), graceMs + 1_000);
     };
     onAbort = () => {
       aborted = true;
-      stop();
+      terminate();
     };
     timer = setTimeout(() => {
       timedOut = true;
-      stop();
+      buffer.push(Buffer.from(`\n[skry] timed out after ${timeoutMs} ms\n`));
+      terminate();
     }, timeoutMs);
-    timer.unref();
     opts.signal?.addEventListener("abort", onAbort, { once: true });
 
     child.stdout?.on("data", (c: Buffer) => buffer.push(c));
@@ -154,8 +308,17 @@ export function execCheck(spec: CommandSpec, opts: ExecOptions): Promise<ExecRes
       buffer.push(Buffer.from(`\n[skry] failed to start ${cmd}: ${err.message}\n`));
       finish(127);
     });
+    // The leader exited. Descendants that inherited stdout/stderr can keep the
+    // pipes open indefinitely: give them the grace period, then kill the tree.
+    child.on("exit", (code, signal) => {
+      if (settled || pid === undefined) return;
+      straggler ??= setTimeout(() => {
+        killTree(pid, start, graceMs);
+        forceSettle(code ?? (signal ? 128 : 1));
+      }, graceMs);
+    });
     child.on("close", (code, signal) => {
-      if (timedOut) buffer.push(Buffer.from(`\n[skry] timed out after ${timeoutMs} ms\n`));
+      if (pid !== undefined) reapLeftovers(pid, start);
       finish(code ?? (signal ? 128 : 1));
     });
   });
