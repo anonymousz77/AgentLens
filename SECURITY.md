@@ -55,6 +55,25 @@ Allowing more:
   ignored; the list committed on the base commit is used instead.
 - Repository-supplied `timeout_ms` and `concurrency` are clamped (1 s–30 min,
   at most 8 parallel checks).
+- Repository config can only add curated test-steering names (`TEST_*`,
+  `E2E_*`, `FEATURE_*`, `FF_*`, `DEBUG`, `LOG_LEVEL`, `NODE_ENV`/`APP_ENV`-style
+  environment selectors, `TZ`, `PORT`, `HOST`, `BASE_URL`); anything else —
+  including `DATABASE_URL` — needs `SKRY_CHECKS_ENV_ALLOW`.
+
+### CI trust model (`skry ci` on a pull request)
+In CI the checkout *is* the pull request. Skry splits what it reads:
+
+| Comes from the base commit (trusted once merged) | Comes from the PR head (untrusted) |
+|---|---|
+| The check-environment allow-list (`git show <base>:.skry/config.json`) | The code under test and the detected test/type/lint commands |
+| | Timeouts/concurrency (clamped) and scoring weights |
+
+Never taken from the PR: the credential allow-list, any cached result or tool
+cache (result caching and incremental tool caches are disabled under
+`skry ci`, so a PR cannot ship pre-baked "passing" output), and executables
+inside the checkout. On GitHub, the `pull_request` event also gives fork PRs a
+read-only token and no secrets — keep using it; `pull_request_target` would run
+PR code with your secrets.
 
 ### Local dashboard
 `skry dashboard` binds to `127.0.0.1`, sends no CORS headers and rejects

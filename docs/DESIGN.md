@@ -172,15 +172,20 @@ giving one score per task at the cost of a check run per turn). A session that
 never ended (agent crash) is finalised when the next one starts in the same
 repository.
 
-Hooks must return quickly, but checks take seconds to minutes, and the agent
-starts editing immediately. So the hook does only the cheap, synchronous part —
-write the snapshot commit `s0` (tens of milliseconds) — and hands the rest to a
-detached worker. The worker runs the baseline checks against a **detached
-worktree of `s0`**, not the live tree, so the agent's edits cannot leak into
-the baseline. Dependency directories (`node_modules`, `.venv`, `venv`) are
-linked into the worktree rather than reinstalled. The check cache (§5.4) makes
-the common case free: the baseline of a session usually equals the final state
-of the previous one, which was already checked.
+Baselines are checked on the **live tree**, the same environment the final
+checks use. (Checking a detached worktree of `s0` was considered and rejected:
+a worktree lacks gitignored inputs such as `.env`, generated code and nested
+`node_modules`, so baseline and final would run in different environments and
+report bogus deltas.) To keep baselines cheap and uncontaminated:
+- consecutive sessions chain — a session's final state (snapshot + results) is
+  the next session's baseline, so `skry watch` never re-checks between
+  sessions, and a session that starts while the previous one is still
+  finalizing waits for that final state instead of reusing a stale baseline;
+- the content-addressed cache (§5.4) answers any baseline whose tree was
+  already checked, which is the common case for hooks (the state at
+  `SessionStart` is usually the state the previous session ended in).
+Hooks do only the cheap synchronous part — write the snapshot commit `s0`
+(tens of milliseconds) — and hand the checks to a detached worker.
 
 Snapshots seed the temporary index from the real `.git/index`, so `git add -A`
 re-hashes only files whose stat data changed instead of the whole tree.
