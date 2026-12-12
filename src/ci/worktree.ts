@@ -17,7 +17,21 @@ import path from "node:path";
 /** Dependency directories linked into worktrees when present in the checkout. */
 export const LINKED_DEP_DIRS = ["node_modules", ".venv", "venv"] as const;
 
-const LINKS_MARKER = ".skry-linked-deps";
+/**
+ * Links created per worktree, kept in memory. Nothing is written inside the
+ * worktree: its tree comes from a commit that may be untrusted (a PR), and a
+ * planted symlink at a marker path could redirect such a write.
+ */
+const linkedByWorktree = new Map<string, string[]>();
+
+function exists(p: string): boolean {
+  try {
+    fs.lstatSync(p); // does not follow links
+    return true;
+  } catch {
+    return false;
+  }
+}
 
 export function createWorktree(repoRoot: string, sha: string): string {
   const wtPath = path.join(os.tmpdir(), `skry-wt-${crypto.randomBytes(8).toString("hex")}`);
@@ -31,7 +45,7 @@ export function createWorktree(repoRoot: string, sha: string): string {
   for (const dir of LINKED_DEP_DIRS) {
     const src = path.join(repoRoot, dir);
     const dst = path.join(wtPath, dir);
-    if (!fs.existsSync(src) || fs.existsSync(dst)) continue;
+    if (!fs.existsSync(src) || exists(dst)) continue;
     try {
       fs.symlinkSync(src, dst, process.platform === "win32" ? "junction" : "dir");
       linked.push(dir);
@@ -39,8 +53,7 @@ export function createWorktree(repoRoot: string, sha: string): string {
       // Linking is best-effort: checks that need the dependency fail visibly.
     }
   }
-  // Record what was linked so removal unlinks exactly these, nothing else.
-  fs.writeFileSync(path.join(wtPath, LINKS_MARKER), JSON.stringify(linked));
+  linkedByWorktree.set(path.resolve(wtPath), linked);
   return wtPath;
 }
 
@@ -62,14 +75,14 @@ export function removeLink(linkPath: string): void {
 }
 
 export function removeWorktree(repoRoot: string, wtPath: string): void {
-  // 1. Unlink dependency links first.
-  let linked: string[] = [...LINKED_DEP_DIRS];
-  try {
-    linked = JSON.parse(fs.readFileSync(path.join(wtPath, LINKS_MARKER), "utf8")) as string[];
-  } catch {
-    /* marker missing: check every known name */
-  }
+  // 1. Unlink dependency links first. Names come from our own record (or, if
+  //    this process did not create the worktree, the fixed list); removeLink
+  //    only ever unlinks symlinks/junctions and never recurses.
+  const key = path.resolve(wtPath);
+  const linked = linkedByWorktree.get(key) ?? [...LINKED_DEP_DIRS];
+  linkedByWorktree.delete(key);
   for (const dir of linked) {
+    if (!(LINKED_DEP_DIRS as readonly string[]).includes(dir)) continue;
     try {
       removeLink(path.join(wtPath, dir));
     } catch {
@@ -77,7 +90,6 @@ export function removeWorktree(repoRoot: string, wtPath: string): void {
       return;
     }
   }
-  fs.rmSync(path.join(wtPath, LINKS_MARKER), { force: true });
 
   // 2. Only now delete the worktree.
   try {
