@@ -424,7 +424,10 @@ session summaries (local; cloud when pushed), API keys, org membership.
 
 | # | Boundary | Threat (STRIDE) | Mitigation |
 |---|---|---|---|
-| T1 | TB2 | Child test process reads developer secrets from env (I) | Env allow-list; secrets stripped by default; documented opt-in |
+| T1 | TB2 | Child test process reads developer secrets from env (I) | Closed name allow-list; credential-looking names *and values* (URL user-info, vendor token formats, keys, JWTs) withheld; property-tested |
+| T1b | TB2 | Repository config (editable by a PR) widens the env allow-list (E) | Repo `checks.env.allow` only extends non-credential names and values stay screened; trusted allow-listing only via `SKRY_CHECKS_ENV_ALLOW`; `skry ci` ignores the working tree's list and reads the base commit's; repo timeouts/concurrency clamped |
+| T1c | TB2 | Repository shadows a toolchain binary (`npm.cmd`, `python.exe`) (E) | Executables resolved from absolute PATH entries outside the repo, lexically and after realpath; canonical file executed; Windows `NoDefaultCurrentDirectoryInExePath`; reaper tools by absolute System32 path |
+| T1d | TB2 | Check leaves processes running past its timeout (D) | Process-group kill on POSIX; on Windows the tree is rebuilt from ParentProcessId (orphans included, PID reuse guarded by creation time); stdio destroyed after a grace period so a run always settles |
 | T2 | TB2 | Malicious repo's tests run arbitrary code (E) | Inherent — Skry runs *your* commands, exactly as `npm test` would. Documented; optional network deny; never run checks on untrusted PRs without the CI sandbox (`pull_request` not `pull_request_target`) |
 | T3 | TB2 | Shell injection via detected command strings (T) | No shell; argv arrays; config commands parsed into argv, not passed to a shell |
 | T4 | TB3 | Any website reads `localhost:4319/api/*` (I) | No CORS headers; `Host` must be `localhost`/`127.0.0.1:<port>` (DNS-rebinding guard); bound to 127.0.0.1 |
