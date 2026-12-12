@@ -1,5 +1,5 @@
 import { buildCheckEnv, trustedAllowFromEnv } from "./env";
-import { execCheck, type ExecResult } from "./exec";
+import { execCheck, type ExecResult, type Leader } from "./exec";
 import type { CommandSpec } from "./detect";
 import type { ChecksConfig } from "../types";
 
@@ -16,10 +16,11 @@ export async function runCommand(
   spec: CommandSpec,
   cwd: string,
   cfg: Pick<ChecksConfig, "timeout_ms" | "env_allow">,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  deferReap?: (leader: Leader) => void
 ): Promise<RunResult> {
   const { env, stripped } = buildCheckEnv(process.env, { trusted: trustedAllowFromEnv(), repo: cfg.env_allow });
-  const res = await execCheck(spec, { cwd, env, timeoutMs: cfg.timeout_ms, signal });
+  const res = await execCheck(spec, { cwd, env, timeoutMs: cfg.timeout_ms, signal, deferReap });
   let output = res.output;
   if (res.exitCode !== 0 && stripped.length > 0) {
     output +=

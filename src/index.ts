@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 import { Command } from "commander";
+import { hardenProcessEnv } from "./bootstrap";
 import pc from "picocolors";
 import { runInit } from "./commands/init";
 import { runSessionStart, runSessionEnd } from "./commands/session";
@@ -18,6 +19,8 @@ import { runCompare, type CompareOptions } from "./compare/run";
 import type { CheckKind } from "./types";
 import { VERSION } from "./version";
 import { ENV_VARS, readIntEnv } from "./env";
+
+hardenProcessEnv();
 
 const program = new Command();
 

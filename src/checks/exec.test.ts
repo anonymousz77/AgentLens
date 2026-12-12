@@ -197,6 +197,16 @@ describe("execCheck — descendants that outlive their parent", () => {
     ];
     expect(descendantsOf(procs, 10, t0).sort()).toEqual([20, 30]);
   });
+
+  it("descendantsOf ignores children of a process that reused the dead leader's PID", () => {
+    const t0 = 1_000_000;
+    const procs = [
+      { pid: 20, ppid: 10, created: t0 + 50 }, // the real leader's orphan
+      { pid: 10, ppid: 4, created: t0 + 60_000 }, // unrelated process now owning PID 10
+      { pid: 21, ppid: 10, created: t0 + 61_000 }, // its child — must not be killed
+    ];
+    expect(descendantsOf(procs, 10, t0)).toEqual([20]);
+  });
 });
 
 describe("resolveTrustedExecutable", () => {
@@ -236,6 +246,48 @@ describe("resolveTrustedExecutable", () => {
         env: { PATH: "/repo:/repo/node_modules/.bin" },
         exists: files(["/repo/tsc", "/repo/node_modules/.bin/tsc"]),
         realpath: (x) => x,
+      })
+    ).toBeNull();
+  });
+
+  it("accepts an activated, untracked in-repo virtualenv or node_modules/.bin", () => {
+    const base = {
+      cwd: "/repo",
+      platform: "linux" as const,
+      exists: files(["/repo/.venv/bin/python", "/repo/node_modules/.bin/tsc", "/usr/bin/python"]),
+      realpath: (x: string) => x,
+      isTracked: () => false,
+    };
+    expect(resolveTrustedExecutable("python", { ...base, env: { PATH: "/repo/.venv/bin:/usr/bin" } })).toBe(
+      "/repo/.venv/bin/python"
+    );
+    expect(resolveTrustedExecutable("tsc", { ...base, env: { PATH: "/repo/node_modules/.bin" } })).toBe(
+      "/repo/node_modules/.bin/tsc"
+    );
+  });
+
+  it("rejects an in-repo virtualenv that the repository commits", () => {
+    expect(
+      resolveTrustedExecutable("python", {
+        cwd: "/repo",
+        platform: "linux",
+        env: { PATH: "/repo/.venv/bin:/usr/bin" },
+        exists: files(["/repo/.venv/bin/python", "/usr/bin/python"]),
+        realpath: (x) => x,
+        isTracked: (dir) => dir === ".venv",
+      })
+    ).toBe("/usr/bin/python");
+  });
+
+  it("rejects a .venv path that resolves elsewhere inside the repository", () => {
+    expect(
+      resolveTrustedExecutable("python", {
+        cwd: "/repo",
+        platform: "linux",
+        env: { PATH: "/repo/.venv/bin" },
+        exists: files(["/repo/.venv/bin/python"]),
+        realpath: (x) => x.replace("/repo/.venv/bin", "/repo/scripts"),
+        isTracked: () => false,
       })
     ).toBeNull();
   });

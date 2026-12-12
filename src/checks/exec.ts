@@ -23,6 +23,11 @@ export interface ExecOptions {
   killGraceMs?: number;
   /** Optional argv prefix that wraps the command (OS sandbox launcher). */
   wrapper?: readonly string[];
+  /**
+   * Hand the finished leader to the caller instead of reaping its leftovers
+   * now; the caller reaps a whole batch with one snapshot (see reapLeaders).
+   */
+  deferReap?: (leader: Leader) => void;
 }
 
 export interface ExecResult {
@@ -88,6 +93,8 @@ export function resolveTrustedExecutable(
     exists?: (p: string) => boolean;
     /** Canonicalises a path (symlinks, junctions, 8.3 names); defaults to fs.realpathSync.native. */
     realpath?: (p: string) => string;
+    /** True when git tracks any file under this repo-relative directory. */
+    isTracked?: (relDir: string) => boolean;
   }
 ): string | null {
   const platform = opts.platform ?? process.platform;
@@ -118,12 +125,29 @@ export function resolveTrustedExecutable(
   };
   const lexicalCwd = p.resolve(opts.cwd);
   const canonicalCwd = real(lexicalCwd) ?? lexicalCwd;
-  /** Outside the repository both as written and after resolving links. */
-  const trusted = (lexical: string, canonical: string) =>
+  const outside = (lexical: string, canonical: string) =>
     isOutsideDir(lexical, lexicalCwd, p) &&
     isOutsideDir(lexical, canonicalCwd, p) &&
     isOutsideDir(canonical, lexicalCwd, p) &&
     isOutsideDir(canonical, canonicalCwd, p);
+  const isTracked = opts.isTracked ?? ((rel: string) => gitTracksAnything(lexicalCwd, rel));
+  /**
+   * The one exception inside the repository: an activated, locally created
+   * dependency environment (`.venv/`, `venv/`, `node_modules/.bin`). It is
+   * accepted only when both the written and the resolved path stay inside the
+   * same dependency directory and git tracks nothing there — so a repository
+   * cannot commit a fake `.venv/bin/python` and have it trusted.
+   */
+  const localDepEnv = (lexical: string, canonical: string): boolean => {
+    const relLex = p.relative(lexicalCwd, lexical).split(p.sep).join("/");
+    const relCan = p.relative(canonicalCwd, canonical).split(p.sep).join("/");
+    const root = LOCAL_DEP_ROOTS.find((r) => relLex === r.bin || relLex.startsWith(r.dir + "/"));
+    if (root === undefined) return false;
+    if (!(relCan === root.bin || relCan.startsWith(root.dir + "/"))) return false;
+    return !isTracked(root.dir);
+  };
+  /** Outside the repository (as written and resolved), or a local dependency env. */
+  const trusted = (lexical: string, canonical: string) => outside(lexical, canonical) || localDepEnv(lexical, canonical);
   const exts =
     platform === "win32" ? (opts.env["PATHEXT"] ?? ".COM;.EXE;.BAT;.CMD").split(";").filter(Boolean) : [""];
   const hasExt = platform === "win32" && exts.some((e) => cmd.toUpperCase().endsWith(e.toUpperCase()));
@@ -144,6 +168,29 @@ export function resolveTrustedExecutable(
     }
   }
   return null;
+}
+
+/** Locally created dependency environments that may sit inside a repository. */
+const LOCAL_DEP_ROOTS = [
+  { dir: ".venv", bin: ".venv" },
+  { dir: "venv", bin: "venv" },
+  { dir: "node_modules", bin: "node_modules/.bin" },
+] as const;
+
+/** True when git tracks any file under `relDir` (or when git cannot tell). */
+function gitTracksAnything(repoRoot: string, relDir: string): boolean {
+  const r = spawnSync("git", ["ls-files", "-z", "--", relDir], {
+    cwd: repoRoot,
+    encoding: "utf8",
+    windowsHide: true,
+    timeout: 10_000,
+  });
+  if (r.status !== 0) {
+    // Not a git repository: nothing can be "committed" there, so a local
+    // environment is as trustworthy as the directory itself.
+    return r.status === null; // timeout/spawn failure → fail closed
+  }
+  return r.stdout.length > 0;
 }
 
 /**
@@ -245,6 +292,10 @@ export function descendantsOf(procs: WinProcess[], rootPid: number, rootStart: n
     list.push(proc);
     byParent.set(proc.ppid, list);
   }
+  // If the leader's PID now belongs to a newer process, Windows reused it:
+  // only children created before that reuse can be the leader's.
+  const reusedAt =
+    procs.find((p) => p.pid === rootPid && p.created > rootStart + 1_000)?.created ?? Number.POSITIVE_INFINITY;
   const out: number[] = [];
   const queue = [rootPid];
   const seen = new Set<number>([rootPid]);
@@ -253,12 +304,67 @@ export function descendantsOf(procs: WinProcess[], rootPid: number, rootStart: n
     for (const child of byParent.get(parent) ?? []) {
       // 1 s slack for clock granularity between Node's and Windows' timestamps.
       if (seen.has(child.pid) || child.created + 1_000 < rootStart) continue;
+      if (parent === rootPid && child.created >= reusedAt) continue;
       seen.add(child.pid);
       out.push(child.pid);
       queue.push(child.pid);
     }
   }
   return out;
+}
+
+export interface Leader {
+  pid: number;
+  start: number;
+}
+
+/**
+ * Reaps leftovers of several finished checks with a single process snapshot
+ * (Windows) — `runChecks` uses this once per batch instead of once per check.
+ */
+export async function reapLeaders(leaders: readonly Leader[]): Promise<void> {
+  if (leaders.length === 0) return;
+  if (process.platform !== "win32") {
+    for (const l of leaders) signalGroup(l.pid, "SIGKILL");
+    return;
+  }
+  const snapshot = await windowsProcessSnapshot();
+  for (const l of leaders) for (const d of descendantsOf(snapshot, l.pid, l.start)) await taskkill(d);
+}
+
+// ─── Live checks: cleaned up when Skry itself is interrupted or exits ───────
+
+const live = new Map<number, number>(); // leader pid → start time
+/** Aborts every running check when Skry receives SIGINT/SIGTERM/SIGHUP. */
+const processAbort = new AbortController();
+let lifecycleInstalled = false;
+
+function installLifecycleHandlers(): void {
+  if (lifecycleInstalled) return;
+  lifecycleInstalled = true;
+  // Synchronous last resort: Node is going away (crash, process.exit, default signal).
+  process.on("exit", () => {
+    for (const pid of live.keys()) {
+      if (process.platform === "win32") {
+        spawnSync(windowsSystemTool("taskkill.exe"), ["/pid", String(pid), "/T", "/F"], {
+          ...systemToolOptions(),
+          stdio: "ignore",
+        });
+      } else {
+        signalGroup(pid, "SIGKILL");
+      }
+    }
+  });
+  const codes: Record<string, number> = { SIGINT: 130, SIGTERM: 143, SIGHUP: 129 };
+  for (const sig of ["SIGINT", "SIGTERM", "SIGHUP"] as const) {
+    process.on(sig, () => {
+      // Checks run in their own process group on POSIX, so the terminal's
+      // Ctrl+C does not reach them: forward it as a cancellation.
+      if (live.size > 0) processAbort.abort();
+      // Keep Node's default "exit on signal" when no one else handles it.
+      if (process.listenerCount(sig) === 1) process.exit(codes[sig]);
+    });
+  }
 }
 
 function taskkill(pid: number): Promise<string> {
@@ -319,7 +425,11 @@ export function execCheck(spec: CommandSpec, opts: ExecOptions): Promise<ExecRes
       settled = true;
       if (timer !== undefined) clearTimeout(timer);
       if (straggler !== undefined) clearTimeout(straggler);
-      if (onAbort !== undefined) opts.signal?.removeEventListener("abort", onAbort);
+      if (onAbort !== undefined) {
+        opts.signal?.removeEventListener("abort", onAbort);
+        processAbort.signal.removeEventListener("abort", onAbort);
+      }
+      if (child_pid !== undefined) live.delete(child_pid);
       resolve({
         exitCode,
         output: buffer.toString(),
@@ -331,7 +441,8 @@ export function execCheck(spec: CommandSpec, opts: ExecOptions): Promise<ExecRes
       });
     };
 
-    if (opts.signal?.aborted) {
+    let child_pid: number | undefined;
+    if (opts.signal?.aborted || processAbort.signal.aborted) {
       aborted = true;
       finish(130);
       return;
@@ -358,6 +469,11 @@ export function execCheck(spec: CommandSpec, opts: ExecOptions): Promise<ExecRes
       stdio: ["ignore", "pipe", "pipe"],
     });
     const pid = child.pid;
+    child_pid = pid;
+    if (pid !== undefined) {
+      installLifecycleHandlers();
+      live.set(pid, start);
+    }
 
     /** Settle even if descendants hold a pipe open and 'close' never fires. */
     const forceSettle = (exitCode: number) => {
@@ -380,6 +496,7 @@ export function execCheck(spec: CommandSpec, opts: ExecOptions): Promise<ExecRes
       terminate();
     }, timeoutMs);
     opts.signal?.addEventListener("abort", onAbort, { once: true });
+    processAbort.signal.addEventListener("abort", onAbort, { once: true });
 
     child.stdout?.on("data", (c: Buffer) => buffer.push(c));
     child.stderr?.on("data", (c: Buffer) => buffer.push(c));
@@ -397,7 +514,10 @@ export function execCheck(spec: CommandSpec, opts: ExecOptions): Promise<ExecRes
       }, graceMs);
     });
     child.on("close", (code, signal) => {
-      if (pid !== undefined) cleanup = reapLeftovers(pid, start).catch(() => {});
+      if (pid !== undefined) {
+        if (opts.deferReap) opts.deferReap({ pid, start });
+        else cleanup = reapLeftovers(pid, start).catch(() => {});
+      }
       finish(code ?? (signal ? 128 : 1));
     });
   });
