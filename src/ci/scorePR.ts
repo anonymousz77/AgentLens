@@ -104,11 +104,17 @@ function getLastCommitDiff(repoRoot: string): string {
 export interface ScorePROptions {
   baseRef?: string;
   // Injectable for testing: replaces the real runChecks call
-  runChecksOverride?: (repoRoot: string) => PreCheckResult[];
+  runChecksOverride?: (repoRoot: string) => PreCheckResult[] | Promise<PreCheckResult[]>;
 }
 
-export function scorePR(repoRoot: string, opts: ScorePROptions = {}): CIPRResult {
-  const runner = opts.runChecksOverride ?? runChecks;
+export async function scorePR(repoRoot: string, opts: ScorePROptions = {}): Promise<CIPRResult> {
+  // CI: the working tree is the untrusted PR, so its check policy (credential
+  // allow-list) is ignored; the base commit's committed config is used instead.
+  let ciBaseSha: string | undefined;
+  const runner = (root: string) =>
+    opts.runChecksOverride
+      ? opts.runChecksOverride(root)
+      : runChecks(root, { configRoot: repoRoot, ci: { baseSha: ciBaseSha } });
   const effectiveBase =
     opts.baseRef ?? process.env["GITHUB_BASE_REF"] ?? undefined;
 
@@ -137,11 +143,12 @@ export function scorePR(repoRoot: string, opts: ScorePROptions = {}): CIPRResult
     }
 
     if (baseSha) {
+      ciBaseSha = baseSha;
       let wtPath: string | null = null;
       let baselinePreChecks: PreCheckResult[] = [];
       try {
         wtPath = createWorktree(repoRoot, baseSha);
-        baselinePreChecks = runner(wtPath);
+        baselinePreChecks = await runner(wtPath);
       } catch (e) {
         console.warn(
           pc.yellow(`skry ci: worktree checks failed (${String(e)}), falling back to clean baseline`)
@@ -158,12 +165,12 @@ export function scorePR(repoRoot: string, opts: ScorePROptions = {}): CIPRResult
 
       if (baselinePreChecks.length > 0) {
         baselineChecks = toChecks(baselinePreChecks, "baseline");
-        finalChecks = runner(repoRoot);
+        finalChecks = await runner(repoRoot);
         patch = getRefDiff(repoRoot, baseSha);
         baselineMode = "delta";
       } else {
         // Degrade to clean mode
-        finalChecks = runner(repoRoot);
+        finalChecks = await runner(repoRoot);
         baselineChecks = synthesizeBaseline(finalChecks);
         patch = getLastCommitDiff(repoRoot);
         baselineMode = "clean";
@@ -171,7 +178,7 @@ export function scorePR(repoRoot: string, opts: ScorePROptions = {}): CIPRResult
       }
     } else {
       // baseSha resolution failed
-      finalChecks = runner(repoRoot);
+      finalChecks = await runner(repoRoot);
       baselineChecks = synthesizeBaseline(finalChecks);
       patch = getLastCommitDiff(repoRoot);
       baselineMode = "clean";
@@ -179,7 +186,7 @@ export function scorePR(repoRoot: string, opts: ScorePROptions = {}): CIPRResult
     }
   } else {
     // ── CLEAN MODE ─────────────────────────────────────────────────────────
-    finalChecks = runner(repoRoot);
+    finalChecks = await runner(repoRoot);
     baselineChecks = synthesizeBaseline(finalChecks);
     patch = getLastCommitDiff(repoRoot);
     baselineMode = "clean";

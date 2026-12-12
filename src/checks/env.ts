@@ -76,20 +76,42 @@ export interface CheckEnvResult {
 }
 
 /**
- * Builds the environment for a check process.
- * @param allow variable names the user listed in `checks.env.allow`; these
- *   bypass all three layers because the user asked for them by name.
+ * Who asked for a variable to be passed through decides how much it is trusted:
+ *  - `trusted` names come from outside the repository (the `SKRY_CHECKS_ENV_ALLOW`
+ *    environment variable or a CLI flag) and bypass every layer;
+ *  - `repo` names come from repository-controlled config (`.skry/config.json`),
+ *    which a pull request can edit, so they only extend the name allow-list:
+ *    credential-looking names are refused and values are still screened.
  */
-export function buildCheckEnv(parent: NodeJS.ProcessEnv, allow: readonly string[] = []): CheckEnvResult {
-  const explicit = new Set(allow.map((a) => a.toUpperCase()));
+export interface EnvAllow {
+  trusted?: readonly string[];
+  repo?: readonly string[];
+}
+
+/** Parses `SKRY_CHECKS_ENV_ALLOW` (comma/space separated variable names). */
+export function trustedAllowFromEnv(env: NodeJS.ProcessEnv = process.env): string[] {
+  return (env["SKRY_CHECKS_ENV_ALLOW"] ?? "")
+    .split(/[,\s]+/)
+    .map((s) => s.trim())
+    .filter((s) => /^[A-Za-z_][A-Za-z0-9_]*$/.test(s));
+}
+
+/** Builds the environment for a check process. */
+export function buildCheckEnv(parent: NodeJS.ProcessEnv, allow: EnvAllow | readonly string[] = {}): CheckEnvResult {
+  // A bare array is the trusted list (used by tests and programmatic callers).
+  const spec: EnvAllow = Array.isArray(allow) ? { trusted: allow as readonly string[] } : (allow as EnvAllow);
+  const trusted = new Set((spec.trusted ?? []).map((a) => a.toUpperCase()));
+  const fromRepo = new Set(
+    (spec.repo ?? []).map((a) => a.toUpperCase()).filter((a) => !SECRET_NAME.test(a))
+  );
   const env: NodeJS.ProcessEnv = {};
   const stripped: string[] = [];
   for (const [name, value] of Object.entries(parent)) {
     if (value === undefined) continue;
     const upper = name.toUpperCase();
     const passes =
-      explicit.has(upper) ||
-      ((ALLOW_EXACT.has(upper) || ALLOW_PREFIX.some((p) => upper.startsWith(p))) &&
+      trusted.has(upper) ||
+      ((ALLOW_EXACT.has(upper) || ALLOW_PREFIX.some((p) => upper.startsWith(p)) || fromRepo.has(upper)) &&
         !SECRET_NAME.test(upper) &&
         !looksLikeSecretValue(value));
     if (passes) env[name] = value;
