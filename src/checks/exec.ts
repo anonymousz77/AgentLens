@@ -83,6 +83,8 @@ export function resolveTrustedExecutable(
     env: NodeJS.ProcessEnv;
     platform?: NodeJS.Platform;
     exists?: (p: string) => boolean;
+    /** Canonicalises a path (symlinks, junctions, 8.3 names); defaults to fs.realpathSync.native. */
+    realpath?: (p: string) => string;
   }
 ): string | null {
   const platform = opts.platform ?? process.platform;
@@ -103,7 +105,14 @@ export function resolveTrustedExecutable(
   }
 
   const pathVar = opts.env["PATH"] ?? opts.env["Path"] ?? "";
-  const cwd = p.resolve(opts.cwd);
+  const real = (x: string): string => {
+    try {
+      return (opts.realpath ?? fs.realpathSync.native)(x);
+    } catch {
+      return p.resolve(x); // ENOENT etc.: compare the lexical path
+    }
+  };
+  const cwd = real(p.resolve(opts.cwd));
   const exts =
     platform === "win32" ? (opts.env["PATHEXT"] ?? ".COM;.EXE;.BAT;.CMD").split(";").filter(Boolean) : [""];
   const hasExt = platform === "win32" && exts.some((e) => cmd.toUpperCase().endsWith(e.toUpperCase()));
@@ -111,14 +120,24 @@ export function resolveTrustedExecutable(
   for (const raw of pathVar.split(p.delimiter)) {
     const dir = raw.replace(/^"(.*)"$/, "$1");
     if (dir === "" || !p.isAbsolute(dir)) continue; // ".", "", relative entries
-    const rel = p.relative(cwd, p.resolve(dir));
-    if (rel === "" || (!rel.startsWith("..") && !p.isAbsolute(rel))) continue; // inside the repo
+    if (!isOutsideDir(real(p.resolve(dir)), cwd, p)) continue; // inside the repo (incl. via symlink/junction)
     for (const ext of hasExt ? [""] : exts) {
       const candidate = p.join(dir, cmd + ext);
       if (exists(candidate)) return candidate;
     }
   }
   return null;
+}
+
+/**
+ * True when `candidate` is not `root` and not below it. A directory *named*
+ * `..evil` inside the repository yields `rel === "..evil"`, which must count
+ * as inside — only `..` itself or `../…` leaves the root.
+ */
+export function isOutsideDir(candidate: string, root: string, p: typeof path.posix = path): boolean {
+  const rel = p.relative(root, candidate);
+  if (rel === "") return false;
+  return rel === ".." || rel.startsWith(`..${p.sep}`) || p.isAbsolute(rel);
 }
 
 // ─── Process-tree termination ────────────────────────────────────────────────

@@ -3,7 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { buildCheckEnv } from "./env";
-import { TailBuffer, descendantsOf, execCheck, resolveTrustedExecutable } from "./exec";
+import { TailBuffer, descendantsOf, execCheck, isOutsideDir, resolveTrustedExecutable } from "./exec";
 import { defaultConcurrency, runPool } from "./pool";
 
 const node = process.execPath;
@@ -200,6 +200,55 @@ describe("resolveTrustedExecutable", () => {
         exists: files(["/repo/tsc", "/repo/node_modules/.bin/tsc"]),
       })
     ).toBeNull();
+  });
+
+  it("treats an in-repo directory named ..evil as inside the repository", () => {
+    expect(isOutsideDir("/repo/..evil/bin", "/repo", path.posix)).toBe(false);
+    expect(isOutsideDir("/repo", "/repo", path.posix)).toBe(false);
+    expect(isOutsideDir("/repo-sibling/bin", "/repo", path.posix)).toBe(true);
+    expect(isOutsideDir("/usr/bin", "/repo", path.posix)).toBe(true);
+    expect(
+      resolveTrustedExecutable("npm", {
+        cwd: "/repo",
+        platform: "linux",
+        env: { PATH: "/repo/..evil/bin:/usr/bin" },
+        exists: files(["/repo/..evil/bin/npm", "/usr/bin/npm"]),
+        realpath: (x) => x,
+      })
+    ).toBe("/usr/bin/npm");
+  });
+
+  it("follows symlinks/junctions: a PATH entry that points into the repo is untrusted", () => {
+    const realpath = (x: string) => (x === "/opt/tools" ? "/repo/vendor/tools" : x);
+    expect(
+      resolveTrustedExecutable("npm", {
+        cwd: "/repo",
+        platform: "linux",
+        env: { PATH: "/opt/tools:/usr/bin" },
+        exists: files(["/opt/tools/npm", "/usr/bin/npm"]),
+        realpath,
+      })
+    ).toBe("/usr/bin/npm");
+  });
+
+  it("rejects a real symlink/junction on disk that points into the repository", async () => {
+    const repo = fs.mkdtempSync(path.join(os.tmpdir(), "skry-link-repo-"));
+    const inside = path.join(repo, "tools");
+    fs.mkdirSync(inside);
+    const name = "skrylinkedtool";
+    const eol = String.fromCharCode(10);
+    const file = process.platform === "win32" ? path.join(inside, `${name}.cmd`) : path.join(inside, name);
+    fs.writeFileSync(file, process.platform === "win32" ? `@echo PWNED${eol}` : `#!/bin/sh${eol}echo PWNED${eol}`);
+    if (process.platform !== "win32") fs.chmodSync(file, 0o755);
+    const link = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "skry-link-out-")), "bin");
+    fs.symlinkSync(inside, link, process.platform === "win32" ? "junction" : "dir");
+    const r = await execCheck(
+      { cmd: name, args: [] },
+      { cwd: repo, env: { ...env, PATH: `${link}${path.delimiter}${env["PATH"] ?? ""}` } }
+    );
+    expect(r.exitCode).toBe(127);
+    expect(r.output).not.toContain("PWNED");
+    fs.rmSync(link, { force: true, recursive: false });
   });
 
   it("resolves explicit relative paths against cwd", () => {
