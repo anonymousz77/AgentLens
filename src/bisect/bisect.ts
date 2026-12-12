@@ -38,3 +38,22 @@ export function bisectFirstBad(
   // When n=2, lo=hi=1 immediately — zero isBad calls, culprit is index 1 by elimination.
   return lo;
 }
+
+/** Async variant of {@link bisectFirstBad} for probes that run checks. */
+export async function bisectFirstBadAsync(
+  n: number,
+  isBad: (index: number) => Promise<boolean>
+): Promise<number> {
+  if (n < 2) return -1;
+  const probed = new Set<number>();
+  let lo = 1;
+  let hi = n - 1;
+  while (lo < hi) {
+    const mid = Math.floor((lo + hi) / 2);
+    if (probed.has(mid)) throw new Error(`bisect: duplicate probe at index ${mid}`);
+    probed.add(mid);
+    if (await isBad(mid)) hi = mid;
+    else lo = mid + 1;
+  }
+  return lo;
+}

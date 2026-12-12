@@ -75,7 +75,7 @@ function makeDeps(
 // ── selectTargetCheck ──────────────────────────────────────────────────────────
 
 describe("selectTargetCheck", () => {
-  it("auto-selects test over type and lint", () => {
+  it("auto-selects test over type and lint", async () => {
     const baseline = [
       makeCheck("test", "baseline", 0),
       makeCheck("type", "baseline", 1),
@@ -90,7 +90,7 @@ describe("selectTargetCheck", () => {
     expect(result?.kind).toBe("test");
   });
 
-  it("auto-selects type when only type regresses", () => {
+  it("auto-selects type when only type regresses", async () => {
     const baseline = [
       makeCheck("test", "baseline", 0),
       makeCheck("type", "baseline", 0),
@@ -103,33 +103,33 @@ describe("selectTargetCheck", () => {
     expect(result?.kind).toBe("type");
   });
 
-  it("auto-selects lint when only lint regresses", () => {
+  it("auto-selects lint when only lint regresses", async () => {
     const baseline = [makeCheck("lint", "baseline", 0)];
     const final = [makeCheck("lint", "final", 5)];
     const result = selectTargetCheck(baseline, final);
     expect(result?.kind).toBe("lint");
   });
 
-  it("returns null when no check regresses", () => {
+  it("returns null when no check regresses", async () => {
     const baseline = [makeCheck("test", "baseline", 1)];
     const final = [makeCheck("test", "final", 0)];
     expect(selectTargetCheck(baseline, final)).toBeNull();
   });
 
-  it("honours explicit filter when regression exists", () => {
+  it("honours explicit filter when regression exists", async () => {
     const baseline = [makeCheck("test", "baseline", 0), makeCheck("type", "baseline", 0)];
     const final = [makeCheck("test", "final", 2), makeCheck("type", "final", 1)];
     const result = selectTargetCheck(baseline, final, "type");
     expect(result?.kind).toBe("type");
   });
 
-  it("returns null for explicit filter with no regression", () => {
+  it("returns null for explicit filter with no regression", async () => {
     const baseline = [makeCheck("test", "baseline", 0)];
     const final = [makeCheck("test", "final", 0)];
     expect(selectTargetCheck(baseline, final, "test")).toBeNull();
   });
 
-  it("detects regression when check absent at baseline", () => {
+  it("detects regression when check absent at baseline", async () => {
     const final = [makeCheck("test", "final", 2)];
     const result = selectTargetCheck([], final);
     expect(result?.kind).toBe("test");
@@ -139,9 +139,9 @@ describe("selectTargetCheck", () => {
 // ── runBisectSearch ────────────────────────────────────────────────────────────
 
 describe("runBisectSearch — empty commits", () => {
-  it("returns culpritIndex=null when enumerateCommits returns []", () => {
+  it("returns culpritIndex=null when enumerateCommits returns []", async () => {
     const deps = makeDeps([], new Set());
-    const result = runBisectSearch("base", "final", "test", 1, deps);
+    const result = await runBisectSearch("base", "final", "test", 1, deps);
     expect(result.culpritIndex).toBeNull();
     expect(result.candidates).toHaveLength(1); // just baseSha
     expect(result.checksRun).toBe(0);
@@ -149,39 +149,39 @@ describe("runBisectSearch — empty commits", () => {
 });
 
 describe("runBisectSearch — correct culprit identification", () => {
-  it("finds the first bad sha in a linear history", () => {
+  it("finds the first bad sha in a linear history", async () => {
     // commits: c1(good) c2(good) c3(BAD) c4(bad) c5(bad)
     const shas = ["c1", "c2", "c3", "c4", "c5"];
     const deps = makeDeps(shas, new Set(["c3", "c4", "c5"]));
-    const result = runBisectSearch("base", "c5", "test", 1, deps);
+    const result = await runBisectSearch("base", "c5", "test", 1, deps);
     expect(result.culpritIndex).not.toBeNull();
     const culpritSha = result.candidates[result.culpritIndex!];
     expect(culpritSha).toBe("c3");
   });
 
-  it("correctly identifies culprit at the very first intermediate", () => {
+  it("correctly identifies culprit at the very first intermediate", async () => {
     const shas = ["c1", "c2", "c3"];
     const deps = makeDeps(shas, new Set(["c1", "c2", "c3"]));
-    const result = runBisectSearch("base", "c3", "test", 1, deps);
+    const result = await runBisectSearch("base", "c3", "test", 1, deps);
     const culpritSha = result.candidates[result.culpritIndex!];
     expect(culpritSha).toBe("c1");
   });
 
-  it("correctly identifies culprit at the last intermediate", () => {
+  it("correctly identifies culprit at the last intermediate", async () => {
     const shas = ["c1", "c2", "c3"];
     const deps = makeDeps(shas, new Set(["c3"]));
-    const result = runBisectSearch("base", "c3", "test", 1, deps);
+    const result = await runBisectSearch("base", "c3", "test", 1, deps);
     // c3 is the last sha (index n-1 = 3), known-bad by precondition — returns index 3
     const culpritSha = result.candidates[result.culpritIndex!];
     expect(culpritSha).toBe("c3");
   });
 
-  it("check-runs count is ≤ log2(n)+2, not linear", () => {
+  it("check-runs count is ≤ log2(n)+2, not linear", async () => {
     const n = 32;
     const shas = Array.from({ length: n }, (_, i) => `c${i}`);
     const badFrom = 16;
     const deps = makeDeps(shas, new Set(shas.slice(badFrom)));
-    const result = runBisectSearch("base", `c${n - 1}`, "test", 1, deps);
+    const result = await runBisectSearch("base", `c${n - 1}`, "test", 1, deps);
     expect(result.culpritIndex).not.toBeNull();
     // Binary search over 32+1 candidates: at most ceil(log2(32)) + 2 = 7 probes
     expect(result.checksRun).toBeLessThanOrEqual(Math.ceil(Math.log2(n + 1)) + 2);
@@ -189,10 +189,10 @@ describe("runBisectSearch — correct culprit identification", () => {
 });
 
 describe("runBisectSearch — per-sha caching", () => {
-  it("never probes the same sha twice", () => {
+  it("never probes the same sha twice", async () => {
     const shas = ["c1", "c2", "c3", "c4", "c5", "c6", "c7"];
     const deps = makeDeps(shas, new Set(["c4", "c5", "c6", "c7"]));
-    runBisectSearch("base", "c7", "test", 1, deps);
+    await runBisectSearch("base", "c7", "test", 1, deps);
     for (const [_sha, count] of deps.probeCount) {
       expect(count).toBe(1);
     }
@@ -200,7 +200,7 @@ describe("runBisectSearch — per-sha caching", () => {
 });
 
 describe("runBisectSearch — flakiness guard", () => {
-  it("pass-on-retry classifies commit as GOOD", () => {
+  it("pass-on-retry classifies commit as GOOD", async () => {
     const shas = ["c1", "c2", "c3"];
     // c2 fails on attempt 1, passes on attempt 2
     let c2Attempts = 0;
@@ -217,13 +217,13 @@ describe("runBisectSearch — flakiness guard", () => {
       },
       getCommitInfo: fakeCommitInfo,
     };
-    const result = runBisectSearch("base", "c3", "test", 2, deps);
+    const result = await runBisectSearch("base", "c3", "test", 2, deps);
     // c2 should be classified as GOOD (passed on retry), culprit should be c3
     const culpritSha = result.candidates[result.culpritIndex!];
     expect(culpritSha).toBe("c3");
   });
 
-  it("all retries fail classifies commit as BAD", () => {
+  it("all retries fail classifies commit as BAD", async () => {
     const shas = ["c1", "c2", "c3"];
     const deps: BisectDeps = {
       enumerateCommits: () => shas,
@@ -233,19 +233,19 @@ describe("runBisectSearch — flakiness guard", () => {
       },
       getCommitInfo: fakeCommitInfo,
     };
-    const result = runBisectSearch("base", "c3", "test", 3, deps);
+    const result = await runBisectSearch("base", "c3", "test", 3, deps);
     const culpritSha = result.candidates[result.culpritIndex!];
     expect(culpritSha).toBe("c2");
   });
 });
 
 describe("runBisectSearch — skip policy", () => {
-  it("single skipped commit: finds culprit via neighbor substitution", () => {
+  it("single skipped commit: finds culprit via neighbor substitution", async () => {
     // history: base c1(good) c2(SKIP) c3(bad) c4(bad)
     // c2 is unrunnable; the search should substitute c3 or c1 and still find c3
     const shas = ["c1", "c2", "c3", "c4"];
     const deps = makeDeps(shas, new Set(["c3", "c4"]), new Set(["c2"]));
-    const result = runBisectSearch("base", "c4", "test", 1, deps);
+    const result = await runBisectSearch("base", "c4", "test", 1, deps);
     expect(result.skippedShas).toContain("c2");
     // Culprit should be c3 (the first non-skipped bad commit)
     if (result.culpritIndex !== null) {
@@ -254,12 +254,12 @@ describe("runBisectSearch — skip policy", () => {
     }
   });
 
-  it("contiguous skipped block: reports non-null skipped list", () => {
+  it("contiguous skipped block: reports non-null skipped list", async () => {
     // history: base c1(good) c2(SKIP) c3(SKIP) c4(bad)
     // The transition is in the skipped block — cannot uniquely identify culprit.
     const shas = ["c1", "c2", "c3", "c4"];
     const deps = makeDeps(shas, new Set(["c4"]), new Set(["c2", "c3"]));
-    const result = runBisectSearch("base", "c4", "test", 1, deps);
+    const result = await runBisectSearch("base", "c4", "test", 1, deps);
     expect(result.skippedShas.length).toBeGreaterThan(0);
     // The result should list the skipped shas
     for (const sha of result.skippedShas) {

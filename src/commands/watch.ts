@@ -31,11 +31,9 @@ export interface WatchOptions {
   quiet?: number; // seconds, default 45
 }
 
-export function runWatch(cwd: string, opts: WatchOptions = {}): Promise<void> {
+export async function runWatch(cwd: string, opts: WatchOptions = {}): Promise<void> {
   if (!isInitialized(cwd)) {
-    throw new Error(
-      "Skry is not initialized here. Run `skry init` first."
-    );
+    throw new Error("Skry is not initialized here. Run `skry init` first.");
   }
   assertGitRepo(cwd);
 
@@ -43,85 +41,88 @@ export function runWatch(cwd: string, opts: WatchOptions = {}): Promise<void> {
   const agentName = opts.agent ?? "watch";
 
   console.log(pc.dim("skry watch: capturing baseline..."));
-  let preBaseline: WatchPreBaseline = captureWatchPreBaseline(cwd);
-  let currentHandle: BaselineHandle | null = null;
+  // Baselines are checked in a detached worktree of their snapshot, so edits
+  // that begin while baseline checks are still running cannot leak into them.
+  const capture = (): Promise<WatchPreBaseline | null> =>
+    captureWatchPreBaseline(cwd, { isolate: true }).catch((e: unknown) => {
+      console.error(pc.red("⚠ baseline capture failed:"), String(e));
+      return null;
+    });
+  let preBaseline = capture();
+  let currentHandle: Promise<BaselineHandle | null> | null = null;
+  // Finalize + re-arm run strictly one at a time, in order.
+  let queue: Promise<void> = Promise.resolve();
 
   console.log(
-    pc.dim(`watching ${cwd}`) +
-      pc.dim(` (quiet: ${opts.quiet ?? 45}s) — `) +
-      pc.dim("Ctrl+C to stop")
+    pc.dim(`watching ${cwd}`) + pc.dim(` (quiet: ${opts.quiet ?? 45}s) — `) + pc.dim("Ctrl+C to stop")
   );
 
   const machine = new SessionWatcher(
     quietMs,
     {
       onSessionStart: () => {
-        const db = openDatabase(cwd);
-        try {
-          currentHandle = openSessionFromPreBaseline(db, cwd, preBaseline, agentName);
-        } finally {
-          db.close();
-        }
-        console.log(pc.green("▶") + " session started");
+        currentHandle = preBaseline.then((pre) => {
+          if (pre === null) return null;
+          const db = openDatabase(cwd);
+          try {
+            const handle = openSessionFromPreBaseline(db, cwd, pre, agentName);
+            console.log(pc.green("▶") + " session started");
+            return handle;
+          } finally {
+            db.close();
+          }
+        });
       },
       onSessionEnd: () => {
-        if (!currentHandle) return;
-        const handle = currentHandle;
+        const pending = currentHandle;
         currentHandle = null;
-
-        const db = openDatabase(cwd);
-        try {
-          const result = finalizeSession(cwd, db, handle);
-          const costStr = `est. $${result.cost_usd.toFixed(4)}`;
-          const diffStr = `${result.filesChanged} file(s) changed`;
-          console.log(
-            pc.green("◼") +
-              ` scored ${pc.bold(String(result.score))}/100` +
-              pc.dim(` · ${diffStr} · ${costStr}`)
-          );
-        } catch (e) {
-          console.error(pc.red("⚠ session finalization failed:"), String(e));
-        } finally {
-          db.close();
-        }
-
-        // Re-arm baseline for the next session while the event loop is blocked
-        // by spawnSync inside captureWatchPreBaseline — chokidar events queue
-        // and fire only after preBaseline is updated, preventing stale baselines.
-        console.log(pc.dim("watching..."));
-        preBaseline = captureWatchPreBaseline(cwd);
+        if (pending === null) return;
+        queue = queue.then(async () => {
+          const handle = await pending;
+          if (handle !== null) {
+            const db = openDatabase(cwd);
+            try {
+              const result = await finalizeSession(cwd, db, handle);
+              const costStr = `${result.cost_estimated ? "est. " : ""}$${result.cost_usd.toFixed(4)}`;
+              const diffStr = `${result.filesChanged} file(s) changed`;
+              console.log(
+                pc.green("◼") + ` scored ${pc.bold(String(result.score))}/100` + pc.dim(` · ${diffStr} · ${costStr}`)
+              );
+            } catch (e) {
+              console.error(pc.red("⚠ session finalization failed:"), String(e));
+            } finally {
+              db.close();
+            }
+          }
+          console.log(pc.dim("watching..."));
+          preBaseline = capture();
+          await preBaseline;
+        });
       },
     },
     realTimer
   );
 
   const fsWatcher = watchFs(cwd, {
-    // chokidar tests RegExp matchers against the whole path with forward
-    // slashes on every platform (globs were removed in chokidar v4).
     ignored: watchIgnoreMatcher(cwd),
     ignoreInitial: true,
     persistent: true,
     awaitWriteFinish: { stabilityThreshold: 100, pollInterval: 50 },
   });
 
-  fsWatcher.on("all", (_event, _filePath) => {
+  fsWatcher.on("all", () => {
     machine.fileChanged();
   });
 
   process.on("SIGINT", () => {
-    console.log(pc.dim("\nshutting down..."));
+    console.log(pc.dim("\nshutting down (finishing the open session)..."));
     machine.stop();
-    fsWatcher
-      .close()
-      .then(() => {
-        console.log(pc.dim("skry watch stopped."));
-        process.exit(0);
-      })
-      .catch(() => {
-        process.exit(0);
-      });
+    void Promise.allSettled([fsWatcher.close(), queue]).then(() => {
+      console.log(pc.dim("skry watch stopped."));
+      process.exit(0);
+    });
   });
 
-  // Return a promise that never resolves — watch runs until SIGINT
+  // Runs until SIGINT.
   return new Promise(() => {});
 }

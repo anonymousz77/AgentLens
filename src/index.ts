@@ -47,7 +47,7 @@ sessionCmd
   .option("--task <description>", "task description for this session")
   .option("--notes <text>", "free-form notes for this session")
   .action((opts: { agent?: string; task?: string; notes?: string }) => {
-    runSessionStart(process.cwd(), opts);
+    return runSessionStart(process.cwd(), opts);
   });
 
 sessionCmd
@@ -56,7 +56,7 @@ sessionCmd
   .option("--tokens-in <n>", "actual input token count — overrides diff-based cost estimate", parseInt)
   .option("--tokens-out <n>", "actual output token count — overrides diff-based cost estimate", parseInt)
   .action((opts: { tokensIn?: number; tokensOut?: number }) => {
-    runSessionEnd(process.cwd(), opts);
+    return runSessionEnd(process.cwd(), opts);
   });
 
 program
@@ -71,7 +71,9 @@ program
   .command("check")
   .description("detect and run checks once (no session) — for debugging detection")
   .action(() => {
-    runCheck(process.cwd());
+    const interrupt = new AbortController();
+    process.once("SIGINT", () => interrupt.abort());
+    return runCheck(process.cwd(), interrupt.signal);
   });
 
 program
@@ -163,7 +165,7 @@ program
   .option("--tokens-out <n>", "actual output token count — overrides diff-based cost estimate", parseInt)
   .argument("[args...]", "command to run (pass after --)")
   .action((args: string[], opts: { agent: string; task?: string; tokensIn?: number; tokensOut?: number }) => {
-    runAgentRun(process.cwd(), args, opts);
+    return runAgentRun(process.cwd(), args, opts);
   });
 
 program
@@ -227,8 +229,12 @@ program
     });
   });
 
-program.parseAsync(process.argv).catch((err) => {
-  console.error(pc.red("skry: unexpected error"));
-  console.error(err);
+program.parseAsync(process.argv).catch((err: unknown) => {
+  if (err instanceof Error && err.name === "AbortError") {
+    console.error(pc.yellow("skry: cancelled — no session was scored."));
+    process.exit(130);
+  }
+  console.error(pc.red("skry: " + (err instanceof Error ? err.message : String(err))));
+  if (process.env["SKRY_DEBUG"]) console.error(err);
   process.exit(1);
 });
