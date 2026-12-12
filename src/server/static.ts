@@ -34,7 +34,10 @@ export function resolveStaticPath(staticRoot: string, rawUrl: string): string | 
   } catch {
     return null; // malformed escape sequence
   }
-  if (decoded.includes(NUL)) return null;
+  // No legitimate asset URL contains a backslash; rejecting it keeps the
+  // containment check identical on POSIX (where it is a filename character)
+  // and Windows (where it is a separator).
+  if (decoded.includes(NUL) || decoded.includes(String.fromCharCode(92))) return null;
   const root = path.resolve(staticRoot);
   const relative = decoded === "/" ? "index.html" : decoded.replace(/^[/\\]+/, "");
   const resolved = path.resolve(root, relative);
