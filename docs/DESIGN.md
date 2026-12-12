@@ -172,15 +172,20 @@ giving one score per task at the cost of a check run per turn). A session that
 never ended (agent crash) is finalised when the next one starts in the same
 repository.
 
-Hooks must return quickly, but checks take seconds to minutes, and the agent
-starts editing immediately. So the hook does only the cheap, synchronous part —
-write the snapshot commit `s0` (tens of milliseconds) — and hands the rest to a
-detached worker. The worker runs the baseline checks against a **detached
-worktree of `s0`**, not the live tree, so the agent's edits cannot leak into
-the baseline. Dependency directories (`node_modules`, `.venv`, `venv`) are
-linked into the worktree rather than reinstalled. The check cache (§5.4) makes
-the common case free: the baseline of a session usually equals the final state
-of the previous one, which was already checked.
+Baselines are checked on the **live tree**, the same environment the final
+checks use. (Checking a detached worktree of `s0` was considered and rejected:
+a worktree lacks gitignored inputs such as `.env`, generated code and nested
+`node_modules`, so baseline and final would run in different environments and
+report bogus deltas.) To keep baselines cheap and uncontaminated:
+- consecutive sessions chain — a session's final state (snapshot + results) is
+  the next session's baseline, so `skry watch` never re-checks between
+  sessions, and a session that starts while the previous one is still
+  finalizing waits for that final state instead of reusing a stale baseline;
+- the content-addressed cache (§5.4) answers any baseline whose tree was
+  already checked, which is the common case for hooks (the state at
+  `SessionStart` is usually the state the previous session ended in).
+Hooks do only the cheap synchronous part — write the snapshot commit `s0`
+(tens of milliseconds) — and hand the checks to a detached worker.
 
 Snapshots seed the temporary index from the real `.git/index`, so `git add -A`
 re-hashes only files whose stat data changed instead of the whole tree.
@@ -424,7 +429,10 @@ session summaries (local; cloud when pushed), API keys, org membership.
 
 | # | Boundary | Threat (STRIDE) | Mitigation |
 |---|---|---|---|
-| T1 | TB2 | Child test process reads developer secrets from env (I) | Env allow-list; secrets stripped by default; documented opt-in |
+| T1 | TB2 | Child test process reads developer secrets from env (I) | Closed name allow-list; credential-looking names *and values* (URL user-info, vendor token formats, keys, JWTs) withheld; property-tested |
+| T1b | TB2 | Repository config (editable by a PR) widens the env allow-list (E) | Repo `checks.env.allow` only extends non-credential names and values stay screened; trusted allow-listing only via `SKRY_CHECKS_ENV_ALLOW`; `skry ci` ignores the working tree's list and reads the base commit's; repo timeouts/concurrency clamped |
+| T1c | TB2 | Repository shadows a toolchain binary (`npm.cmd`, `python.exe`) (E) | Executables resolved from absolute PATH entries outside the repo, lexically and after realpath; canonical file executed; Windows `NoDefaultCurrentDirectoryInExePath`; reaper tools by absolute System32 path |
+| T1d | TB2 | Check leaves processes running past its timeout (D) | Process-group kill on POSIX; on Windows the tree is rebuilt from ParentProcessId (orphans included, PID reuse guarded by creation time); stdio destroyed after a grace period so a run always settles |
 | T2 | TB2 | Malicious repo's tests run arbitrary code (E) | Inherent — Skry runs *your* commands, exactly as `npm test` would. Documented; optional network deny; never run checks on untrusted PRs without the CI sandbox (`pull_request` not `pull_request_target`) |
 | T3 | TB2 | Shell injection via detected command strings (T) | No shell; argv arrays; config commands parsed into argv, not passed to a shell |
 | T4 | TB3 | Any website reads `localhost:4319/api/*` (I) | No CORS headers; `Host` must be `localhost`/`127.0.0.1:<port>` (DNS-rebinding guard); bound to 127.0.0.1 |

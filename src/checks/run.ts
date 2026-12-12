@@ -1,35 +1,32 @@
-import { spawnSync } from "node:child_process";
+import { buildCheckEnv, trustedAllowFromEnv } from "./env";
+import { execCheck, type ExecResult, type Leader } from "./exec";
 import type { CommandSpec } from "./detect";
+import type { ChecksConfig } from "../types";
 
-export interface RunResult {
-  exitCode: number;
-  output: string;
-  runtime_ms: number;
+export interface RunResult extends ExecResult {
+  /** Environment variable names withheld from the check (never values). */
+  withheldEnv: string[];
 }
 
-const DEFAULT_TIMEOUT_MS = 300_000; // 5 minutes
-const MAX_BUFFER = 10 * 1024 * 1024; // 10 MB
-
-export function runCommand(
+/**
+ * Runs one detected check under Skry's execution policy (ADR-0005): no shell,
+ * credentials withheld, timeout, cancellation and process-tree cleanup.
+ */
+export async function runCommand(
   spec: CommandSpec,
   cwd: string,
-  timeoutMs: number = DEFAULT_TIMEOUT_MS
-): RunResult {
-  const start = Date.now();
-  const result = spawnSync(spec.cmd, spec.args, {
-    cwd,
-    encoding: "utf8",
-    // shell:true is required on Windows so that npm/npx resolve to .cmd wrappers
-    shell: true,
-    timeout: timeoutMs,
-    maxBuffer: MAX_BUFFER,
-  });
-  const runtime_ms = Date.now() - start;
-
-  const stdout = typeof result.stdout === "string" ? result.stdout : "";
-  const stderr = typeof result.stderr === "string" ? result.stderr : "";
-  const output = [stdout, stderr].filter(Boolean).join("\n");
-  const exitCode = result.status ?? 1;
-
-  return { exitCode, output, runtime_ms };
+  cfg: Pick<ChecksConfig, "timeout_ms" | "env_allow">,
+  signal?: AbortSignal,
+  deferReap?: (leader: Leader) => void
+): Promise<RunResult> {
+  const { env, stripped } = buildCheckEnv(process.env, { trusted: trustedAllowFromEnv(), repo: cfg.env_allow });
+  const res = await execCheck(spec, { cwd, env, timeoutMs: cfg.timeout_ms, signal, deferReap });
+  let output = res.output;
+  if (res.exitCode !== 0 && stripped.length > 0) {
+    output +=
+      `\n[skry] withheld from this check: ${stripped.join(", ")}` +
+      `\n[skry] if a test needs one, export SKRY_CHECKS_ENV_ALLOW=NAME before running skry` +
+      ` (repository config cannot allow credential-looking names)\n`;
+  }
+  return { ...res, output, withheldEnv: stripped };
 }

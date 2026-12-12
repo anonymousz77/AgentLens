@@ -102,12 +102,23 @@ export interface CiConfig {
   min_score: number;
 }
 
+/** Check execution policy (ADR-0005). */
+export interface ChecksConfig {
+  /** Per-check timeout in milliseconds. */
+  timeout_ms: number;
+  /** Checks run in parallel; null = min(3, cpus - 1). */
+  concurrency: number | null;
+  /** Extra environment variables checks may see (credentials are withheld by default). */
+  env_allow: string[];
+}
+
 export interface SkryConfig {
   version: number;
   scoring: ScoringConfig;
   cost: CostConfig;
   judge: JudgeConfig;
   ci: CiConfig;
+  checks: ChecksConfig;
 }
 
 export const DEFAULT_CONFIG: SkryConfig = {
@@ -133,5 +144,10 @@ export const DEFAULT_CONFIG: SkryConfig = {
   },
   ci: {
     min_score: 70,
+  },
+  checks: {
+    timeout_ms: 300_000,
+    concurrency: null,
+    env_allow: [],
   },
 };
