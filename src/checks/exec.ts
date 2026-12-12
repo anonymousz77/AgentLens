@@ -105,14 +105,22 @@ export function resolveTrustedExecutable(
   }
 
   const pathVar = opts.env["PATH"] ?? opts.env["Path"] ?? "";
-  const real = (x: string): string => {
+  /** Canonical path, or null when it cannot be resolved (treated as untrusted). */
+  const real = (x: string): string | null => {
     try {
       return (opts.realpath ?? fs.realpathSync.native)(x);
     } catch {
-      return p.resolve(x); // ENOENT etc.: compare the lexical path
+      return null;
     }
   };
-  const cwd = real(p.resolve(opts.cwd));
+  const lexicalCwd = p.resolve(opts.cwd);
+  const canonicalCwd = real(lexicalCwd) ?? lexicalCwd;
+  /** Outside the repository both as written and after resolving links. */
+  const trusted = (lexical: string, canonical: string) =>
+    isOutsideDir(lexical, lexicalCwd, p) &&
+    isOutsideDir(lexical, canonicalCwd, p) &&
+    isOutsideDir(canonical, lexicalCwd, p) &&
+    isOutsideDir(canonical, canonicalCwd, p);
   const exts =
     platform === "win32" ? (opts.env["PATHEXT"] ?? ".COM;.EXE;.BAT;.CMD").split(";").filter(Boolean) : [""];
   const hasExt = platform === "win32" && exts.some((e) => cmd.toUpperCase().endsWith(e.toUpperCase()));
@@ -120,10 +128,16 @@ export function resolveTrustedExecutable(
   for (const raw of pathVar.split(p.delimiter)) {
     const dir = raw.replace(/^"(.*)"$/, "$1");
     if (dir === "" || !p.isAbsolute(dir)) continue; // ".", "", relative entries
-    if (!isOutsideDir(real(p.resolve(dir)), cwd, p)) continue; // inside the repo (incl. via symlink/junction)
+    const lexicalDir = p.resolve(dir);
+    const canonicalDir = real(lexicalDir);
+    if (canonicalDir === null || !trusted(lexicalDir, canonicalDir)) continue;
     for (const ext of hasExt ? [""] : exts) {
-      const candidate = p.join(dir, cmd + ext);
-      if (exists(candidate)) return candidate;
+      const candidate = p.join(lexicalDir, cmd + ext);
+      if (!exists(candidate)) continue;
+      // Spawn the canonical file, re-checked, so swapping a link later cannot
+      // redirect execution into the repository.
+      const canonical = real(candidate);
+      if (canonical !== null && trusted(candidate, canonical)) return canonical;
     }
   }
   return null;

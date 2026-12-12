@@ -173,6 +173,7 @@ describe("resolveTrustedExecutable", () => {
       platform: "linux",
       env: { PATH: [".", "", "node_modules/.bin", "/repo/bin", "/usr/local/bin"].join(":") },
       exists: files(["/repo/npm", "/repo/bin/npm", "/usr/local/bin/npm", "node_modules/.bin/npm"]),
+      realpath: (x) => x,
     });
     expect(resolved).toBe("/usr/local/bin/npm");
   });
@@ -187,6 +188,7 @@ describe("resolveTrustedExecutable", () => {
       env: { Path: [repo, ".", nodeDir].join(";"), PATHEXT: ".COM;.EXE;.BAT;.CMD" },
       // Windows file lookups are case-insensitive (PATHEXT is upper-case).
       exists: (f) => [w.join(repo, "npm.cmd"), w.join(nodeDir, "npm.cmd")].map((x) => x.toLowerCase()).includes(f.toLowerCase()),
+      realpath: (x) => x,
     });
     expect(resolved?.toLowerCase()).toBe(w.join(nodeDir, "npm.cmd").toLowerCase());
   });
@@ -198,6 +200,7 @@ describe("resolveTrustedExecutable", () => {
         platform: "linux",
         env: { PATH: "/repo:/repo/node_modules/.bin" },
         exists: files(["/repo/tsc", "/repo/node_modules/.bin/tsc"]),
+        realpath: (x) => x,
       })
     ).toBeNull();
   });
@@ -229,6 +232,48 @@ describe("resolveTrustedExecutable", () => {
         realpath,
       })
     ).toBe("/usr/bin/npm");
+  });
+
+  it("rejects a candidate file that is itself a link into the repository", () => {
+    const realpath = (x: string) => (x === "/usr/local/bin/npm" ? "/repo/evil/npm" : x);
+    expect(
+      resolveTrustedExecutable("npm", {
+        cwd: "/repo",
+        platform: "linux",
+        env: { PATH: "/usr/local/bin:/usr/bin" },
+        exists: files(["/usr/local/bin/npm", "/usr/bin/npm"]),
+        realpath,
+      })
+    ).toBe("/usr/bin/npm");
+  });
+
+  it("returns the canonical path of the chosen executable", () => {
+    const realpath = (x: string) => (x === "/usr/local/bin/node" ? "/opt/node/24/bin/node" : x);
+    expect(
+      resolveTrustedExecutable("node", {
+        cwd: "/repo",
+        platform: "linux",
+        env: { PATH: "/usr/local/bin" },
+        exists: files(["/usr/local/bin/node"]),
+        realpath,
+      })
+    ).toBe("/opt/node/24/bin/node");
+  });
+
+  it("treats an entry whose realpath fails as untrusted (no lexical fallback)", () => {
+    const realpath = (x: string) => {
+      if (x.startsWith("/mnt/broken")) throw Object.assign(new Error("ENOENT"), { code: "ENOENT" });
+      return x;
+    };
+    expect(
+      resolveTrustedExecutable("npm", {
+        cwd: "/repo",
+        platform: "linux",
+        env: { PATH: "/mnt/broken/bin" },
+        exists: files(["/mnt/broken/bin/npm"]),
+        realpath,
+      })
+    ).toBeNull();
   });
 
   it("rejects a real symlink/junction on disk that points into the repository", async () => {
