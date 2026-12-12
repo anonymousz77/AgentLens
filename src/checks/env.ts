@@ -46,24 +46,47 @@ const ALLOW_PREFIX = ["LC_"];
 
 /** Names that look like credentials. `PATH`/`PATHEXT` must not match `PAT`. */
 export const SECRET_NAME =
-  /(TOKEN|SECRET|PASS(WORD|WD|PHRASE)?|(^|_)PAT($|_)|(^|_)KEY($|_)|API_?KEY|ACCESS_?KEY|CREDENTIAL|AUTH|SESSION|COOKIE|DSN|WEBHOOK|SIGNATURE|SALT)/i;
+  /(TOKEN|SECRET|PASS(WORD|WD|PHRASE)?|(^|_)PWD($|_)|(^|_)PAT($|_)|(^|_)KEY($|_)|API_?KEY|ACCESS_?KEY|CREDENTIAL|CREDS|(^|_)PRIVATE($|_)|AUTH|BEARER|JWT|SESSION|COOKIE|DSN|CONN(ECTION)?_?STR(ING)?|WEBHOOK|SIGNATURE|SALT)/i;
 
 /** Values that look like credentials, whatever the variable is called. */
 const SECRET_VALUE_PATTERNS: RegExp[] = [
   /[a-z][a-z0-9+.-]*:\/\/[^\s/@]+@/i, // URL userinfo (user:pass@ or token@)
+  /(^|[;?&\s])(password|passwd|pwd)=[^;&\s]+/i, // connection strings, URL query passwords
+  /(AccountKey|SharedAccessKey|SharedAccessSignature)=/i, // Azure connection strings
   // Distinctive vendor prefixes match even when glued to other text.
   /gh[pousr]_[A-Za-z0-9]{20,}/, // GitHub tokens
   /github_pat_[A-Za-z0-9_]{20,}/,
   /glpat-[A-Za-z0-9_-]{20,}/, // GitLab
   /sk-ant-[A-Za-z0-9_-]{20,}/, // Anthropic
-  /sk-[A-Za-z0-9_-]{20,}/, // OpenAI-style (generic prefix, so word-bounded)
+  /(sk|rk)_(live|test)_[0-9A-Za-z]{16,}/, // Stripe
   /xox[abprs]-[A-Za-z0-9-]{10,}/, // Slack
   /(AKIA|ASIA)[0-9A-Z]{16}/, // AWS access key ids
   /npm_[A-Za-z0-9]{36}/,
   /AIza[0-9A-Za-z_-]{35}/, // Google API keys
   /-----BEGIN [A-Z ]*PRIVATE KEY-----/,
   /eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}/, // JWT
+  // Generic "sk-" prefix: only at the start of a value or after a separator,
+  // so a path segment such as "/opt/task-runner-tools" is not mistaken for a key.
+  /(^|[\s=:"',])sk-(proj-)?[A-Za-z0-9_-]{20,}/, // OpenAI-style
 ];
+
+/**
+ * Names repository config may add (on top of the toolchain allow-list). A pull
+ * request can edit `.skry/config.json`, so it is limited to configuration that
+ * steers tests rather than authenticates them; anything else needs the trusted
+ * SKRY_CHECKS_ENV_ALLOW. Values are still screened.
+ */
+const REPO_ALLOWABLE_EXACT = new Set([
+  "DEBUG", "LOG_LEVEL", "ENV", "ENVIRONMENT", "APP_ENV", "NODE_ENV", "RAILS_ENV", "RACK_ENV",
+  "FLASK_ENV", "DJANGO_SETTINGS_MODULE", "PYTHONASYNCIODEBUG", "TZ", "PORT", "HOST", "BASE_URL",
+]);
+const REPO_ALLOWABLE_PREFIX = ["TEST_", "E2E_", "FEATURE_", "FF_"];
+
+export function isRepoAllowableName(name: string): boolean {
+  const upper = name.toUpperCase();
+  if (SECRET_NAME.test(upper)) return false;
+  return REPO_ALLOWABLE_EXACT.has(upper) || REPO_ALLOWABLE_PREFIX.some((p) => upper.startsWith(p));
+}
 
 export function looksLikeSecretValue(value: string): boolean {
   return SECRET_VALUE_PATTERNS.some((re) => re.test(value));
@@ -102,7 +125,7 @@ export function buildCheckEnv(parent: NodeJS.ProcessEnv, allow: EnvAllow | reado
   const spec: EnvAllow = Array.isArray(allow) ? { trusted: allow as readonly string[] } : (allow as EnvAllow);
   const trusted = new Set((spec.trusted ?? []).map((a) => a.toUpperCase()));
   const fromRepo = new Set(
-    (spec.repo ?? []).map((a) => a.toUpperCase()).filter((a) => !SECRET_NAME.test(a))
+    (spec.repo ?? []).map((a) => a.toUpperCase()).filter(isRepoAllowableName)
   );
   const env: NodeJS.ProcessEnv = {};
   const stripped: string[] = [];

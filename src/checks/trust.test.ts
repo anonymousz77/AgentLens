@@ -22,10 +22,18 @@ describe("env allow-list trust levels", () => {
     SERVICE_URL: "https://admin:secret@internal.example",
   };
 
-  it("repository config can extend the name list with non-credential names", () => {
+  it("repository config can add only curated, non-credential test settings", () => {
     const { env } = buildCheckEnv(parent, { repo: ["DATABASE_URL", "TEST_SHARD"] });
-    expect(visible(env)).toEqual({ DATABASE_URL: "postgres://localhost/test", TEST_SHARD: "2" });
+    // DATABASE_URL is not in the curated set: connection URLs often carry credentials.
+    expect(visible(env)).toEqual({ TEST_SHARD: "2" });
   });
+
+  it.each(["MYSQL_PWD", "AWS_CREDS", "API_BEARER", "ID_JWT", "DB_CONNECTION_STRING", "SQL_CONN_STR", "SSH_PRIVATE"])(
+    "refuses credential-looking name %s from repository config",
+    (name) => {
+      expect(visible(buildCheckEnv({ [name]: "x" }, { repo: [name] }).env)[name]).toBeUndefined();
+    }
+  );
 
   it("repository config can never allow credential-looking names", () => {
     const { env } = buildCheckEnv(parent, { repo: ["GITHUB_TOKEN", "PROD_DB_PASSWORD"] });

@@ -89,6 +89,12 @@ describe("credential screening — fixed cases", () => {
     ["GOPROXY", "https://alice:s3cr3t@goproxy.corp.example/"],
     ["GOPROXY", "https://ghp_abcdefghijklmnopqrstuvwxyz0123456789@proxy.example"],
     ["NODE_OPTIONS", "--require ./x.js --token=ghp_abcdefghijklmnopqrstuvwxyz0123456789"],
+    // Credential-shaped fixtures are assembled at runtime so no literal key is committed.
+    ["NODE_OPTIONS", "--key=" + ["sk", "live", "0".repeat(24)].join("_")],
+    ["PYTEST_ADDOPTS", "--db=Server=x;Database=y;User Id=u;Password=hunter2;"],
+    ["GOFLAGS", "DefaultEndpointsProtocol=https;AccountName=a;AccountKey=abc==;"],
+    ["GOPROXY", "https://proxy.example/?user=a&password=b"],
+    ["NODE_OPTIONS", "--api=" + ["sk", "proj", "x".repeat(30)].join("-")],
   ])("strips %s=%s", (name, value) => {
     expect(strip(buildCheckEnv({ [name]: value }).env)[name]).toBeUndefined();
   });
@@ -101,6 +107,8 @@ describe("credential screening — fixed cases", () => {
   );
 
   it.each([
+    ["PATH", "/opt/task-runner-tools_v2/bin:/usr/bin"],
+    ["PATH", "C:/Tools/disk-cleanup-utility-x64/bin"],
     ["GOPROXY", "https://proxy.golang.org,direct"],
     ["NODE_OPTIONS", "--max-old-space-size=4096"],
     ["PATH", "/usr/local/bin:/usr/bin"],
