@@ -2,8 +2,11 @@ import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createWorktree, removeLink, removeWorktree } from "./worktree";
+
+// git worktree add/remove is slow on shared Windows CI runners.
+vi.setConfig({ testTimeout: 60_000, hookTimeout: 60_000 });
 
 let repo: string;
 const git = (...args: string[]) => execFileSync("git", args, { cwd: repo, stdio: "pipe" }).toString().trim();
