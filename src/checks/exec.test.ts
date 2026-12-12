@@ -3,13 +3,34 @@ import os from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { buildCheckEnv } from "./env";
-import { TailBuffer, descendantsOf, execCheck, isOutsideDir, resolveTrustedExecutable } from "./exec";
+import {
+  TailBuffer,
+  descendantsOf,
+  execCheck,
+  isOutsideDir,
+  resolveTrustedExecutable,
+  windowsSystemTool,
+} from "./exec";
 import { defaultConcurrency, runPool } from "./pool";
 
 const node = process.execPath;
 const cwd = os.tmpdir();
 const env = buildCheckEnv(process.env).env;
 const script = (code: string) => ({ cmd: node, args: ["-e", code] });
+
+describe("windowsSystemTool", () => {
+  it("builds absolute System32 paths from SystemRoot, never a bare name", () => {
+    const root = path.win32.resolve("D:/Win");
+    const tool = windowsSystemTool("taskkill.exe", { SystemRoot: root });
+    expect(tool).toBe(path.win32.join(root, "System32", "taskkill.exe"));
+    expect(path.win32.isAbsolute(tool)).toBe(true);
+  });
+
+  it.runIf(process.platform === "win32")("points at the real system tools on Windows", () => {
+    expect(fs.existsSync(windowsSystemTool("taskkill.exe"))).toBe(true);
+    expect(fs.existsSync(windowsSystemTool(path.win32.join("WindowsPowerShell", "v1.0", "powershell.exe")))).toBe(true);
+  });
+});
 
 describe("buildCheckEnv", () => {
   it("passes toolchain variables and strips credentials", () => {

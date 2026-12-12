@@ -7,6 +7,7 @@
  */
 import { spawn as nodeSpawn, spawnSync } from "node:child_process";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { spawn as crossSpawn } from "cross-spawn";
 import type { CommandSpec } from "./detect";
@@ -179,16 +180,32 @@ export interface WinProcess {
  * leader — so the tree is rebuilt from a process snapshot, with creation times
  * guarding against PID reuse.
  */
+/**
+ * Absolute path of a Windows system tool under %SystemRoot%\System32, so the
+ * reaper never resolves `powershell.exe`/`taskkill.exe` through PATH or the
+ * repository's working directory.
+ */
+export function windowsSystemTool(relative: string, env: NodeJS.ProcessEnv = process.env): string {
+  const root = env["SystemRoot"] ?? env["SYSTEMROOT"] ?? env["windir"] ?? "C:\\Windows";
+  return path.win32.join(root, "System32", relative);
+}
+
+/** Minimal, repository-independent spawn options for system tools. */
+function systemToolOptions(): { cwd: string; env: NodeJS.ProcessEnv; windowsHide: true } {
+  const systemRoot = process.env["SystemRoot"] ?? process.env["SYSTEMROOT"] ?? "C:\\Windows";
+  return { cwd: os.tmpdir(), env: { SystemRoot: systemRoot }, windowsHide: true };
+}
+
 function windowsProcessSnapshot(): WinProcess[] {
   const ps = spawnSync(
-    "powershell.exe",
+    windowsSystemTool("WindowsPowerShell\\v1.0\\powershell.exe"),
     [
       "-NoProfile",
       "-NonInteractive",
       "-Command",
       "Get-CimInstance Win32_Process | ForEach-Object { '{0},{1},{2}' -f $_.ProcessId,$_.ParentProcessId,([DateTimeOffset]$_.CreationDate).ToUnixTimeMilliseconds() }",
     ],
-    { encoding: "utf8", windowsHide: true, timeout: 20_000 }
+    { ...systemToolOptions(), encoding: "utf8", timeout: 20_000 }
   );
   if (ps.status !== 0 || typeof ps.stdout !== "string") return [];
   return ps.stdout
@@ -224,7 +241,10 @@ export function descendantsOf(procs: WinProcess[], rootPid: number, rootStart: n
 }
 
 function taskkill(pid: number): void {
-  spawnSync("taskkill", ["/pid", String(pid), "/T", "/F"], { stdio: "ignore", windowsHide: true });
+  spawnSync(windowsSystemTool("taskkill.exe"), ["/pid", String(pid), "/T", "/F"], {
+    ...systemToolOptions(),
+    stdio: "ignore",
+  });
 }
 
 /** Kills a process and every descendant, including ones whose parent already exited. */
