@@ -51,16 +51,18 @@ export const SECRET_NAME =
 /** Values that look like credentials, whatever the variable is called. */
 const SECRET_VALUE_PATTERNS: RegExp[] = [
   /[a-z][a-z0-9+.-]*:\/\/[^\s/@]+@/i, // URL userinfo (user:pass@ or token@)
-  /\bgh[pousr]_[A-Za-z0-9]{20,}/, // GitHub tokens
-  /\bgithub_pat_[A-Za-z0-9_]{20,}/,
-  /\bglpat-[A-Za-z0-9_-]{20,}/, // GitLab
-  /\bsk-(ant-)?[A-Za-z0-9_-]{20,}/, // OpenAI / Anthropic style
-  /\bxox[abprs]-[A-Za-z0-9-]{10,}/, // Slack
-  /\b(AKIA|ASIA)[0-9A-Z]{16}\b/, // AWS access key ids
-  /\bnpm_[A-Za-z0-9]{36}\b/,
-  /\bAIza[0-9A-Za-z_-]{35}\b/, // Google API keys
+  // Distinctive vendor prefixes match even when glued to other text.
+  /gh[pousr]_[A-Za-z0-9]{20,}/, // GitHub tokens
+  /github_pat_[A-Za-z0-9_]{20,}/,
+  /glpat-[A-Za-z0-9_-]{20,}/, // GitLab
+  /sk-ant-[A-Za-z0-9_-]{20,}/, // Anthropic
+  /sk-[A-Za-z0-9_-]{20,}/, // OpenAI-style (generic prefix, so word-bounded)
+  /xox[abprs]-[A-Za-z0-9-]{10,}/, // Slack
+  /(AKIA|ASIA)[0-9A-Z]{16}/, // AWS access key ids
+  /npm_[A-Za-z0-9]{36}/,
+  /AIza[0-9A-Za-z_-]{35}/, // Google API keys
   /-----BEGIN [A-Z ]*PRIVATE KEY-----/,
-  /\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}/, // JWT
+  /eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}/, // JWT
 ];
 
 export function looksLikeSecretValue(value: string): boolean {
