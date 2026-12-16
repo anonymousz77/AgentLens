@@ -39,7 +39,7 @@ export function parseCICommandOpts(raw: RawCICommandOpts): CIOptions {
 }
 
 export async function runCI(cwd: string, opts: CIOptions): Promise<void> {
-  const result = scorePR(cwd, { baseRef: opts.base });
+  const result = await scorePR(cwd, { baseRef: opts.base });
 
   const ciConfig = loadCiConfig(cwd);
   const minScore = opts.minScore ?? ciConfig.min_score;
