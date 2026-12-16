@@ -84,6 +84,15 @@ describe("where the cache lives", () => {
     expect(skryCacheRoot({ LOCALAPPDATA: "C:\\L", USERPROFILE: "C:\\U" }, "win32")).toBe(path.join("C:\\L", "skry", "cache"));
   });
 
+  it("never resolves to a relative directory (which would land in the checkout)", () => {
+    const home = path.resolve(os.homedir());
+    expect(skryCacheRoot({ XDG_CACHE_HOME: "", HOME: home }, "linux")).toBe(path.join(home, ".cache", "skry"));
+    expect(skryCacheRoot({ XDG_CACHE_HOME: "rel/cache", HOME: home }, "linux")).toBe(path.join(home, ".cache", "skry"));
+    expect(skryCacheRoot({ LOCALAPPDATA: "", USERPROFILE: home }, "win32")).toBe(path.join(home, "AppData", "Local", "skry", "cache"));
+    expect(skryCacheRoot({ SKRY_CACHE_DIR: "cache", HOME: home }, "linux")).toBe(path.join(home, ".cache", "skry"));
+    expect(path.isAbsolute(skryCacheRoot({ HOME: "", USERPROFILE: "" }, "linux"))).toBe(true);
+  });
+
   it("is outside the repository and shared by its worktrees", () => {
     const repo = path.join(tmp, "repo");
     fs.mkdirSync(repo);
@@ -112,6 +121,36 @@ describe("toolchainFingerprint", () => {
     expect(c).not.toBe(b);
     fs.writeFileSync(path.join(tmp, ".env"), "A=1");
     expect(fp()).not.toBe(c);
+  });
+
+  it("sees edits to a linked package that lives outside the repository", () => {
+    const outside = fs.mkdtempSync(path.join(os.tmpdir(), "skry-linked-"));
+    try {
+      fs.writeFileSync(path.join(outside, "index.js"), "module.exports = 1;\n");
+      fs.mkdirSync(path.join(tmp, "node_modules", "@scope"), { recursive: true });
+      fs.symlinkSync(outside, path.join(tmp, "node_modules", "@scope", "shared"), "junction");
+      const a = toolchainFingerprint(tmp, { executables: [] });
+      expect(toolchainFingerprint(tmp, { executables: [] })).toBe(a);
+      fs.writeFileSync(path.join(outside, "index.js"), "module.exports = 22;\n");
+      expect(toolchainFingerprint(tmp, { executables: [] })).not.toBe(a);
+    } finally {
+      fs.rmSync(outside, { recursive: true, force: true });
+    }
+  });
+
+  it("sees edits to an editable Python install outside the repository", () => {
+    const outside = fs.mkdtempSync(path.join(os.tmpdir(), "skry-editable-"));
+    try {
+      fs.writeFileSync(path.join(outside, "lib.py"), "X = 1\n");
+      const site = path.join(tmp, ".venv", "lib", "python3.12", "site-packages");
+      fs.mkdirSync(site, { recursive: true });
+      fs.writeFileSync(path.join(site, "__editable__.lib-0.1.pth"), `${outside}\n`);
+      const a = toolchainFingerprint(tmp, { executables: [] });
+      fs.writeFileSync(path.join(outside, "lib.py"), "X = 22\n");
+      expect(toolchainFingerprint(tmp, { executables: [] })).not.toBe(a);
+    } finally {
+      fs.rmSync(outside, { recursive: true, force: true });
+    }
   });
 
   it("sees installed Python distributions", () => {

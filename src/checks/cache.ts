@@ -17,6 +17,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { openSqlite, get, type Db } from "../db/driver";
+import { editableImportRoots } from "../ci/worktree";
 
 /** Bump when the stored shape or the key recipe changes. */
 export const CACHE_FORMAT = 1;
@@ -37,14 +38,18 @@ export function cacheDisabled(env: NodeJS.ProcessEnv = process.env): boolean {
 
 /** Root of Skry's per-user cache directory (never inside a repository). */
 export function skryCacheRoot(env: NodeJS.ProcessEnv = process.env, platform: NodeJS.Platform = process.platform): string {
-  const explicit = env["SKRY_CACHE_DIR"];
+  // Empty or relative values are ignored (the XDG spec says so for
+  // XDG_CACHE_HOME): resolved against the cwd they would land in the checkout.
+  const isAbs = platform === "win32" ? path.win32.isAbsolute : path.posix.isAbsolute;
+  const abs = (v: string | undefined): string | undefined => (v && isAbs(v) ? v : undefined);
+  const explicit = abs(env["SKRY_CACHE_DIR"]);
   if (explicit) return path.resolve(explicit);
-  const home = env["HOME"] ?? env["USERPROFILE"] ?? os.homedir();
+  const home = abs(env["HOME"]) ?? abs(env["USERPROFILE"]) ?? os.homedir();
   if (platform === "win32") {
-    return path.join(env["LOCALAPPDATA"] ?? path.join(home, "AppData", "Local"), "skry", "cache");
+    return path.join(abs(env["LOCALAPPDATA"]) ?? path.join(home, "AppData", "Local"), "skry", "cache");
   }
   if (platform === "darwin") return path.join(home, "Library", "Caches", "skry");
-  return path.join(env["XDG_CACHE_HOME"] ?? path.join(home, ".cache"), "skry");
+  return path.join(abs(env["XDG_CACHE_HOME"]) ?? path.join(home, ".cache"), "skry");
 }
 
 /**
@@ -197,10 +202,94 @@ function venvSitePackages(venv: string): string[] {
   return out;
 }
 
+/** Files examined per out-of-repository source tree before giving up on caching it. */
+const EXTERNAL_SCAN_LIMIT = 20_000;
+const EXTERNAL_SKIP = new Set([".git", "node_modules", "__pycache__", ".venv", "venv", ".mypy_cache", ".pytest_cache"]);
+
+function realpathOrNull(p: string): string | null {
+  try {
+    return fs.realpathSync.native(p);
+  } catch {
+    return null;
+  }
+}
+
+function isWithin(child: string, parent: string): boolean {
+  const rel = path.relative(parent, child);
+  return rel === "" || (!rel.startsWith("..") && !path.isAbsolute(rel));
+}
+
+/**
+ * Signature of a source tree outside the repository (a linked package or an
+ * editable install): every file's path, size and mtime. Too large a tree gets
+ * a signature that never repeats, so its checks are simply not cached.
+ */
+function externalTreeSignature(dir: string): string {
+  const h = crypto.createHash("sha256");
+  let files = 0;
+  const walk = (abs: string, rel: string): boolean => {
+    let entries: fs.Dirent[];
+    try {
+      entries = fs.readdirSync(abs, { withFileTypes: true });
+    } catch {
+      return true;
+    }
+    entries.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+    for (const e of entries) {
+      if (EXTERNAL_SKIP.has(e.name)) continue;
+      const childAbs = path.join(abs, e.name);
+      const childRel = rel === "" ? e.name : `${rel}/${e.name}`;
+      if (e.isDirectory()) {
+        if (!walk(childAbs, childRel)) return false;
+      } else {
+        if (++files > EXTERNAL_SCAN_LIMIT) return false;
+        h.update(`${childRel}:${statSig(childAbs)}\n`);
+      }
+    }
+    return true;
+  };
+  return walk(dir, "") ? h.digest("hex") : `unscanned:${crypto.randomUUID()}`;
+}
+
+/**
+ * Source trees the checks import from outside the repository: packages linked
+ * into node_modules (`npm link`, `file:` dependencies outside the repo) and
+ * editable Python installs of sibling projects. Installed packages (anything
+ * under a node_modules or site-packages directory) are covered by the
+ * install markers instead.
+ */
+function externalSourceRoots(root: string, sitePackages: readonly string[]): string[] {
+  const realRoot = realpathOrNull(root) ?? path.resolve(root);
+  const realSites = sitePackages.map((s) => realpathOrNull(s) ?? path.resolve(s));
+  const managed = (p: string) =>
+    p.split(path.sep).includes("node_modules") || realSites.some((s) => isWithin(p, s));
+  const out = new Set<string>();
+  const consider = (p: string) => {
+    const real = realpathOrNull(p);
+    if (real !== null && !isWithin(real, realRoot) && !managed(real)) out.add(real);
+  };
+  const nm = path.join(root, "node_modules");
+  for (const name of sortedNames(nm)) {
+    if (name.startsWith(".")) continue;
+    const entries = name.startsWith("@") ? sortedNames(path.join(nm, name)).map((n) => path.join(nm, name, n)) : [path.join(nm, name)];
+    for (const entry of entries) {
+      try {
+        if (fs.lstatSync(entry).isSymbolicLink()) consider(entry);
+      } catch {
+        // vanished while listing
+      }
+    }
+  }
+  for (const r of editableImportRoots(sitePackages)) consider(r);
+  return [...out].sort();
+}
+
 /**
  * Fingerprint of what the check runs with beyond the tree: the resolved
- * executables (the command and the runtime behind it), installed dependencies (install markers, the set of installed
- * Python distributions with their versions) and untracked `.env` files.
+ * executables (the command and the runtime behind it), installed dependencies
+ * (install markers, the set of installed Python distributions with their
+ * versions), source trees imported from outside the repository (linked
+ * packages, editable installs) and untracked `.env` files.
  */
 export function toolchainFingerprint(
   root: string,
@@ -213,6 +302,7 @@ export function toolchainFingerprint(
   h.update(`nm-top:${sortedNames(nm).join(",")}\n`);
   const sites = [...VENV_DIRS.flatMap((v) => venvSitePackages(path.join(root, v))), ...(opts.sitePackages ?? [])];
   for (const site of sites) h.update(`site:${site}:${sortedNames(site).join(",")}\n`);
+  for (const ext of externalSourceRoots(root, sites)) h.update(`external:${ext}:${externalTreeSignature(ext)}\n`);
   for (const name of sortedNames(root).filter((n) => ENV_FILE.test(n))) {
     h.update(`envfile:${name}:${fileHash(path.join(root, name))}\n`);
   }

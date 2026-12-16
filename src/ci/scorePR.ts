@@ -19,8 +19,14 @@ export interface CIPRResult {
   finalChecks: PreCheckResult[];
   baselineMode: BaselineMode;
   baselineNote?: string;
-  /** Base commit whose committed `.skry/config.json` applied (none: defaults). */
+  /** Base commit the pull request was compared against (delta mode). */
   baseSha?: string;
+  /**
+   * Commit whose committed `.skry/config.json` applied: the base commit for a
+   * pull request, HEAD for a build without a base. Absent: the defaults
+   * applied (the base could not be resolved).
+   */
+  configSha?: string;
 }
 
 // Converts PreCheckResult[] to Check[] with synthetic ids for use with the scoring engine.
@@ -110,13 +116,16 @@ export interface ScorePROptions {
 }
 
 export async function scorePR(repoRoot: string, opts: ScorePROptions = {}): Promise<CIPRResult> {
-  // CI: the working tree is the untrusted PR, so its check policy (credential
-  // allow-list) is ignored; the base commit's committed config is used instead.
+  // CI: the working tree is the untrusted PR, so its config (check policy,
+  // credential allow-list, scoring, gate) is ignored; the base commit's
+  // committed config is used instead. A build without a base (a push) uses
+  // the config committed at HEAD, never uncommitted edits.
   let ciBaseSha: string | undefined;
+  let configSha: string | undefined;
   const runner = (root: string) =>
     opts.runChecksOverride
       ? opts.runChecksOverride(root)
-      : runChecks(root, { configRoot: repoRoot, ci: { baseSha: ciBaseSha } });
+      : runChecks(root, { configRoot: repoRoot, ci: { baseSha: configSha } });
   const effectiveBase =
     opts.baseRef ?? process.env["GITHUB_BASE_REF"] ?? undefined;
 
@@ -146,6 +155,7 @@ export async function scorePR(repoRoot: string, opts: ScorePROptions = {}): Prom
 
     if (baseSha) {
       ciBaseSha = baseSha;
+      configSha = baseSha;
       let wtPath: string | null = null;
       let baselinePreChecks: PreCheckResult[] = [];
       try {
@@ -179,15 +189,22 @@ export async function scorePR(repoRoot: string, opts: ScorePROptions = {}): Prom
         baselineNote = `delta mode degraded — base checks produced no results for ${effectiveBase}`;
       }
     } else {
-      // baseSha resolution failed
+      // baseSha resolution failed: the PR's own config is not trusted, and
+      // there is no base config to use instead.
+      console.warn(
+        pc.yellow(
+          `skry ci: repository config ignored (base "${effectiveBase}" not found); scoring and gate use the defaults. Fetch the base branch (e.g. actions/checkout with fetch-depth: 0).`
+        )
+      );
       finalChecks = await runner(repoRoot);
       baselineChecks = synthesizeBaseline(finalChecks);
       patch = getLastCommitDiff(repoRoot);
       baselineMode = "clean";
-      baselineNote = `delta mode degraded — could not resolve ${effectiveBase}`;
+      baselineNote = `delta mode degraded — could not resolve ${effectiveBase}; default config applied`;
     }
   } else {
     // ── CLEAN MODE ─────────────────────────────────────────────────────────
+    configSha = headCommit(repoRoot);
     finalChecks = await runner(repoRoot);
     baselineChecks = synthesizeBaseline(finalChecks);
     patch = getLastCommitDiff(repoRoot);
@@ -196,7 +213,7 @@ export async function scorePR(repoRoot: string, opts: ScorePROptions = {}): Prom
 
   const finalCheckObjs = toChecks(finalChecks, "final");
   // The PR cannot tune its own scoring: weights come from the base commit.
-  const scoringConfig = loadScoringConfig(repoRoot, { ci: { baseSha: ciBaseSha } });
+  const scoringConfig = loadScoringConfig(repoRoot, { ci: { baseSha: configSha } });
   const scoreResult = computeScore({ baseline: baselineChecks, final: finalCheckObjs }, scoringConfig);
   const regressions = detectRegressions(baselineChecks, finalCheckObjs, patch);
 
@@ -208,5 +225,18 @@ export async function scorePR(repoRoot: string, opts: ScorePROptions = {}): Prom
     baselineMode,
     ...(baselineNote !== undefined ? { baselineNote } : {}),
     ...(ciBaseSha !== undefined ? { baseSha: ciBaseSha } : {}),
+    ...(configSha !== undefined ? { configSha } : {}),
   };
+}
+
+function headCommit(repoRoot: string): string | undefined {
+  try {
+    return execFileSync("git", ["rev-parse", "HEAD"], {
+      cwd: repoRoot,
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "ignore"],
+    }).trim();
+  } catch {
+    return undefined;
+  }
 }

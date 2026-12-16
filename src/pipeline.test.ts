@@ -5,6 +5,7 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { openDatabase } from "./db/database";
 import { getChecksByPhase } from "./db/sessions";
+import { CheckCache } from "./checks/cache";
 import { takeSnapshot, currentHead } from "./git/snapshot";
 import {
   finalizeSession,
@@ -123,6 +124,46 @@ describe("check result cache (ADR-0006)", () => {
     await runChecks(repo, { cacheAt: s0 });
     fs.writeFileSync(path.join(repo, "a.txt"), "1\n"); // back to the snapshot's content
     expect((await runChecks(repo, { cacheAt: s0 }))[0]?.cached).toBeUndefined();
+  });
+
+  it("records worktree results when dependencies are linked into the worktree", async () => {
+    fs.writeFileSync(path.join(repo, ".gitignore"), ".skry/\nnode_modules/\n");
+    fs.mkdirSync(path.join(repo, "node_modules", "dep"), { recursive: true });
+    fs.writeFileSync(path.join(repo, "node_modules", "dep", "index.js"), "module.exports = 1;\n");
+    git("add", ".");
+    git("commit", "-qm", "ignore deps");
+    const head = git("rev-parse", "HEAD");
+    expect((await runChecksAt(repo, head))[0]?.cached).toBeUndefined();
+    expect((await runChecksAt(repo, head))[0]).toMatchObject({ passed: 2, cached: true });
+  });
+
+  it("does not record results the caller vetoes (files changed and reverted during the run)", async () => {
+    const s0 = takeSnapshot(repo);
+    await runChecks(repo, { cacheAt: s0, mayStore: async () => false });
+    expect((await runChecks(repo, { cacheAt: s0 }))[0]?.cached).toBeUndefined();
+    expect((await runChecks(repo, { cacheAt: s0 }))[0]?.cached).toBe(true);
+  });
+
+  it("runs every check when the cache fails to read or write", async () => {
+    const s0 = takeSnapshot(repo);
+    const get = vi.spyOn(CheckCache.prototype, "get").mockImplementation(() => {
+      throw new Error("database is locked");
+    });
+    const put = vi.spyOn(CheckCache.prototype, "put").mockImplementation(() => {
+      throw new Error("database or disk is full");
+    });
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      const results = await runChecks(repo, { cacheAt: s0 });
+      expect(results).toHaveLength(1);
+      expect(results[0]).toMatchObject({ kind: "test", passed: 2 });
+      expect(results[0]?.cached).toBeUndefined();
+      expect(warn).toHaveBeenCalledWith(expect.stringContaining("check cache"));
+    } finally {
+      get.mockRestore();
+      put.mockRestore();
+      warn.mockRestore();
+    }
   });
 
   it("is bypassed with SKRY_NO_CACHE (--no-cache)", async () => {

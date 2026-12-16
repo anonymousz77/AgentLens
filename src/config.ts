@@ -7,8 +7,9 @@ import type { ChecksConfig, CiConfig, CostConfig, JudgeConfig, ScoringConfig } f
 
 /**
  * Where `.skry/config.json` is read from. In CI the working tree is the pull
- * request under test, so none of its config is trusted: settings come from
- * the base commit's committed config, or the defaults when there is no base.
+ * request under test, so none of its config is trusted: settings come from a
+ * trusted commit's committed config (the base commit; HEAD for a build with
+ * no base), or the defaults when no such commit is known.
  */
 export interface ConfigSource {
   ci?: { baseSha?: string };

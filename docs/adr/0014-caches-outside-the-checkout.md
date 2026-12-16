@@ -28,9 +28,15 @@ A review of the trust boundaries found two problems:
   Nothing under the checkout is ever read as a cache.
 - The key is `sha256(format ‖ tree ‖ kind ‖ argv ‖ toolchain ‖ env)`. The
   toolchain part covers the resolved executables, package-manager install
-  markers, installed Python distributions and untracked `.env*` files.
-  Results are stored only when the tree is unchanged after the run, and runs
-  that timed out or could not start are never stored.
+  markers, installed Python distributions, untracked `.env*` files, and the
+  files of any source tree the checks import from outside the repository
+  (packages linked into `node_modules`, editable Python installs of sibling
+  projects). Results are stored only when the tree is unchanged after the run
+  (dependency directories linked into a worktree are not part of it), and
+  runs that timed out or could not start are never stored. `skry watch` also
+  vetoes storing when any file changed during the run, even if it was changed
+  back. A failing cache (locked, full, corrupt) is skipped with a warning;
+  the checks still run and are reported.
 - The cache is never read or written in CI (`CI`, `GITHUB_ACTIONS`), under
   `skry ci`, or with `--no-cache` / `SKRY_NO_CACHE=1`.
 - Tool caches Skry controls are redirected: locally into Skry's
@@ -38,9 +44,14 @@ A review of the trust boundaries found two problems:
   scratch directory or switched off (`tsc --incremental --tsBuildInfoFile`,
   `ruff --no-cache`, `mypy --no-incremental`, `jest --no-cache`, pytest
   `cache_dir` always fresh so a repository `--lf` cannot shrink the suite).
-  Repository-defined scripts (`npm test`) run exactly as written.
+  Repository-defined scripts (`npm test`) run exactly as written, so the
+  redirect does not reach a tool those scripts start with its own cache
+  settings (see Consequences).
 - In CI every `.skry/config.json` setting (scoring weights, the gate's
-  `min_score`, check timeouts) comes from the base commit, never the PR.
+  `min_score`, check timeouts) comes from the base commit, never the PR. A
+  build without a base (a push) uses the config committed at HEAD, never
+  uncommitted edits; if a base was given but cannot be resolved (a shallow
+  clone), the defaults apply and `skry ci` says so.
 - Incremental lint is delegated to the tools: Ruff's own cache (relocated as
   above). ESLint is cached at tree level only.
 
@@ -50,5 +61,14 @@ A review of the trust boundaries found two problems:
 - Results for a gitignored input that is not part of the fingerprint (for
   example a generated file outside `node_modules`) can be stale until the tree
   changes; `--no-cache` re-runs everything.
+- The PR controls its own check commands (`package.json` scripts, test
+  config), and with them any cache those commands read. A PR that commits a
+  jest `cacheDirectory` together with `"test": "jest"` can replay cached
+  results, but so can a PR that changes `"test"` to print a passing summary.
+  Skry's CI score is therefore a measurement of honest changes, not a defense
+  against a PR that rewrites how it is tested; review changes to test
+  scripts and test config as you would any other code. What Skry does
+  guarantee is that nothing *it* stores, nor any setting it scores with, can
+  be supplied by the PR.
 - A flaky failure stays cached for its tree. Bisect retries bypass the cache
   for every attempt after the first.

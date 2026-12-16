@@ -111,6 +111,38 @@ describe("CI cannot be poisoned by the pull request", () => {
     expect(loadCiConfig(repo).min_score).toBe(0);
   });
 
+  it("without a base (push builds) uses the HEAD commit's config, not working-tree edits", async () => {
+    fs.mkdirSync(path.join(repo, ".skry"), { recursive: true });
+    fs.writeFileSync(path.join(repo, ".skry", "config.json"), JSON.stringify({ ci: { min_score: 90 }, scoring: { new_failure_penalty: 30 } }));
+    git("add", "-f", ".skry/config.json");
+    git("commit", "-qm", "repo config");
+    // A build step rewrites the config before skry runs; only committed config counts.
+    fs.writeFileSync(path.join(repo, ".skry", "config.json"), JSON.stringify({ ci: { min_score: 0 } }));
+
+    const push = await scorePR(repo, {});
+    expect(push.baselineMode).toBe("clean");
+    expect(push.baseSha).toBeUndefined();
+    expect(push.configSha).toBe(git("rev-parse", "HEAD"));
+    expect(loadCiConfig(repo, { ci: { baseSha: push.configSha } }).min_score).toBe(90);
+    expect(loadScoringConfig(repo, { ci: { baseSha: push.configSha } }).new_failure_penalty).toBe(30);
+  });
+
+  it("falls back to defaults, and says so, when the base cannot be resolved", async () => {
+    fs.mkdirSync(path.join(repo, ".skry"), { recursive: true });
+    fs.writeFileSync(path.join(repo, ".skry", "config.json"), JSON.stringify({ ci: { min_score: 0 } }));
+    git("add", "-f", ".skry/config.json");
+    git("commit", "-qm", "pr: lower the gate");
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      const unresolved = await scorePR(repo, { baseRef: "origin/does-not-exist" });
+      expect(unresolved.configSha).toBeUndefined();
+      expect(loadCiConfig(repo, { ci: { baseSha: unresolved.configSha } }).min_score).toBe(70);
+      expect(warn).toHaveBeenCalledWith(expect.stringContaining("config"));
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
   it("never reads or writes the result cache in CI environments", async () => {
     process.env["CI"] = "true";
     const head = git("rev-parse", "HEAD");

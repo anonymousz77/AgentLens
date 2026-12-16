@@ -26,9 +26,10 @@ import {
   repoCacheDir,
   toolchainFingerprint,
   type CachedRun,
+  type CheckCache,
 } from "./checks/cache";
 import { withToolCachePolicy, type ToolCacheMode } from "./checks/toolCaches";
-import { createWorktree, pythonSitePackages, removeWorktree, worktreeEnv } from "./ci/worktree";
+import { LINKED_DEP_DIRS, createWorktree, pythonSitePackages, removeWorktree, worktreeEnv } from "./ci/worktree";
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
@@ -99,6 +100,12 @@ export interface RunChecksOptions {
   cacheAt?: string;
   /** Reuse cached results (default true); false still records fresh ones. */
   cacheRead?: boolean;
+  /**
+   * Last word on recording fresh results, asked after the run. `skry watch`
+   * answers false when files changed during the run, even if they were
+   * changed back: the results may describe an intermediate state.
+   */
+  mayStore?: () => boolean | Promise<boolean>;
 }
 
 /** Thrown when a check run is cancelled; sessions are not scored then. */
@@ -138,19 +145,50 @@ export async function runChecks(repoRoot: string, opts: RunChecksOptions = {}): 
     ? { kind: "isolated", scratch }
     : { kind: "local", dir: path.join(repoCacheDir(cacheRoot), "tools"), scratch };
 
-  const cache = !isolated && opts.cacheAt ? openCheckCache(cacheRoot) : null;
-  const tree = cache && opts.cacheAt ? treeOf(repoRoot, opts.cacheAt) : null;
+  // A broken cache must never break a check run: every cache step falls back
+  // to running (and returning) the checks without it.
+  let cacheWarned = false;
+  const cacheFailed = (e: unknown): void => {
+    if (!cacheWarned) console.warn(pc.yellow(`  ⚠ check cache unavailable, running without it: ${String(e)}`));
+    cacheWarned = true;
+  };
+  let cache: CheckCache | null = null;
+  let tree: string | null = null;
+  if (!isolated && opts.cacheAt) {
+    try {
+      cache = openCheckCache(cacheRoot);
+      tree = cache ? treeOf(repoRoot, opts.cacheAt) : null;
+    } catch (e) {
+      cacheFailed(e);
+      cache?.close();
+      cache = null;
+    }
+  }
   // Keyed without worktree import roots: they follow from the tree and the
   // installed packages, and their random worktree path would defeat reuse.
   const { env } = checkEnv(cfg);
   const keyOf = (task: (typeof plan)[number]): string | null => {
     if (tree === null) return null;
-    const sitePackages = detected.ecosystem === "python" ? pythonSitePackages(cacheRoot) : [];
-    const toolchain = toolchainFingerprint(repoRoot, {
-      executables: [task.spec.cmd, "node"].map((c) => resolveTrustedExecutable(c, { cwd: repoRoot, env })),
-      sitePackages,
-    });
-    return cacheKey({ tree, kind: task.kind, argv: [task.spec.cmd, ...task.spec.args], toolchain, env });
+    try {
+      const sitePackages = detected.ecosystem === "python" ? pythonSitePackages(cacheRoot) : [];
+      const toolchain = toolchainFingerprint(repoRoot, {
+        executables: [task.spec.cmd, "node"].map((c) => resolveTrustedExecutable(c, { cwd: repoRoot, env })),
+        sitePackages,
+      });
+      return cacheKey({ tree, kind: task.kind, argv: [task.spec.cmd, ...task.spec.args], toolchain, env });
+    } catch (e) {
+      cacheFailed(e);
+      return null;
+    }
+  };
+  const lookup = (key: string | null): CachedRun | null => {
+    if (key === null || opts.cacheRead === false || cache === null) return null;
+    try {
+      return cache.get(key);
+    } catch (e) {
+      cacheFailed(e);
+      return null;
+    }
   };
 
   const fresh: Array<{ key: string; kind: string; run: CachedRun }> = [];
@@ -161,7 +199,7 @@ export async function runChecks(repoRoot: string, opts: RunChecksOptions = {}): 
       plan.map((task) => async (signal: AbortSignal | undefined): Promise<PreCheckResult | null> => {
         try {
           const key = keyOf(task);
-          const hit = key !== null && opts.cacheRead !== false ? cache?.get(key) ?? null : null;
+          const hit = lookup(key);
           let run: CachedRun;
           if (hit !== null) {
             run = hit;
@@ -201,15 +239,34 @@ export async function runChecks(repoRoot: string, opts: RunChecksOptions = {}): 
 
     // Record fresh results only if the tree is still the one they describe:
     // files edited during the run (an agent still working, a check that
-    // rewrites files) make them unreliable for this key.
-    if (cache && tree !== null && fresh.length > 0 && treeOf(repoRoot, takeSnapshot(repoRoot)) === tree) {
-      for (const f of fresh) cache.put(f.key, f.kind, f.run);
+    // rewrites files) make them unreliable for this key. Dependency
+    // directories linked into a worktree are not part of the checked tree.
+    if (cache && tree !== null && fresh.length > 0) {
+      try {
+        const after = treeOf(repoRoot, takeSnapshot(repoRoot, { exclude: linkedDepDirs(repoRoot) }));
+        if (after === tree && (await (opts.mayStore?.() ?? true))) {
+          for (const f of fresh) cache.put(f.key, f.kind, f.run);
+        }
+      } catch (e) {
+        cacheFailed(e);
+      }
     }
     return results.filter((r): r is PreCheckResult => r !== null && r !== undefined);
   } finally {
     cache?.close();
     fs.rmSync(scratch, { recursive: true, force: true });
   }
+}
+
+/** Dependency directories that are links (as createWorktree makes them), not real directories. */
+function linkedDepDirs(root: string): string[] {
+  return LINKED_DEP_DIRS.filter((d) => {
+    try {
+      return fs.lstatSync(path.join(root, d)).isSymbolicLink();
+    } catch {
+      return false;
+    }
+  });
 }
 
 /** Tree object of a commit or snapshot. */

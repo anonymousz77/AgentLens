@@ -41,9 +41,9 @@ export function parseCICommandOpts(raw: RawCICommandOpts): CIOptions {
 export async function runCI(cwd: string, opts: CIOptions): Promise<void> {
   const result = await scorePR(cwd, { baseRef: opts.base });
 
-  // Gate settings, like scoring, come from the base commit: a PR cannot
-  // lower the bar it is measured against.
-  const ciConfig = loadCiConfig(cwd, { ci: { baseSha: result.baseSha } });
+  // Gate settings, like scoring, come from the base commit (HEAD's committed
+  // config without a base): a PR cannot lower the bar it is measured against.
+  const ciConfig = loadCiConfig(cwd, { ci: { baseSha: result.configSha } });
   const minScore = opts.minScore ?? ciConfig.min_score;
   const noFail = opts.noFail ?? false;
 

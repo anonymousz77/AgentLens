@@ -65,13 +65,20 @@ In CI the checkout *is* the pull request. Skry splits what it reads:
 
 | Comes from the base commit (trusted once merged) | Comes from the PR head (untrusted) |
 |---|---|
-| The check-environment allow-list (`git show <base>:.skry/config.json`) | The code under test and the detected test/type/lint commands |
-| | Timeouts/concurrency (clamped) and scoring weights |
+| Every `.skry/config.json` setting (`git show <base>:.skry/config.json`): the check-environment allow-list, scoring weights, the gate's `min_score`, timeouts and concurrency | The code under test and the detected test/type/lint commands (including `package.json` scripts) |
 
-Never taken from the PR: the credential allow-list, any cached result or tool
-cache (result caching and incremental tool caches are disabled under
-`skry ci`, so a PR cannot ship pre-baked "passing" output), and executables
-inside the checkout. On GitHub, the `pull_request` event also gives fork PRs a
+Without a base (a push build) the settings come from the config committed at
+HEAD, never from uncommitted edits. If a base is given but cannot be resolved
+(a shallow clone), the defaults apply and `skry ci` prints a warning; check
+out with `fetch-depth: 0`.
+
+Never taken from the PR: the credential allow-list, any result Skry cached
+(result caching is off under `skry ci`), incremental caches of the tools Skry
+invokes directly (redirected to a fresh scratch directory), and executables
+inside the checkout. Skry cannot protect a score from the PR's own test
+scripts: a PR that rewrites `"test"` in `package.json`, or points jest at a
+cache directory it commits, controls what that script reports. Review changes
+to test scripts and test configuration like any other code. On GitHub, the `pull_request` event also gives fork PRs a
 read-only token and no secrets — keep using it; `pull_request_target` would run
 PR code with your secrets.
 

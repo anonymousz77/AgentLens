@@ -57,7 +57,7 @@ export async function runWatch(cwd: string, opts: WatchOptions = {}): Promise<vo
 
   const checksFor = snapshotChecker({
     events: () => fileEvents,
-    runLive: (sha) => runChecks(cwd, { cacheAt: sha }),
+    runLive: (sha, mayStore) => runChecks(cwd, { cacheAt: sha, mayStore }),
     runAtSnapshot: (sha) => {
       console.log(pc.dim("files changed while checks ran: re-checking the snapshot in an isolated worktree..."));
       return runChecksAt(cwd, sha);
