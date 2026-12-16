@@ -41,8 +41,8 @@ A review of the trust boundaries found two problems:
 - Results are stored only when, after the run, the tree and the toolchain
   fingerprint are both unchanged (a check that installs or relinks
   dependencies stores nothing) and no file of the tree was modified while the
-  checks ran, even if it was changed back. Runs that timed out or could not
-  start are never stored. Installed packages are recognised by the lock
+  checks ran, even if it was changed back. Runs that timed out, could not
+  start or were killed from outside (a signal, the OOM killer) are never stored. Installed packages are recognised by the lock
   markers of npm, pnpm and Yarn and by each top-level package's
   `package.json`, which covers package managers without a marker (Bun). `skry watch` also
   vetoes storing when any file changed during the run, even if it was changed
@@ -56,7 +56,8 @@ A review of the trust boundaries found two problems:
   per-repository cache directory; in CI (or with `--no-cache`) to a fresh
   scratch directory or switched off (`tsc --incremental --tsBuildInfoFile`,
   `ruff --no-cache`, `mypy --no-incremental`, `jest --no-cache`, pytest
-  `cache_dir` always fresh so a repository `--lf` cannot shrink the suite).
+  `cache_dir` always fresh so a repository `--lf` cannot shrink the suite,
+  unless the repository switches pytest's cache plugin off).
   Repository-defined scripts (`npm test`) run exactly as written, so the
   redirect does not reach a tool those scripts start with its own cache
   settings (see Consequences).

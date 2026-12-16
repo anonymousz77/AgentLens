@@ -2,7 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { installedTypescriptMajor, withToolCachePolicy, type ToolCacheMode } from "./toolCaches";
+import { installedTypescriptMajor, pytestCacheDisabled, withToolCachePolicy, type ToolCacheMode } from "./toolCaches";
 
 const scratch = path.resolve("/tmp/skry-scratch");
 const isolated: ToolCacheMode = { kind: "isolated", scratch };
@@ -38,6 +38,21 @@ describe("withToolCachePolicy", () => {
       fs.mkdirSync(path.join(pkg, "node_modules", "typescript"), { recursive: true });
       fs.writeFileSync(path.join(pkg, "node_modules", "typescript", "package.json"), JSON.stringify({ version: "5.7.2" }));
       expect(installedTypescriptMajor(pkg)).toBe(5);
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it("leaves pytest alone when its cache plugin is switched off (no cache to redirect; --strict-config would reject it)", () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), "skry-pytest-"));
+    try {
+      const pytest = { cmd: "python", args: ["-m", "pytest"] };
+      expect(pytestCacheDisabled(pytest, root, {})).toBe(false);
+      expect(pytestCacheDisabled({ ...pytest, args: [...pytest.args, "-p", "no:cacheprovider"] }, root, {})).toBe(true);
+      expect(pytestCacheDisabled(pytest, root, { PYTEST_ADDOPTS: "-p no:cacheprovider" })).toBe(true);
+      fs.writeFileSync(path.join(root, "pyproject.toml"), '[tool.pytest.ini_options]\naddopts = "-p no:cacheprovider --strict-config"\n');
+      expect(pytestCacheDisabled(pytest, root, {})).toBe(true);
+      expect(withToolCachePolicy(pytest, isolated, root)).toEqual(pytest);
     } finally {
       fs.rmSync(root, { recursive: true, force: true });
     }

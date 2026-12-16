@@ -223,6 +223,15 @@ describe("check result cache (ADR-0006)", () => {
     expect((await runChecks(repo, { cacheAt: s0 }))[0]?.cached).toBeUndefined();
   });
 
+  it("does not store a run killed from outside (signal, out of memory)", async () => {
+    fs.writeFileSync(path.join(repo, "test.js"), `console.log("Tests  1 failed (1)"); process.exit(137);\n`);
+    git("add", ".");
+    git("commit", "-qm", "killed");
+    const s0 = takeSnapshot(repo);
+    await runChecks(repo, { cacheAt: s0 });
+    expect((await runChecks(repo, { cacheAt: s0 }))[0]?.cached).toBeUndefined();
+  });
+
   it("is bypassed with SKRY_NO_CACHE (--no-cache)", async () => {
     process.env["SKRY_NO_CACHE"] = "1";
     const s0 = takeSnapshot(repo);

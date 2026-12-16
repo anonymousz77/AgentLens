@@ -77,8 +77,25 @@ export function withToolCachePolicy(
   }
   if (isPythonModule(spec, "pytest")) {
     // Always fresh: last-failed state (`--lf` in repository addopts) must not
-    // shrink the suite Skry scores.
+    // shrink the suite Skry scores. A setup that disables the cache plugin
+    // has no cache to redirect, and with --strict-config pytest would reject
+    // the cache_dir option.
+    if (pytestCacheDisabled(spec, cwd)) return spec;
     return add("-o", `cache_dir=${path.join(mode.scratch, "pytest")}`);
   }
   return spec;
+}
+
+/** Whether pytest's cache plugin is switched off on the command line, in PYTEST_ADDOPTS or in a config file. */
+export function pytestCacheDisabled(spec: CommandSpec, cwd: string, env: NodeJS.ProcessEnv = process.env): boolean {
+  const off = /no:cacheprovider/;
+  if (spec.args.some((a) => off.test(a)) || off.test(env["PYTEST_ADDOPTS"] ?? "")) return true;
+  for (const file of ["pytest.ini", ".pytest.ini", "pyproject.toml", "tox.ini", "setup.cfg"]) {
+    try {
+      if (off.test(fs.readFileSync(path.join(cwd, file), "utf8"))) return true;
+    } catch {
+      // not there
+    }
+  }
+  return false;
 }

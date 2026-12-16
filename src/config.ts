@@ -186,11 +186,18 @@ export function workingTreeConfigDiffers(repoRoot: string, sha: string | undefin
   return JSON.stringify(working) !== JSON.stringify(applied);
 }
 
+/** The config file's path relative to `repoRoot`, with forward slashes. */
+function committedConfigPath(repoRoot: string): string {
+  return path.relative(repoRoot, path.join(skryDir(repoRoot), "config.json")).split(path.sep).join("/");
+}
+
 function readCommittedConfig(repoRoot: string, sha: string): unknown {
   if (!/^[0-9a-f]{7,64}$/i.test(sha)) return null;
   try {
     return JSON.parse(
-      execFileSync("git", ["show", `${sha}:.skry/config.json`], {
+      // "./" is relative to repoRoot: the config of a monorepo package, or a
+      // repository still on the legacy directory, is not at the top level.
+      execFileSync("git", ["show", `${sha}:./${committedConfigPath(repoRoot)}`], {
         cwd: repoRoot,
         encoding: "utf8",
         stdio: ["ignore", "pipe", "ignore"],

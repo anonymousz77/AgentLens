@@ -181,6 +181,17 @@ describe("CI cannot be poisoned by the pull request", () => {
     await expect(inCi(() => scorePR(repo, { baseRef: "main", workingTreeConfig: true }))).rejects.toThrow(/refused in CI/);
   });
 
+  it("reads the committed config of a monorepo package from that package's directory", () => {
+    const pkg = path.join(repo, "packages", "api");
+    fs.mkdirSync(path.join(pkg, ".skry"), { recursive: true });
+    fs.writeFileSync(path.join(pkg, ".skry", "config.json"), JSON.stringify({ ci: { min_score: 90 } }));
+    git("add", "-f", "packages/api/.skry/config.json");
+    git("commit", "-qm", "package config");
+    const sha = git("rev-parse", "HEAD");
+    expect(loadCiConfig(pkg, { ci: { baseSha: sha } }).min_score).toBe(90);
+    expect(workingTreeConfigDiffers(pkg, sha)).toBe(false);
+  });
+
   it("takes a GitHub merge queue run's base from the event payload", () => {
     const event = path.join(tmp, "event.json");
     const sha = "a".repeat(40);

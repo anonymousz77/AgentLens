@@ -175,6 +175,23 @@ describe("toolchainFingerprint", () => {
     }
   });
 
+  it.runIf(process.platform === "win32")("climbs to the top level even when the paths differ in letter case (Windows)", () => {
+    const outside = fs.mkdtempSync(path.join(os.tmpdir(), "skry-case-"));
+    try {
+      const pkg = path.join(tmp, "packages", "a");
+      fs.mkdirSync(pkg, { recursive: true });
+      fs.mkdirSync(path.join(tmp, "node_modules"), { recursive: true });
+      fs.writeFileSync(path.join(outside, "index.js"), "1\n");
+      fs.symlinkSync(outside, path.join(tmp, "node_modules", "linked"), "junction");
+      const fp = () => toolchainFingerprint(pkg.toUpperCase(), { executables: [], upTo: tmp.toLowerCase() });
+      const a = fp();
+      fs.writeFileSync(path.join(outside, "index.js"), "22\n");
+      expect(fp()).not.toBe(a);
+    } finally {
+      fs.rmSync(outside, { recursive: true, force: true });
+    }
+  });
+
   it("is null when a linked source tree is too large to scan, so nothing is cached", () => {
     const outside = fs.mkdtempSync(path.join(os.tmpdir(), "skry-large-"));
     try {

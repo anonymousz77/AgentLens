@@ -241,8 +241,11 @@ export async function runChecks(repoRoot: string, opts: RunChecksOptions = {}): 
               return null;
             }
             run = { exitCode: res.exitCode, output: res.output, runtime_ms: res.runtime_ms };
-            // A timeout or a missing tool says more about the machine than the tree.
-            if (key !== null && !res.timedOut && res.exitCode !== 127) fresh.push({ key, kind: task.kind, run });
+            // A timeout, a missing tool or a process killed from outside (exit
+            // codes above 127: a signal, the OOM killer, a Windows crash code)
+            // says more about the machine than the tree.
+            const abnormal = res.timedOut || res.exitCode === 127 || res.exitCode > 127 || res.exitCode < 0;
+            if (key !== null && !abnormal) fresh.push({ key, kind: task.kind, run });
           }
           const r = task.parse(run.output, run.exitCode);
           return {

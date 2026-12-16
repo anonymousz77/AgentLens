@@ -260,8 +260,8 @@ function isWithin(child: string, parent: string): boolean {
 
 /**
  * Signature of a source tree outside the repository (a linked package or an
- * editable install): every file's path, size and mtime. Too large a tree gets
- * a signature that never repeats, so its checks are simply not cached.
+ * editable install): every file's path, size and mtime. Null for a tree too
+ * large to scan, which turns the cache off for the run.
  */
 function externalTreeSignature(dir: string, limit: number): string | null {
   const h = crypto.createHash("sha256");
@@ -400,7 +400,9 @@ function dirsUpTo(from: string, top: string): string[] {
   const out = [path.resolve(from)];
   const end = path.resolve(top);
   if (!isWithin(out[0]!, end)) return out;
-  while (out.at(-1) !== end) {
+  // path.relative compares case-insensitively on Windows, where the working
+  // directory and git's top level can differ in letter case.
+  while (path.relative(end, out.at(-1)!) !== "") {
     const parent = path.dirname(out.at(-1)!);
     if (parent === out.at(-1)) break;
     out.push(parent);
