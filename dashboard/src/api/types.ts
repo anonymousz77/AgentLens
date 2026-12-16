@@ -26,6 +26,8 @@ export interface Check {
   coverage_pct: number | null;
   runtime_ms: number | null;
   raw_output: string | null;
+  /** 1 when the result was served by the check cache instead of a run. */
+  cached?: number;
 }
 
 export interface Diff {
