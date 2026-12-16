@@ -211,6 +211,18 @@ describe("check result cache (ADR-0006)", () => {
     expect((await runChecks(repo, { cacheAt: s0 }))[0]?.cached).toBeUndefined();
   });
 
+  it("does not store a result when a file was edited during the run, even if it was changed back", async () => {
+    fs.writeFileSync(
+      path.join(repo, "test.js"),
+      `const fs = require("fs"); const t = fs.readFileSync("test.js"); fs.writeFileSync("test.js", t);\nconsole.log("Tests  1 passed (1)")\n`
+    );
+    git("add", ".");
+    git("commit", "-qm", "rewrites itself unchanged");
+    const s0 = takeSnapshot(repo);
+    await runChecks(repo, { cacheAt: s0 });
+    expect((await runChecks(repo, { cacheAt: s0 }))[0]?.cached).toBeUndefined();
+  });
+
   it("is bypassed with SKRY_NO_CACHE (--no-cache)", async () => {
     process.env["SKRY_NO_CACHE"] = "1";
     const s0 = takeSnapshot(repo);

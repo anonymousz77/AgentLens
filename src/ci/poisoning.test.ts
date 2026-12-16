@@ -12,7 +12,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CheckCache, isCiEnvironment, repoCacheDir } from "../checks/cache";
 import { loadCiConfig, loadScoringConfig, workingTreeConfigDiffers } from "../config";
 import { runChecks } from "../pipeline";
-import { scorePR, trustsHeadConfig } from "./scorePR";
+import { defaultBaseRef, scorePR, trustsHeadConfig } from "./scorePR";
 
 vi.setConfig({ testTimeout: 120_000, hookTimeout: 60_000 });
 
@@ -179,6 +179,17 @@ describe("CI cannot be poisoned by the pull request", () => {
     expect(loadScoringConfig(repo, { ci: local.configSource }).new_failure_penalty).toBe(40);
 
     await expect(inCi(() => scorePR(repo, { baseRef: "main", workingTreeConfig: true }))).rejects.toThrow(/refused in CI/);
+  });
+
+  it("takes a GitHub merge queue run's base from the event payload", () => {
+    const event = path.join(tmp, "event.json");
+    const sha = "a".repeat(40);
+    fs.writeFileSync(event, JSON.stringify({ merge_group: { base_sha: sha, head_sha: "b".repeat(40) } }));
+    expect(defaultBaseRef({ GITHUB_EVENT_NAME: "merge_group", GITHUB_EVENT_PATH: event })).toBe(sha);
+    expect(defaultBaseRef({ GITHUB_BASE_REF: "main", GITHUB_EVENT_NAME: "pull_request" })).toBe("main");
+    expect(defaultBaseRef({ GITHUB_BASE_REF: "", GITHUB_EVENT_NAME: "push" })).toBeUndefined();
+    fs.writeFileSync(event, JSON.stringify({ merge_group: { base_sha: "not a sha" } }));
+    expect(defaultBaseRef({ GITHUB_EVENT_NAME: "merge_group", GITHUB_EVENT_PATH: event })).toBeUndefined();
   });
 
   it("recognises CI agents that do not set CI", () => {

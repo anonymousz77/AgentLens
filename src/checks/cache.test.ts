@@ -125,6 +125,21 @@ describe("toolchainFingerprint", () => {
     expect(fp()).not.toBe(c);
   });
 
+  it("sees a reinstall by a package manager that writes no marker file (Bun)", () => {
+    fs.mkdirSync(path.join(tmp, "node_modules", "dep"), { recursive: true });
+    fs.mkdirSync(path.join(tmp, "node_modules", "@s", "x"), { recursive: true });
+    fs.writeFileSync(path.join(tmp, "node_modules", "dep", "package.json"), "{\"version\":\"1.0.0\"}");
+    fs.writeFileSync(path.join(tmp, "node_modules", "@s", "x", "package.json"), "{}");
+    const fp = () => toolchainFingerprint(tmp, { executables: [] });
+    const a = fp();
+    expect(fp()).toBe(a);
+    fs.writeFileSync(path.join(tmp, "node_modules", "dep", "package.json"), "{\"version\":\"1.0.1\"}");
+    const b = fp();
+    expect(b).not.toBe(a);
+    fs.writeFileSync(path.join(tmp, "node_modules", "@s", "x", "package.json"), "{\"v\":2}");
+    expect(fp()).not.toBe(b);
+  });
+
   it("sees edits to a linked package that lives outside the repository", () => {
     const outside = fs.mkdtempSync(path.join(os.tmpdir(), "skry-linked-"));
     try {

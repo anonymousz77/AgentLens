@@ -217,6 +217,9 @@ export async function runChecks(repoRoot: string, opts: RunChecksOptions = {}): 
     }
   };
 
+  // Files touched during the run make its results unreliable even if they
+  // end up as they were (an agent breaks a file mid-run, then reverts it).
+  const runStartedMs = Date.now();
   const fresh: Array<{ key: string; kind: string; run: CachedRun }> = [];
   const leaders: Leader[] = [];
   let reaped: Promise<unknown> = Promise.resolve();
@@ -273,7 +276,12 @@ export async function runChecks(repoRoot: string, opts: RunChecksOptions = {}): 
         // Same recipe as the snapshot being checked: a commit checked out in a
         // worktree never contains the dependency links createWorktree adds.
         const after = treeOf(repoRoot, takeSnapshot(repoRoot, { exclude: inWorktree ? linkedDepDirs(repoRoot) : [] }));
-        if (after === tree && fingerprint() === toolchain && (await (opts.mayStore?.() ?? true))) {
+        if (
+          after === tree &&
+          !touchedSince(repoRoot, runStartedMs) &&
+          fingerprint() === toolchain &&
+          (await (opts.mayStore?.() ?? true))
+        ) {
           for (const f of fresh) cache.put(f.key, f.kind, f.run);
         }
       } catch (e) {
@@ -318,6 +326,29 @@ function linkedDepDirs(root: string): string[] {
       return false;
     }
   });
+}
+
+/**
+ * Whether any file of the checked tree (tracked or untracked, not ignored)
+ * was modified at or after `sinceMs`. Links are judged by the link itself.
+ */
+export function touchedSince(repoRoot: string, sinceMs: number): boolean {
+  // ":/" lists the whole repository, also from a package's directory.
+  const listed = execFileSync("git", ["ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", ":/"], {
+    cwd: repoRoot,
+    encoding: "utf8",
+    stdio: ["ignore", "pipe", "pipe"],
+    maxBuffer: 256 * 1024 * 1024,
+  });
+  for (const rel of new Set(listed.split("\0"))) {
+    if (rel === "") continue;
+    try {
+      if (fs.lstatSync(path.join(repoRoot, rel)).mtimeMs >= sinceMs) return true;
+    } catch {
+      // deleted during the run: the tree comparison sees that
+    }
+  }
+  return false;
 }
 
 /**

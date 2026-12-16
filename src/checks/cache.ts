@@ -361,7 +361,9 @@ export function toolchainFingerprint(
   for (const [i, dir] of levels.entries()) {
     const nm = path.join(dir, "node_modules");
     for (const marker of NODE_INSTALL_MARKERS) h.update(`nm${i}:${marker}:${fileHash(path.join(nm, marker))}\n`);
-    h.update(`nm-top${i}:${sortedNames(nm).join(",")}\n`);
+    // Every installed package's manifest: package managers without a marker
+    // file above (Bun) still rewrite these on install.
+    h.update(`nm-top${i}:${installedPackageSignatures(nm).join(",")}\n`);
     sites.push(...VENV_DIRS.flatMap((v) => venvSitePackages(path.join(dir, v))));
     for (const name of sortedNames(dir).filter((n) => ENV_FILE.test(n))) {
       h.update(`envfile${i}:${name}:${fileHash(path.join(dir, name))}\n`);
@@ -377,6 +379,20 @@ export function toolchainFingerprint(
     h.update(`external:${ext}:${sig}\n`);
   }
   return h.digest("hex");
+}
+
+/** `name:size:mtime` of each top-level package's package.json (scoped packages included). */
+function installedPackageSignatures(nm: string): string[] {
+  const out: string[] = [];
+  for (const name of sortedNames(nm)) {
+    if (name.startsWith(".")) {
+      out.push(name);
+      continue;
+    }
+    const pkgs = name.startsWith("@") ? sortedNames(path.join(nm, name)).map((n) => `${name}/${n}`) : [name];
+    for (const pkg of pkgs) out.push(`${pkg}:${statSig(path.join(nm, pkg, "package.json"))}`);
+  }
+  return out;
 }
 
 /** `from`, then each parent up to and including `top` (just `from` if `top` is not above it). */

@@ -1,4 +1,5 @@
 import { execFileSync } from "node:child_process";
+import fs from "node:fs";
 import pc from "picocolors";
 import { runChecks } from "../pipeline";
 import { computeScore } from "../scoring/score";
@@ -142,8 +143,7 @@ export async function scorePR(repoRoot: string, opts: ScorePROptions = {}): Prom
     opts.runChecksOverride
       ? opts.runChecksOverride(root)
       : runChecks(root, { configRoot: repoRoot, ci: configSource() });
-  const effectiveBase =
-    opts.baseRef ?? process.env["GITHUB_BASE_REF"] ?? undefined;
+  const effectiveBase = opts.baseRef ?? defaultBaseRef();
 
   let baselineChecks: Check[];
   let finalChecks: PreCheckResult[];
@@ -277,6 +277,28 @@ export function trustsHeadConfig(env: NodeJS.ProcessEnv = process.env): boolean 
     return ["push", "schedule", "web"].includes(gitlab) && env["CI_COMMIT_REF_PROTECTED"] === "true";
   }
   return false;
+}
+
+/**
+ * The base CI provides when none is passed: a pull request's base branch, or
+ * for a GitHub merge queue run the queue's base commit (merge_group events
+ * set no GITHUB_BASE_REF).
+ */
+export function defaultBaseRef(env: NodeJS.ProcessEnv = process.env): string | undefined {
+  const base = env["GITHUB_BASE_REF"];
+  if (base) return base;
+  if (env["GITHUB_EVENT_NAME"] === "merge_group" && env["GITHUB_EVENT_PATH"]) {
+    try {
+      const event = JSON.parse(fs.readFileSync(env["GITHUB_EVENT_PATH"], "utf8")) as {
+        merge_group?: { base_sha?: unknown };
+      };
+      const sha = event.merge_group?.base_sha;
+      if (typeof sha === "string" && /^[0-9a-f]{40,64}$/i.test(sha)) return sha;
+    } catch {
+      // unreadable event file: no base
+    }
+  }
+  return undefined;
 }
 
 function headCommit(repoRoot: string): string | undefined {

@@ -27,7 +27,7 @@ skry dashboard --demo  # explore with synthetic data — no setup required
 - **Regression Attribution** — `O(log n)` git bisection pinpoints the exact commit that introduced a check regression.
 - **Calibrated LLM-as-Judge** — an opt-in qualitative judge, measured against hand-labeled fixtures for reliability.
 - **CI Mode** — score a PR/commit and gate the build, with optional sticky PR comments.
-- **Check Cache** — results are reused when the exact tree was already checked (keyed by content, toolchain and environment), so chained sessions and bisect revisits are free. The cache lives in your user cache directory, never in the repository, and is off in CI; `--no-cache` re-runs everything.
+- **Check Cache** — results are reused when the exact tree was already checked (keyed by content, toolchain and environment), so chained sessions and bisect revisits are free. The cache lives in your user cache directory, never in the repository, and is off in CI. Gitignored inputs such as generated code are not part of the key: after regenerating them, `--no-cache` re-runs everything.
 
 ## How it works
 

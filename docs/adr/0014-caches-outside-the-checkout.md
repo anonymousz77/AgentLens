@@ -40,8 +40,11 @@ A review of the trust boundaries found two problems:
   scan (over 20,000 files), the run is not cached at all.
 - Results are stored only when, after the run, the tree and the toolchain
   fingerprint are both unchanged (a check that installs or relinks
-  dependencies stores nothing), and runs that timed out or could not start
-  are never stored. `skry watch` also
+  dependencies stores nothing) and no file of the tree was modified while the
+  checks ran, even if it was changed back. Runs that timed out or could not
+  start are never stored. Installed packages are recognised by the lock
+  markers of npm, pnpm and Yarn and by each top-level package's
+  `package.json`, which covers package managers without a marker (Bun). `skry watch` also
   vetoes storing when any file changed during the run, even if it was changed
   back. A failing cache (locked, full, corrupt) is skipped with a warning;
   the checks still run and are reported.
@@ -59,7 +62,8 @@ A review of the trust boundaries found two problems:
   settings (see Consequences).
 - `skry ci` reads every `.skry/config.json` setting (scoring weights, the
   gate's `min_score`, check timeouts) from a commit, never the working tree:
-  the base commit when there is one. Without a base it uses the config
+  the base commit when there is one (a GitHub merge queue run takes it from
+  the event payload, as it sets no `GITHUB_BASE_REF`). Without a base it uses the config
   committed at HEAD only on the developer's own machine and, in CI, for
   builds of a protected branch (`GITHUB_REF_PROTECTED`,
   `CI_COMMIT_REF_PROTECTED`; a scheduled GitHub build runs the default
@@ -76,8 +80,11 @@ A review of the trust boundaries found two problems:
 - A poisoned database, result cache or tool cache committed by a branch has
   no effect; `src/ci/poisoning.test.ts` keeps it that way.
 - Results for a gitignored input that is not part of the fingerprint (for
-  example a generated file outside `node_modules`) can be stale until the tree
-  changes; `--no-cache` re-runs everything.
+  example generated sources or a `dist/` the tests import) can be stale until
+  the tree changes; `--no-cache` re-runs everything. Fingerprinting ignored
+  files was rejected: checks themselves write ignored output (coverage
+  reports, test results, logs), so every run would change the key and nothing
+  would ever be reused.
 - The PR controls its own check commands (`package.json` scripts, test
   config), and with them any cache those commands read. A PR that commits a
   jest `cacheDirectory` together with `"test": "jest"` can replay cached
