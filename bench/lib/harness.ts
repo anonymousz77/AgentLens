@@ -61,6 +61,10 @@ export interface Machine {
   git: string;
   ci: boolean;
   runner: string | null;
+  /** Active Windows power scheme (e.g. "Balanced", "Silent"); null elsewhere. */
+  powerScheme: string | null;
+  /** 1-minute load average at the end of the run (not available on Windows). */
+  loadAvg1m: number | null;
 }
 
 export function machine(): Machine {
@@ -71,6 +75,17 @@ export function machine(): Machine {
     /* git missing: reported as unknown */
   }
   const cpus = os.cpus();
+  // Laptops throttle hard in power-saving schemes; record which one was active.
+  let powerScheme: string | null = null;
+  if (process.platform === "win32") {
+    try {
+      const out = execFileSync("powercfg", ["/getactivescheme"], { encoding: "utf8", windowsHide: true });
+      powerScheme = /\(([^)]+)\)\s*$/.exec(out.trim())?.[1] ?? null;
+    } catch {
+      /* not available */
+    }
+  }
+  const [load1] = os.loadavg();
   return {
     platform: process.platform,
     release: os.release(),
@@ -82,6 +97,8 @@ export function machine(): Machine {
     git,
     ci: process.env["CI"] === "true",
     runner: process.env["RUNNER_OS"] ? `${process.env["RUNNER_OS"]}/${process.env["RUNNER_ARCH"] ?? "?"}` : null,
+    powerScheme,
+    loadAvg1m: process.platform === "win32" ? null : load1 ?? null,
   };
 }
 

@@ -1,5 +1,7 @@
 // Dashboard API with 10,000 sessions, measured over real HTTP.
-// Budget (DESIGN Â§9): /api/sessions p95 â‰¤ 50 ms.
+// Budget (DESIGN §9): /api/sessions p95 ≤ 50 ms, for every list request the
+// dashboard makes: the first page, the overview's recent sessions, and a deep
+// page sorted on a computed column with a filter (the slowest shape).
 import fs from "node:fs";
 import http from "node:http";
 import type { AddressInfo } from "node:net";
@@ -65,7 +67,7 @@ const dbBytes = fs.statSync(`${root}/.skry/skry.db`).size;
 
 const server = http.createServer((req, res) => {
   const url = new URL(req.url ?? "/", "http://127.0.0.1");
-  if (!handleApi(url.pathname, root, res)) {
+  if (!handleApi(url.pathname, root, res, { query: url.searchParams })) {
     res.writeHead(404).end();
   }
 });
@@ -93,30 +95,53 @@ async function measure(pathFor: (i: number) => string): Promise<{ samples: numbe
   return { samples, bytes };
 }
 
-const list = await measure(() => "/api/sessions");
+const LIST_REQUESTS = {
+  firstPage: "/api/sessions",
+  overview: "/api/sessions?limit=200",
+  sortedFilteredDeep: "/api/sessions?sort=regressions_count&dir=asc&q=co&offset=3000&limit=100",
+} as const;
+const lists = {
+  firstPage: await measure(() => LIST_REQUESTS.firstPage),
+  overview: await measure(() => LIST_REQUESTS.overview),
+  sortedFilteredDeep: await measure(() => LIST_REQUESTS.sortedFilteredDeep),
+};
 const detail = await measure((i) => `/api/sessions/${ids[(i * 97) % ids.length]}`);
 const stats = await measure(() => "/api/stats");
 server.close();
-fs.rmSync(root, { recursive: true, force: true });
+// SKRY_BENCH_KEEP=1 keeps the seeded repository for inspection (path printed below).
+const keep = process.env["SKRY_BENCH_KEEP"] === "1";
+if (!keep) fs.rmSync(root, { recursive: true, force: true });
 
-const sList = summarize(list.samples);
 const sDetail = summarize(detail.samples);
 const sStats = summarize(stats.samples);
-const met = sList.p95 <= 50;
+const listSummaries = Object.fromEntries(
+  Object.entries(lists).map(([name, m]) => [name, { path: LIST_REQUESTS[name as keyof typeof LIST_REQUESTS], ms: summarize(m.samples), bodyBytes: m.bytes }])
+);
+const met = Object.values(listSummaries).every((l) => l.ms.p95 <= 50);
 console.log(`api: ${SESSIONS} sessions (db ${(dbBytes / 2 ** 20).toFixed(1)} MiB, seeded in ${(seedMs / 1000).toFixed(1)} s), ${REQUESTS} requests each`);
-console.log(`  /api/sessions      p50 ${fmtMs(sList.p50)}, p95 ${fmtMs(sList.p95)}, max ${fmtMs(sList.max)} (${(list.bytes / 2 ** 20).toFixed(2)} MiB body) â€” budget p95 â‰¤ 50 ms: ${met ? "met" : "NOT met"}`);
+for (const l of Object.values(listSummaries)) {
+  console.log(`  ${l.path.padEnd(72)} p50 ${fmtMs(l.ms.p50)}, p95 ${fmtMs(l.ms.p95)}, max ${fmtMs(l.ms.max)} (${(l.bodyBytes / 1024).toFixed(1)} KiB)`);
+}
+console.log(`  budget p95 ≤ 50 ms on every list request: ${met ? "met" : "NOT met"}`);
 console.log(`  /api/sessions/:id  p50 ${fmtMs(sDetail.p50)}, p95 ${fmtMs(sDetail.p95)}, max ${fmtMs(sDetail.max)}`);
 console.log(`  /api/stats         p50 ${fmtMs(sStats.p50)}, p95 ${fmtMs(sStats.p95)}, max ${fmtMs(sStats.max)}`);
 const file = writeResult({
   bench: "api",
-  budget: "/api/sessions with 10k sessions p95 <= 50 ms",
+  budget: "/api/sessions with 10k sessions p95 <= 50 ms (first page, overview, sorted+filtered deep page)",
   met,
   summary: {
     sessions: SESSIONS, requests: REQUESTS, warmup: WARMUP, dbBytes, seedMs,
-    sessionsList: { ms: sList, bodyBytes: list.bytes },
+    sessionsList: listSummaries,
     sessionDetail: { ms: sDetail, bodyBytes: detail.bytes },
     stats: { ms: sStats, bodyBytes: stats.bytes },
   },
-  samples: { sessionsList: list.samples, sessionDetail: detail.samples, stats: stats.samples },
+  samples: {
+    sessionsFirstPage: lists.firstPage.samples,
+    sessionsOverview: lists.overview.samples,
+    sessionsSortedFilteredDeep: lists.sortedFilteredDeep.samples,
+    sessionDetail: detail.samples,
+    stats: stats.samples,
+  },
 });
 console.log(`  -> ${file}`);
+if (keep) console.log(`  kept ${root}`);

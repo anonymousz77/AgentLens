@@ -18,6 +18,7 @@ npm run bench:bisect
 | `SKRY_BENCH_TMP` | Where generated repositories and databases are created. Default: the OS temp directory. |
 | `SKRY_BENCH_ITER` | Iterations for `scoring`. Default 10,000. |
 | `SKRY_BENCH_SESSIONS`, `SKRY_BENCH_REQUESTS` | Size of the `api` run. Defaults 10,000 sessions and 100 requests per endpoint. |
+| `SKRY_BENCH_KEEP=1` | Keep the repository `api` seeds (its path is printed) for inspection. |
 | `SKRY_BENCH_COMMITS`, `SKRY_BENCH_POSITIONS` | Size of the `bisect` run. Defaults 1,000 commits; regression at commits 1, 250, 500, 777 and 1000. |
 
 The [Benchmarks workflow](../.github/workflows/bench.yml) runs the same commands on `ubuntu-latest` every week,
