@@ -183,7 +183,13 @@ report bogus deltas.) To keep baselines cheap and uncontaminated:
   finalizing waits for that final state instead of reusing a stale baseline;
 - the content-addressed cache (§5.4) answers any baseline whose tree was
   already checked, which is the common case for hooks (the state at
-  `SessionStart` is usually the state the previous session ended in).
+  `SessionStart` is usually the state the previous session ended in);
+- a session's end state is snapshotted the moment it ends, even when its
+  finalization has to queue behind the previous one, and every snapshot
+  records the file-event count it was taken at. If files changed while its
+  checks ran on the live tree (the next session already editing), those
+  results may describe the newer edits, so the snapshot is re-checked in a
+  detached worktree and only those results are scored and chained.
 Hooks do only the cheap synchronous part — write the snapshot commit `s0`
 (tens of milliseconds) — and hand the checks to a detached worker.
 
@@ -399,6 +405,8 @@ report the rejected ids and stop (never loop on a client error).
 | Transcript format drift | Wrong numbers | Strict per-line schema; unknown line types skipped and counted; contract tests on recorded fixtures fail loudly in CI |
 | Two Skry processes write the DB | `SQLITE_BUSY` | WAL + `busy_timeout`; finalize/baseline serialised by a per-repo lock file |
 | Worktree cleanup follows a linked `node_modules` and deletes the real one | Data loss in the user's checkout | Links are removed with `unlink` before the worktree is deleted; integration test asserts the source directory survives on all three OSes |
+| Linked dependencies point back into the checkout (workspace packages in `node_modules`, `pip install -e .`) | Worktree baselines and bisect probes test the checkout's current code, hiding regressions | Workspace links are re-pointed at the worktree's own packages; editable-install import roots inside the repository are mapped to the worktree and put first on `PYTHONPATH`. Non-editable installs of the project itself still shadow `src/` layouts: documented limitation |
+| Ctrl+C in `skry watch` | Open session lost, or checks cancelled under a graceful shutdown | First Ctrl+C finishes and scores the open session; a second one cancels running checks and exits. Cancellation is per run, never sticky |
 | Hook throws | Agent shows a hook error | Hook entry catches everything, logs to `.skry/logs/hooks.log`, always exits 0 |
 | OTLP payload malformed or huge | Receiver DoS | 4 MiB body limit, 400 on decode failure, bound to 127.0.0.1 |
 | `.agentlens` → `.skry` rename across devices | Migration fails | Fallback copy + verify + keep source, then warn |

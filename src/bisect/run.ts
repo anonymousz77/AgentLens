@@ -1,8 +1,7 @@
 import { execFileSync } from "node:child_process";
 import pc from "picocolors";
 import { bisectFirstBad } from "./bisect";
-import { createWorktree, removeWorktree } from "../ci/worktree";
-import { runChecks } from "../pipeline";
+import { runChecksAt } from "../pipeline";
 import type { Check, CheckKind } from "../types";
 import type { PreCheckResult } from "../pipeline";
 
@@ -93,14 +92,8 @@ function realEnumerateCommits(
   return out ? out.split("\n").map((s) => s.trim()).filter(Boolean) : [];
 }
 
-async function realRunChecksAt(sha: string, repoRoot: string): Promise<PreCheckResult[]> {
-  let wtPath: string | null = null;
-  try {
-    wtPath = createWorktree(repoRoot, sha);
-    return await runChecks(wtPath, { configRoot: repoRoot });
-  } finally {
-    if (wtPath) removeWorktree(repoRoot, wtPath);
-  }
+function realRunChecksAt(sha: string, repoRoot: string): Promise<PreCheckResult[]> {
+  return runChecksAt(repoRoot, sha);
 }
 
 function realGetCommitInfo(sha: string, repoRoot: string): CommitInfo {

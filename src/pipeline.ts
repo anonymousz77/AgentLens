@@ -19,6 +19,7 @@ import { detectChecks } from "./checks/detect";
 import { runCommand } from "./checks/run";
 import { defaultConcurrency, runPool } from "./checks/pool";
 import { reapLeaders, type Leader } from "./checks/exec";
+import { createWorktree, removeWorktree, worktreeEnv } from "./ci/worktree";
 import os from "node:os";
 import { selectParsers } from "./checks/parsers/index";
 import { resolveCost } from "./run/wiring";
@@ -75,6 +76,8 @@ export interface RunChecksOptions {
   configRoot?: string;
   /** CI mode: do not trust the working tree's check policy (see loadChecksConfig). */
   ci?: { baseSha?: string };
+  /** Import roots put first on PYTHONPATH (default: the worktree's, see worktreeEnv). */
+  pythonPath?: readonly string[];
 }
 
 /** Thrown when a check run is cancelled; sessions are not scored then. */
@@ -94,6 +97,7 @@ export async function runChecks(repoRoot: string, opts: RunChecksOptions = {}): 
   const detected = detectChecks(repoRoot);
   const parsers = selectParsers(detected.ecosystem);
   const cfg = loadChecksConfig(opts.configRoot ?? repoRoot, { ci: opts.ci });
+  const pythonPath = opts.pythonPath ?? worktreeEnv(repoRoot).pythonPath;
 
   const plan: Array<{
     kind: "test" | "type" | "lint";
@@ -109,7 +113,7 @@ export async function runChecks(repoRoot: string, opts: RunChecksOptions = {}): 
   const results = await runPool(
     plan.map((task) => async (signal: AbortSignal | undefined): Promise<PreCheckResult | null> => {
       try {
-        const res = await runCommand(task.spec, repoRoot, cfg, signal, (l) => leaders.push(l));
+        const res = await runCommand(task.spec, repoRoot, cfg, signal, (l) => leaders.push(l), { pythonPath });
         if (res.aborted) {
           aborted = true;
           return null;
@@ -203,23 +207,53 @@ export async function captureBaseline(
   return { sessionId, s0Sha: pre.s0Sha };
 }
 
+/** The end state of a session, captured the moment it ended. */
+export interface SessionEndSnapshot {
+  s1Sha: string;
+  headSha: string;
+  endedAt: string;
+}
+
+export function snapshotSessionEnd(repoRoot: string): SessionEndSnapshot {
+  return { s1Sha: takeSnapshot(repoRoot), headSha: currentHead(repoRoot), endedAt: new Date().toISOString() };
+}
+
+export interface FinalizeOptions extends RunChecksOptions {
+  /** End state captured earlier (default: snapshot the tree now). */
+  snapshot?: SessionEndSnapshot;
+  /** Produces the final check results (default: run checks on the live tree). */
+  finalChecks?: (s1Sha: string) => Promise<PreCheckResult[]>;
+}
+
+/**
+ * Runs the checks against a commit (or snapshot) in a detached worktree, so
+ * the user's checkout is never touched. Configuration comes from `repoRoot`.
+ */
+export async function runChecksAt(repoRoot: string, sha: string, opts: RunChecksOptions = {}): Promise<PreCheckResult[]> {
+  let wtPath: string | null = null;
+  try {
+    wtPath = createWorktree(repoRoot, sha);
+    return await runChecks(wtPath, { configRoot: repoRoot, ...opts });
+  } finally {
+    if (wtPath) removeWorktree(repoRoot, wtPath);
+  }
+}
+
 export async function finalizeSession(
   repoRoot: string,
   db: Db,
   handle: BaselineHandle,
   costOverride?: { tokensIn: number; tokensOut: number },
-  opts: RunChecksOptions = {}
+  opts: FinalizeOptions = {}
 ): Promise<SessionFinalResult> {
-  const s1Sha = takeSnapshot(repoRoot);
+  const { s1Sha, headSha, endedAt } = opts.snapshot ?? snapshotSessionEnd(repoRoot);
   const { filesChanged, linesAdded, linesRemoved, patch } = computeDiff(
     repoRoot,
     handle.s0Sha,
     s1Sha
   );
-  const headSha = currentHead(repoRoot);
-  const endedAt = new Date().toISOString();
 
-  const finalCheckResults = await runChecks(repoRoot, opts);
+  const finalCheckResults = opts.finalChecks ? await opts.finalChecks(s1Sha) : await runChecks(repoRoot, opts);
   storeChecks(db, handle.sessionId, finalCheckResults, "final");
 
   transaction(db, () => {
