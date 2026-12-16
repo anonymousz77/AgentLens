@@ -20,7 +20,7 @@ import { openSqlite, get, type Db } from "../db/driver";
 import { editableImportRoots } from "../ci/worktree";
 
 /** Bump when the stored shape or the key recipe changes. */
-export const CACHE_FORMAT = 1;
+export const CACHE_FORMAT = 2;
 /** Entries kept per repository (least recently used are pruned). */
 export const CACHE_MAX_ENTRIES = 500;
 
@@ -32,8 +32,37 @@ export interface CachedRun {
 
 /** True in CI or when the user disabled caching (`--no-cache`, SKRY_NO_CACHE=1). */
 export function cacheDisabled(env: NodeJS.ProcessEnv = process.env): boolean {
-  const truthy = (v: string | undefined) => v !== undefined && v !== "" && v !== "0" && v.toLowerCase() !== "false";
-  return truthy(env["SKRY_NO_CACHE"]) || truthy(env["CI"]) || truthy(env["GITHUB_ACTIONS"]);
+  return isSet(env["SKRY_NO_CACHE"]) || isCiEnvironment(env);
+}
+
+function isSet(v: string | undefined): boolean {
+  return v !== undefined && v !== "" && v !== "0" && v.toLowerCase() !== "false";
+}
+
+/**
+ * Variables CI systems set on their agents. Several (Azure Pipelines,
+ * Jenkins, TeamCity) do not set `CI`, so it alone is not enough.
+ */
+const CI_MARKERS = [
+  "CI",
+  "GITHUB_ACTIONS",
+  "GITLAB_CI",
+  "TF_BUILD",
+  "JENKINS_URL",
+  "BUILDKITE",
+  "TEAMCITY_VERSION",
+  "CIRCLECI",
+  "TRAVIS",
+  "BITBUCKET_BUILD_NUMBER",
+  "CODEBUILD_BUILD_ID",
+  "DRONE",
+  "APPVEYOR",
+  "BUILD_BUILDID",
+];
+
+/** True on a CI agent (where the checkout may be an untrusted pull request). */
+export function isCiEnvironment(env: NodeJS.ProcessEnv = process.env): boolean {
+  return CI_MARKERS.some((k) => isSet(env[k]));
 }
 
 /** Root of Skry's per-user cache directory (never inside a repository). */
@@ -75,6 +104,8 @@ export function repoCacheDir(repoRoot: string, env: NodeJS.ProcessEnv = process.
 
 export interface CacheKeyParts {
   tree: string;
+  /** Directory the check runs in, relative to the repository's top level ("" at the top). */
+  dir: string;
   kind: string;
   argv: readonly string[];
   toolchain: string;
@@ -87,7 +118,7 @@ export function cacheKey(parts: CacheKeyParts): string {
     .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
   return crypto
     .createHash("sha256")
-    .update(JSON.stringify([CACHE_FORMAT, parts.tree, parts.kind, parts.argv, parts.toolchain, env]))
+    .update(JSON.stringify([CACHE_FORMAT, parts.tree, parts.dir, parts.kind, parts.argv, parts.toolchain, env]))
     .digest("hex");
 }
 

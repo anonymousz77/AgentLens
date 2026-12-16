@@ -14,6 +14,7 @@
  * (`npm test`) runs exactly as the repository wrote it.
  */
 import crypto from "node:crypto";
+import fs from "node:fs";
 import path from "node:path";
 import type { CommandSpec } from "./detect";
 
@@ -25,14 +26,40 @@ const isPythonModule = (spec: CommandSpec, mod: string) =>
   spec.cmd === "python" && spec.args[0] === "-m" && spec.args[1] === mod;
 const isNpx = (spec: CommandSpec, tool: string) => spec.cmd === "npx" && spec.args[0] === tool;
 
+/**
+ * Major version of the TypeScript that `npx tsc` resolves from `dir` (the
+ * nearest node_modules/typescript up the tree), or null if none is installed.
+ */
+export function installedTypescriptMajor(dir: string): number | null {
+  for (let d = path.resolve(dir); ; d = path.dirname(d)) {
+    try {
+      const pkg = JSON.parse(fs.readFileSync(path.join(d, "node_modules", "typescript", "package.json"), "utf8")) as { version?: unknown };
+      const major = typeof pkg.version === "string" ? Number.parseInt(pkg.version, 10) : Number.NaN;
+      return Number.isInteger(major) ? major : null;
+    } catch {
+      // not here; keep looking
+    }
+    if (path.dirname(d) === d) return null;
+  }
+}
+
 /** The command with its tool cache redirected according to `mode`. */
-export function withToolCachePolicy(spec: CommandSpec, mode: ToolCacheMode, cwd: string): CommandSpec {
+export function withToolCachePolicy(
+  spec: CommandSpec,
+  mode: ToolCacheMode,
+  cwd: string,
+  opts: { typescriptMajor?: number | null } = {}
+): CommandSpec {
   const add = (...extra: string[]): CommandSpec => ({ cmd: spec.cmd, args: [...spec.args, ...extra] });
   const local = mode.kind === "local" ? mode.dir : null;
 
   if (isNpx(spec, "tsc")) {
     // --incremental with an explicit build-info file works for plain and
     // composite projects alike (`--incremental false` is rejected for composite).
+    // TypeScript before 4.0 rejects --incremental with --noEmit, so the
+    // command is left as written there (and when no TypeScript is installed).
+    const major = opts.typescriptMajor !== undefined ? opts.typescriptMajor : installedTypescriptMajor(cwd);
+    if (major === null || major < 4) return spec;
     const id = crypto.createHash("sha256").update(path.resolve(cwd)).digest("hex").slice(0, 16);
     const file = local ? path.join(local, "tsc", `${id}.tsbuildinfo`) : path.join(mode.scratch, "tsc.tsbuildinfo");
     return add("--incremental", "--tsBuildInfoFile", file);

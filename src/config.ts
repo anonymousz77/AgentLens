@@ -12,11 +12,18 @@ import type { ChecksConfig, CiConfig, CostConfig, JudgeConfig, ScoringConfig } f
  * no base), or the defaults when no such commit is known.
  */
 export interface ConfigSource {
-  ci?: { baseSha?: string };
+  /**
+   * CI scoring. `workingTree`: a run on the developer's own machine, where the
+   * working tree is trusted. Otherwise the config committed at `baseSha`, or
+   * the defaults without one.
+   */
+  ci?: { baseSha?: string; workingTree?: boolean };
 }
 
 function readConfigDocument(repoRoot: string, source: ConfigSource = {}): unknown {
-  if (source.ci) return source.ci.baseSha ? readCommittedConfig(repoRoot, source.ci.baseSha) : null;
+  if (source.ci && !source.ci.workingTree) {
+    return source.ci.baseSha ? readCommittedConfig(repoRoot, source.ci.baseSha) : null;
+  }
   return readJsonFile(path.join(skryDir(repoRoot), "config.json"));
 }
 

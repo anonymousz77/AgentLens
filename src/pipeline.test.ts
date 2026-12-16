@@ -180,6 +180,23 @@ describe("check result cache (ADR-0006)", () => {
     }
   });
 
+  it("keeps results of different packages of a monorepo apart", async () => {
+    for (const [pkg, passed] of [["a", 3], ["b", 5]] as const) {
+      const dir = path.join(repo, "packages", pkg);
+      fs.mkdirSync(dir, { recursive: true });
+      fs.writeFileSync(path.join(dir, "package.json"), JSON.stringify({ scripts: { test: "node test.js" } }));
+      fs.writeFileSync(path.join(dir, "test.js"), `console.log("Tests  ${passed} passed (${passed})")\n`);
+    }
+    git("add", ".");
+    git("commit", "-qm", "packages");
+    const s0 = takeSnapshot(repo);
+    const a = path.join(repo, "packages", "a");
+    const b = path.join(repo, "packages", "b");
+    expect((await runChecks(a, { cacheAt: s0 }))[0]).toMatchObject({ passed: 3 });
+    expect((await runChecks(b, { cacheAt: s0 }))[0]).toMatchObject({ passed: 5 });
+    expect((await runChecks(b, { cacheAt: s0 }))[0]).toMatchObject({ passed: 5, cached: true });
+  });
+
   it("is bypassed with SKRY_NO_CACHE (--no-cache)", async () => {
     process.env["SKRY_NO_CACHE"] = "1";
     const s0 = takeSnapshot(repo);

@@ -158,10 +158,13 @@ export async function runChecks(repoRoot: string, opts: RunChecksOptions = {}): 
   };
   let cache: CheckCache | null = null;
   let tree: string | null = null;
+  // In a monorepo the same tree is checked differently from each package.
+  let runDir = "";
   if (!isolated && opts.cacheAt) {
     try {
       cache = openCheckCache(cacheRoot);
       tree = cache ? treeOf(repoRoot, opts.cacheAt) : null;
+      runDir = cache ? gitPrefix(repoRoot) : "";
     } catch (e) {
       cacheFailed(e);
       cache?.close();
@@ -180,7 +183,7 @@ export async function runChecks(repoRoot: string, opts: RunChecksOptions = {}): 
         sitePackages,
         repoRoots: [cacheRoot],
       });
-      return cacheKey({ tree, kind: task.kind, argv: [task.spec.cmd, ...task.spec.args], toolchain, env });
+      return cacheKey({ tree, dir: runDir, kind: task.kind, argv: [task.spec.cmd, ...task.spec.args], toolchain, env });
     } catch (e) {
       cacheFailed(e);
       return null;
@@ -249,7 +252,9 @@ export async function runChecks(repoRoot: string, opts: RunChecksOptions = {}): 
     // directories linked into a worktree are not part of the checked tree.
     if (cache && tree !== null && fresh.length > 0) {
       try {
-        const after = treeOf(repoRoot, takeSnapshot(repoRoot, { exclude: linkedDepDirs(repoRoot) }));
+        // Same recipe as the snapshot being checked: a commit checked out in a
+        // worktree never contains the dependency links createWorktree adds.
+        const after = treeOf(repoRoot, takeSnapshot(repoRoot, { exclude: inWorktree ? linkedDepDirs(repoRoot) : [] }));
         if (after === tree && (await (opts.mayStore?.() ?? true))) {
           for (const f of fresh) cache.put(f.key, f.kind, f.run);
         }
@@ -295,6 +300,15 @@ function linkedDepDirs(root: string): string[] {
       return false;
     }
   });
+}
+
+/** Path of `dir` relative to its repository's top level ("" at the top, else ending in "/"). */
+function gitPrefix(dir: string): string {
+  return execFileSync("git", ["rev-parse", "--show-prefix"], {
+    cwd: dir,
+    encoding: "utf8",
+    stdio: ["ignore", "pipe", "pipe"],
+  }).trim();
 }
 
 /** Tree object of a commit or snapshot. */

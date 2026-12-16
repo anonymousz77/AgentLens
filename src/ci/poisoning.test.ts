@@ -9,7 +9,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { CheckCache, repoCacheDir } from "../checks/cache";
+import { CheckCache, isCiEnvironment, repoCacheDir } from "../checks/cache";
 import { loadCiConfig, loadScoringConfig } from "../config";
 import { runChecks } from "../pipeline";
 import { scorePR, trustsHeadConfig } from "./scorePR";
@@ -61,6 +61,18 @@ afterEach(() => {
   fs.rmSync(tmp, { recursive: true, force: true });
 });
 
+/** Runs `fn` as a CI agent would (pull-request build unless `event` says otherwise). */
+async function inCi<T>(fn: () => Promise<T>, event = "pull_request"): Promise<T> {
+  process.env["CI"] = "true";
+  process.env["GITHUB_EVENT_NAME"] = event;
+  try {
+    return await fn();
+  } finally {
+    delete process.env["CI"];
+    delete process.env["GITHUB_EVENT_NAME"];
+  }
+}
+
 /** Rewrites every cached result to a clean pass (a forged cache). */
 function forge(cacheFile: string): void {
   const c = CheckCache.open(cacheFile);
@@ -75,7 +87,7 @@ function forge(cacheFile: string): void {
 
 describe("CI cannot be poisoned by the pull request", () => {
   it("ignores result caches, committed databases and the PR's own scoring and gate config", async () => {
-    const honest = await scorePR(repo, { baseRef: "main" });
+    const honest = await inCi(() => scorePR(repo, { baseRef: "main" }));
     expect(honest.finalChecks[0]?.failed).toBe(1);
 
     // 1. Poison Skry's real result cache for the PR's exact tree.
@@ -101,7 +113,7 @@ describe("CI cannot be poisoned by the pull request", () => {
     git("add", "-f", ".skry");
     git("commit", "-qm", "pr: poison");
 
-    const poisoned = await scorePR(repo, { baseRef: "main" });
+    const poisoned = await inCi(() => scorePR(repo, { baseRef: "main" }));
     expect(poisoned.finalChecks[0]).toMatchObject({ passed: 2, failed: 1 });
     expect(poisoned.finalChecks.some((c) => c.cached)).toBe(false);
     expect(poisoned.score).toBe(honest.score);
@@ -109,7 +121,7 @@ describe("CI cannot be poisoned by the pull request", () => {
     expect(poisoned.baseSha).toBe(git("rev-parse", "main"));
 
     // The gate and scoring settings in force are the base commit's (defaults here).
-    expect(loadCiConfig(repo, { ci: { baseSha: poisoned.baseSha } }).min_score).toBe(70);
+    expect(loadCiConfig(repo, { ci: poisoned.configSource }).min_score).toBe(70);
     expect(loadScoringConfig(repo, { ci: { baseSha: poisoned.baseSha } }).test_regression_penalty).toBe(15);
     // ...while the PR's working-tree config is what a local run would see.
     expect(loadCiConfig(repo).min_score).toBe(0);
@@ -123,7 +135,7 @@ describe("CI cannot be poisoned by the pull request", () => {
     // A build step rewrites the config before skry runs; only committed config counts.
     fs.writeFileSync(path.join(repo, ".skry", "config.json"), JSON.stringify({ ci: { min_score: 0 } }));
 
-    const push = await scorePR(repo, {});
+    const push = await inCi(() => scorePR(repo, {}), "push");
     expect(push.baselineMode).toBe("clean");
     expect(push.baseSha).toBeUndefined();
     expect(push.configSha).toBe(git("rev-parse", "HEAD"));
@@ -151,6 +163,24 @@ describe("CI cannot be poisoned by the pull request", () => {
     }
   });
 
+  it("on the developer's own machine uses the working-tree config, even uncommitted", async () => {
+    fs.mkdirSync(path.join(repo, ".skry"), { recursive: true });
+    fs.writeFileSync(path.join(repo, ".skry", "config.json"), JSON.stringify({ ci: { min_score: 95 }, scoring: { new_failure_penalty: 40 } }));
+    const local = await scorePR(repo, { baseRef: "main" });
+    expect(local.configSource).toEqual({ workingTree: true });
+    expect(loadCiConfig(repo, { ci: local.configSource }).min_score).toBe(95);
+    expect(loadScoringConfig(repo, { ci: local.configSource }).new_failure_penalty).toBe(40);
+  });
+
+  it("recognises CI agents that do not set CI", () => {
+    expect(isCiEnvironment({})).toBe(false);
+    expect(isCiEnvironment({ TF_BUILD: "True" })).toBe(true);
+    expect(isCiEnvironment({ JENKINS_URL: "https://ci.example/" })).toBe(true);
+    expect(isCiEnvironment({ TEAMCITY_VERSION: "2024.1" })).toBe(true);
+    expect(isCiEnvironment({ CI: "false" })).toBe(false);
+    expect(trustsHeadConfig({ TF_BUILD: "True" })).toBe(false);
+  });
+
   it("trusts HEAD's config only locally and for builds of pushed commits", () => {
     expect(trustsHeadConfig({})).toBe(true);
     expect(trustsHeadConfig({ CI: "true", GITHUB_EVENT_NAME: "push" })).toBe(true);
@@ -169,7 +199,7 @@ describe("CI cannot be poisoned by the pull request", () => {
     git("commit", "-qm", "pr: lower the gate");
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     try {
-      const unresolved = await scorePR(repo, { baseRef: "origin/does-not-exist" });
+      const unresolved = await inCi(() => scorePR(repo, { baseRef: "origin/does-not-exist" }));
       expect(unresolved.configSha).toBeUndefined();
       expect(loadCiConfig(repo, { ci: { baseSha: unresolved.configSha } }).min_score).toBe(70);
       expect(warn).toHaveBeenCalledWith(expect.stringContaining("config"));

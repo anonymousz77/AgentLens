@@ -16,13 +16,14 @@ afterEach(() => {
 });
 
 const run = (exitCode: number) => ({ exitCode, output: `out ${exitCode}`, runtime_ms: 5 });
-const base = { tree: "t1", kind: "test", argv: ["npm", "test"], toolchain: "tc", env: { PATH: "/bin" } };
+const base = { tree: "t1", dir: "", kind: "test", argv: ["npm", "test"], toolchain: "tc", env: { PATH: "/bin" } };
 
 describe("cacheKey", () => {
   it("changes with every input the check can observe", () => {
     const k = cacheKey(base);
     expect(cacheKey({ ...base })).toBe(k);
     expect(cacheKey({ ...base, tree: "t2" })).not.toBe(k);
+    expect(cacheKey({ ...base, dir: "packages/b/" })).not.toBe(k);
     expect(cacheKey({ ...base, kind: "lint" })).not.toBe(k);
     expect(cacheKey({ ...base, argv: ["npm", "test", "--", "-x"] })).not.toBe(k);
     expect(cacheKey({ ...base, toolchain: "tc2" })).not.toBe(k);

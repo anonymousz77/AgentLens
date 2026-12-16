@@ -1,6 +1,8 @@
+import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { withToolCachePolicy, type ToolCacheMode } from "./toolCaches";
+import { installedTypescriptMajor, withToolCachePolicy, type ToolCacheMode } from "./toolCaches";
 
 const scratch = path.resolve("/tmp/skry-scratch");
 const isolated: ToolCacheMode = { kind: "isolated", scratch };
@@ -10,12 +12,35 @@ const cwd = path.resolve("/repo");
 describe("withToolCachePolicy", () => {
   it("never lets tsc read build info from the checkout", () => {
     const tsc = { cmd: "npx", args: ["tsc", "--noEmit"] };
-    expect(withToolCachePolicy(tsc, isolated, cwd).args).toEqual([
+    expect(withToolCachePolicy(tsc, isolated, cwd, { typescriptMajor: 5 }).args).toEqual([
       "tsc", "--noEmit", "--incremental", "--tsBuildInfoFile", path.join(scratch, "tsc.tsbuildinfo"),
     ]);
-    const localArgs = withToolCachePolicy(tsc, local, cwd).args;
+    const localArgs = withToolCachePolicy(tsc, local, cwd, { typescriptMajor: 5 }).args;
     expect(localArgs.slice(0, 4)).toEqual(["tsc", "--noEmit", "--incremental", "--tsBuildInfoFile"]);
     expect(localArgs[4]?.startsWith(path.join(local.kind === "local" ? local.dir : "", "tsc"))).toBe(true);
+  });
+
+  it("leaves tsc alone where --incremental cannot be combined with --noEmit (TypeScript < 4) or tsc is not installed", () => {
+    const tsc = { cmd: "npx", args: ["tsc", "--noEmit"] };
+    expect(withToolCachePolicy(tsc, isolated, cwd, { typescriptMajor: 3 })).toEqual(tsc);
+    expect(withToolCachePolicy(tsc, local, cwd, { typescriptMajor: null })).toEqual(tsc);
+  });
+
+  it("finds the TypeScript version npx would run, up the directory tree", () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), "skry-ts-"));
+    try {
+      const pkg = path.join(root, "packages", "a");
+      fs.mkdirSync(pkg, { recursive: true });
+      expect(installedTypescriptMajor(pkg)).toBeNull();
+      fs.mkdirSync(path.join(root, "node_modules", "typescript"), { recursive: true });
+      fs.writeFileSync(path.join(root, "node_modules", "typescript", "package.json"), JSON.stringify({ version: "3.9.10" }));
+      expect(installedTypescriptMajor(pkg)).toBe(3);
+      fs.mkdirSync(path.join(pkg, "node_modules", "typescript"), { recursive: true });
+      fs.writeFileSync(path.join(pkg, "node_modules", "typescript", "package.json"), JSON.stringify({ version: "5.7.2" }));
+      expect(installedTypescriptMajor(pkg)).toBe(5);
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
+    }
   });
 
   it("switches off or relocates Python tool caches", () => {

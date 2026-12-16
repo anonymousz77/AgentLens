@@ -70,8 +70,11 @@ In CI the checkout *is* the pull request. Skry splits what it reads:
 
 Without a base, the settings come from the config committed at HEAD only for
 builds of pushed commits (GitHub `push`, `schedule`, `workflow_dispatch`;
-GitLab `push`, `schedule`, `web`) and local runs; any other CI build without a
-base might be a pull request, so the defaults apply and `skry ci` warns. If a base is given but cannot be resolved
+GitLab `push`, `schedule`, `web`); any other CI build without a base might be
+a pull request, so the defaults apply and `skry ci` warns. Skry recognises CI
+agents by `CI` and by the markers of systems that do not set it (Azure
+Pipelines, Jenkins, TeamCity, Buildkite and others). Run on your own machine,
+`skry ci` uses your working-tree `.skry/config.json`. If a base is given but cannot be resolved
 (a shallow clone), the defaults apply and `skry ci` prints a warning; check
 out with `fetch-depth: 0`.
 

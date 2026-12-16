@@ -3,7 +3,8 @@ import pc from "picocolors";
 import { runChecks } from "../pipeline";
 import { computeScore } from "../scoring/score";
 import { detectRegressions } from "../scoring/regressions";
-import { loadScoringConfig } from "../config";
+import { loadScoringConfig, type ConfigSource } from "../config";
+import { isCiEnvironment } from "../checks/cache";
 import { createWorktree, removeWorktree } from "./worktree";
 import type { Check, CheckPhase } from "../types";
 import type { PreCheckResult } from "../pipeline";
@@ -22,11 +23,13 @@ export interface CIPRResult {
   /** Base commit the pull request was compared against (delta mode). */
   baseSha?: string;
   /**
-   * Commit whose committed `.skry/config.json` applied: the base commit for a
-   * pull request, HEAD for a build without a base. Absent: the defaults
-   * applied (the base could not be resolved).
+   * Commit whose committed `.skry/config.json` applied in CI: the base commit
+   * for a pull request, HEAD for a build of pushed commits. Absent in CI: the
+   * defaults applied.
    */
   configSha?: string;
+  /** Where the config came from; pass it on to read the gate settings the same way. */
+  configSource: NonNullable<ConfigSource["ci"]>;
 }
 
 // Converts PreCheckResult[] to Check[] with synthetic ids for use with the scoring engine.
@@ -122,10 +125,13 @@ export async function scorePR(repoRoot: string, opts: ScorePROptions = {}): Prom
   // the config committed at HEAD, never uncommitted edits.
   let ciBaseSha: string | undefined;
   let configSha: string | undefined;
+  // On the developer's own machine the working tree is theirs to trust.
+  const local = !isCiEnvironment();
+  const configSource = (): NonNullable<ConfigSource["ci"]> => (local ? { workingTree: true } : { baseSha: configSha });
   const runner = (root: string) =>
     opts.runChecksOverride
       ? opts.runChecksOverride(root)
-      : runChecks(root, { configRoot: repoRoot, ci: { baseSha: configSha } });
+      : runChecks(root, { configRoot: repoRoot, ci: configSource() });
   const effectiveBase =
     opts.baseRef ?? process.env["GITHUB_BASE_REF"] ?? undefined;
 
@@ -189,22 +195,26 @@ export async function scorePR(repoRoot: string, opts: ScorePROptions = {}): Prom
         baselineNote = `delta mode degraded — base checks produced no results for ${effectiveBase}`;
       }
     } else {
-      // baseSha resolution failed: the PR's own config is not trusted, and
-      // there is no base config to use instead.
-      console.warn(
-        pc.yellow(
-          `skry ci: repository config ignored (base "${effectiveBase}" not found); scoring and gate use the defaults. Fetch the base branch (e.g. actions/checkout with fetch-depth: 0).`
-        )
-      );
+      // baseSha resolution failed: in CI the PR's own config is not trusted,
+      // and there is no base config to use instead.
+      if (!local) {
+        console.warn(
+          pc.yellow(
+            `skry ci: repository config ignored (base "${effectiveBase}" not found); scoring and gate use the defaults. Fetch the base branch (e.g. actions/checkout with fetch-depth: 0).`
+          )
+        );
+      }
       finalChecks = await runner(repoRoot);
       baselineChecks = synthesizeBaseline(finalChecks);
       patch = getLastCommitDiff(repoRoot);
       baselineMode = "clean";
-      baselineNote = `delta mode degraded — could not resolve ${effectiveBase}; default config applied`;
+      baselineNote = `delta mode degraded — could not resolve ${effectiveBase}${local ? "" : "; default config applied"}`;
     }
   } else {
     // ── CLEAN MODE ─────────────────────────────────────────────────────────
-    if (trustsHeadConfig()) {
+    if (local) {
+      // working-tree config (see configSource)
+    } else if (trustsHeadConfig()) {
       configSha = headCommit(repoRoot);
     } else {
       console.warn(
@@ -221,7 +231,7 @@ export async function scorePR(repoRoot: string, opts: ScorePROptions = {}): Prom
 
   const finalCheckObjs = toChecks(finalChecks, "final");
   // The PR cannot tune its own scoring: weights come from the base commit.
-  const scoringConfig = loadScoringConfig(repoRoot, { ci: { baseSha: configSha } });
+  const scoringConfig = loadScoringConfig(repoRoot, { ci: configSource() });
   const scoreResult = computeScore({ baseline: baselineChecks, final: finalCheckObjs }, scoringConfig);
   const regressions = detectRegressions(baselineChecks, finalCheckObjs, patch);
 
@@ -234,6 +244,7 @@ export async function scorePR(repoRoot: string, opts: ScorePROptions = {}): Prom
     ...(baselineNote !== undefined ? { baselineNote } : {}),
     ...(ciBaseSha !== undefined ? { baseSha: ciBaseSha } : {}),
     ...(configSha !== undefined ? { configSha } : {}),
+    configSource: configSource(),
   };
 }
 
@@ -243,8 +254,7 @@ export async function scorePR(repoRoot: string, opts: ScorePROptions = {}): Prom
  * schedule, manual), never for a build that may be running a pull request.
  */
 export function trustsHeadConfig(env: NodeJS.ProcessEnv = process.env): boolean {
-  const set = (v: string | undefined) => v !== undefined && v !== "" && v !== "0" && v.toLowerCase() !== "false";
-  if (!set(env["CI"]) && !set(env["GITHUB_ACTIONS"])) return true;
+  if (!isCiEnvironment(env)) return true;
   const github = env["GITHUB_EVENT_NAME"];
   if (github !== undefined) return ["push", "schedule", "workflow_dispatch"].includes(github);
   const gitlab = env["CI_PIPELINE_SOURCE"];
