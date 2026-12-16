@@ -27,6 +27,7 @@ skry dashboard --demo  # explore with synthetic data — no setup required
 - **Regression Attribution** — `O(log n)` git bisection pinpoints the exact commit that introduced a check regression.
 - **Calibrated LLM-as-Judge** — an opt-in qualitative judge, measured against hand-labeled fixtures for reliability.
 - **CI Mode** — score a PR/commit and gate the build, with optional sticky PR comments.
+- **Check Cache** — results are reused when the exact tree was already checked (keyed by content, toolchain and environment), so chained sessions and bisect revisits are free. The cache lives in your user cache directory, never in the repository, and is off in CI; `--no-cache` re-runs everything.
 
 ## How it works
 
@@ -43,7 +44,7 @@ skry ci --base main --comment       # delta vs base ref, post a sticky PR commen
 skry ci --min-score 80 --no-fail    # report-only: always exit 0
 ```
 
-The gate exits `0` when the score is at or above `--min-score` (default `70`) and there are no critical regressions, otherwise `1`. Pass `--no-fail` to always exit `0` (report-only). Run `skry ci init` to scaffold a starter `.github/workflows/skry.yml`.
+The gate exits `0` when the score is at or above `--min-score` (default `70`) and there are no critical regressions, otherwise `1`. Pass `--no-fail` to always exit `0` (report-only). Run `skry ci init` to scaffold a starter `.github/workflows/skry.yml`. In CI, scoring weights and the gate's `min_score` come from the base commit's `.skry/config.json`, so a pull request cannot tune the bar it is measured against.
 
 ## Architecture
 

@@ -250,12 +250,14 @@ input / output / cache-read / cache-write rates; unknown models yield
   coverage_pct}`; counts read by name, never by position; unknown output with
   non-zero exit → one synthetic failure (so a crashed runner is never scored
   as clean).
-- **Cache and incremental** ([ADR-0006](adr/0006-content-addressed-check-cache.md)):
-  results are cached under the key `sha256(treeSha, command, toolchain
-  fingerprint)`; the snapshot tree SHA makes the key content-addressed, so
-  `watch` re-baselines, CI re-runs and bisect revisits are free. ESLint and
-  Ruff (file-local tools) run incrementally on changed files and merge with
-  cached per-file counts; tests and type checks are whole-tree only.
+- **Cache and incremental** ([ADR-0006](adr/0006-content-addressed-check-cache.md),
+  amended by [ADR-0014](adr/0014-caches-outside-the-checkout.md)): results
+  are cached under `sha256(tree, kind, argv, toolchain, env)` in a per-user
+  cache directory outside the checkout, so `watch` re-baselines and bisect
+  revisits are free. Results are stored only if the tree is unchanged after
+  the run. The cache is off in CI and with `--no-cache`. Tool caches
+  (`tsbuildinfo`, Ruff, mypy, jest, pytest) are redirected outside the
+  checkout, or disabled in CI; Ruff's own cache provides incremental lint.
 
 ### 5.5 Scoring, regressions, bisection (`src/scoring`, `src/bisect`)
 Score = clamp(0, 100, `base` + Σ adjustments), adjustments from test
@@ -368,7 +370,7 @@ runs of this repository.
 | `agent_usage` | session_id, source, model, input/output/cache tokens, cost_usd, cost_source, active_ms | one row per source |
 | `tool_calls` | session_id, tool_name, calls, errors, total_ms | aggregated, no arguments |
 | `capture_events` | id, source, agent_session_id, event, received_at, payload_digest | hook/OTLP audit trail, bounded |
-| `check_cache` | key, kind, result_json, created_at | LRU-pruned |
+| `check_cache` | key, kind, result_json, created_at, last_used_at | separate file in the user cache directory, not `.skry/` ([ADR-0014](adr/0014-caches-outside-the-checkout.md)); LRU-pruned at 500 |
 | `sync_state` | session_id, content_hash, pushed_at | |
 
 ### 6.2 Cloud (Postgres)
@@ -439,6 +441,7 @@ session summaries (local; cloud when pushed), API keys, org membership.
 |---|---|---|---|
 | T1 | TB2 | Child test process reads developer secrets from env (I) | Closed name allow-list; credential-looking names *and values* (URL user-info, vendor token formats, keys, JWTs) withheld; property-tested |
 | T1b | TB2 | Repository config (editable by a PR) widens the env allow-list (E) | Repo `checks.env.allow` only extends non-credential names and values stay screened; trusted allow-listing only via `SKRY_CHECKS_ENV_ALLOW`; `skry ci` ignores the working tree's list and reads the base commit's; repo timeouts/concurrency clamped |
+| T1e | TB2 | A branch commits a forged result cache, database or tool cache (`.tsbuildinfo`, `.ruff_cache`, …) so its failures read as passes; a PR edits `.skry/config.json` to zero penalties or lower the gate (T) | Result cache lives outside the checkout and is off in CI; tool caches redirected outside the checkout or disabled in CI; `skry ci` reads every config setting from the base commit; regression test with a poisoned cache, database and config ([ADR-0014](adr/0014-caches-outside-the-checkout.md)) |
 | T1c | TB2 | Repository shadows a toolchain binary (`npm.cmd`, `python.exe`) (E) | Executables resolved from absolute PATH entries outside the repo, lexically and after realpath; canonical file executed; Windows `NoDefaultCurrentDirectoryInExePath`; reaper tools by absolute System32 path |
 | T1d | TB2 | Check leaves processes running past its timeout (D) | Process-group kill on POSIX; on Windows the tree is rebuilt from ParentProcessId (orphans included, PID reuse guarded by creation time); stdio destroyed after a grace period so a run always settles |
 | T2 | TB2 | Malicious repo's tests run arbitrary code (E) | Inherent — Skry runs *your* commands, exactly as `npm test` would. Documented; optional network deny; never run checks on untrusted PRs without the CI sandbox (`pull_request` not `pull_request_target`) |

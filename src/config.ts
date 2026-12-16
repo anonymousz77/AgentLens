@@ -5,44 +5,35 @@ import { DEFAULT_CONFIG } from "./types";
 import { skryDir } from "./db/database";
 import type { ChecksConfig, CiConfig, CostConfig, JudgeConfig, ScoringConfig } from "./types";
 
-export function loadScoringConfig(repoRoot: string): ScoringConfig {
-  const configPath = path.join(skryDir(repoRoot), "config.json");
+/**
+ * Where `.skry/config.json` is read from. In CI the working tree is the pull
+ * request under test, so none of its config is trusted: settings come from
+ * the base commit's committed config, or the defaults when there is no base.
+ */
+export interface ConfigSource {
+  ci?: { baseSha?: string };
+}
 
-  if (!fs.existsSync(configPath)) {
-    return { ...DEFAULT_CONFIG.scoring };
+function readConfigDocument(repoRoot: string, source: ConfigSource = {}): unknown {
+  if (source.ci) return source.ci.baseSha ? readCommittedConfig(repoRoot, source.ci.baseSha) : null;
+  return readJsonFile(path.join(skryDir(repoRoot), "config.json"));
+}
+
+/** Numeric fields of `section` that override `defaults` (finite numbers only). */
+function numericOverrides<T extends object>(doc: unknown, section: string, defaults: T): T {
+  const result = { ...defaults };
+  const raw = typeof doc === "object" && doc !== null ? (doc as Record<string, unknown>)[section] : null;
+  if (typeof raw !== "object" || raw === null) return result;
+  const override = raw as Record<string, unknown>;
+  for (const key of Object.keys(defaults)) {
+    const val = override[key];
+    if (typeof val === "number" && Number.isFinite(val)) (result as Record<string, unknown>)[key] = val;
   }
+  return result;
+}
 
-  try {
-    const raw = fs.readFileSync(configPath, "utf8");
-    const parsed: unknown = JSON.parse(raw);
-
-    if (typeof parsed !== "object" || parsed === null) {
-      return { ...DEFAULT_CONFIG.scoring };
-    }
-
-    const asRecord = parsed as Record<string, unknown>;
-    const scoringOverride = asRecord["scoring"];
-
-    if (typeof scoringOverride !== "object" || scoringOverride === null) {
-      return { ...DEFAULT_CONFIG.scoring };
-    }
-
-    const override = scoringOverride as Record<string, unknown>;
-    const result: ScoringConfig = { ...DEFAULT_CONFIG.scoring };
-
-    for (const key of Object.keys(DEFAULT_CONFIG.scoring) as Array<
-      keyof ScoringConfig
-    >) {
-      const val = override[key];
-      if (typeof val === "number" && isFinite(val)) {
-        (result as unknown as Record<string, number>)[key] = val;
-      }
-    }
-
-    return result;
-  } catch {
-    return { ...DEFAULT_CONFIG.scoring };
-  }
+export function loadScoringConfig(repoRoot: string, source: ConfigSource = {}): ScoringConfig {
+  return numericOverrides(readConfigDocument(repoRoot, source), "scoring", DEFAULT_CONFIG.scoring);
 }
 
 export function loadCostConfig(repoRoot: string): CostConfig {
@@ -82,41 +73,8 @@ export function loadCostConfig(repoRoot: string): CostConfig {
   }
 }
 
-export function loadCiConfig(repoRoot: string): CiConfig {
-  const configPath = path.join(skryDir(repoRoot), "config.json");
-
-  if (!fs.existsSync(configPath)) {
-    return { ...DEFAULT_CONFIG.ci };
-  }
-
-  try {
-    const raw = fs.readFileSync(configPath, "utf8");
-    const parsed: unknown = JSON.parse(raw);
-
-    if (typeof parsed !== "object" || parsed === null) {
-      return { ...DEFAULT_CONFIG.ci };
-    }
-
-    const ciOverride = (parsed as Record<string, unknown>)["ci"];
-
-    if (typeof ciOverride !== "object" || ciOverride === null) {
-      return { ...DEFAULT_CONFIG.ci };
-    }
-
-    const override = ciOverride as Record<string, unknown>;
-    const result: CiConfig = { ...DEFAULT_CONFIG.ci };
-
-    for (const key of Object.keys(DEFAULT_CONFIG.ci) as Array<keyof CiConfig>) {
-      const val = override[key];
-      if (typeof val === "number" && isFinite(val)) {
-        (result as unknown as Record<string, number>)[key] = val;
-      }
-    }
-
-    return result;
-  } catch {
-    return { ...DEFAULT_CONFIG.ci };
-  }
+export function loadCiConfig(repoRoot: string, source: ConfigSource = {}): CiConfig {
+  return numericOverrides(readConfigDocument(repoRoot, source), "ci", DEFAULT_CONFIG.ci);
 }
 
 export function loadJudgeConfig(repoRoot: string): JudgeConfig {
@@ -173,8 +131,8 @@ export const CHECK_LIMITS = { minTimeoutMs: 1_000, maxTimeoutMs: 30 * 60_000, ma
 export interface ChecksConfigOptions {
   /**
    * CI mode: the working tree is the pull request under test and is not
-   * trusted, so its `checks.env.allow` is ignored. If `baseSha` is given, the
-   * allow-list is read from the base commit's committed config instead.
+   * trusted, so its check settings are ignored. If `baseSha` is given, they
+   * are read from the base commit's committed config instead.
    */
   ci?: { baseSha?: string };
 }
@@ -186,7 +144,7 @@ export interface ChecksConfigOptions {
  */
 export function loadChecksConfig(repoRoot: string, opts: ChecksConfigOptions = {}): ChecksConfig {
   const out: ChecksConfig = { ...DEFAULT_CONFIG.checks, env_allow: [...DEFAULT_CONFIG.checks.env_allow] };
-  const working = readChecksSection(readJsonFile(path.join(skryDir(repoRoot), "config.json")));
+  const working = readChecksSection(readConfigDocument(repoRoot, { ci: opts.ci }));
   if (working !== null) {
     if (typeof working["timeout_ms"] === "number" && Number.isFinite(working["timeout_ms"])) {
       out.timeout_ms = Math.min(CHECK_LIMITS.maxTimeoutMs, Math.max(CHECK_LIMITS.minTimeoutMs, working["timeout_ms"]));
@@ -196,12 +154,7 @@ export function loadChecksConfig(repoRoot: string, opts: ChecksConfigOptions = {
     else if (typeof c === "number" && Number.isInteger(c) && c > 0) out.concurrency = Math.min(CHECK_LIMITS.maxConcurrency, c);
   }
 
-  const allowSource = opts.ci
-    ? opts.ci.baseSha
-      ? readChecksSection(readCommittedConfig(repoRoot, opts.ci.baseSha))
-      : null
-    : working;
-  if (allowSource !== null) out.env_allow = readAllow(allowSource);
+  if (working !== null) out.env_allow = readAllow(working);
   return out;
 }
 

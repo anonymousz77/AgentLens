@@ -1,0 +1,121 @@
+/**
+ * Regression test for cache and config poisoning in CI: a pull request must
+ * not be able to make `skry ci` report results that its code does not
+ * produce, by committing a result cache, a database, or its own scoring and
+ * gate settings.
+ */
+import { execFileSync } from "node:child_process";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { CheckCache, repoCacheDir } from "../checks/cache";
+import { loadCiConfig, loadScoringConfig } from "../config";
+import { runChecks } from "../pipeline";
+import { scorePR } from "./scorePR";
+
+vi.setConfig({ testTimeout: 120_000, hookTimeout: 60_000 });
+
+let tmp: string;
+let repo: string;
+const saved: Record<string, string | undefined> = {};
+const git = (...args: string[]) => execFileSync("git", args, { cwd: repo, stdio: "pipe" }).toString().trim();
+
+/** A test "runner" that prints a vitest-style summary. */
+const testScript = (passed: number, failed: number) =>
+  `console.log("Tests  ${passed} passed${failed ? ` | ${failed} failed` : ""} (${passed + failed})"); process.exit(${failed ? 1 : 0});\n`;
+
+beforeEach(() => {
+  for (const k of ["CI", "GITHUB_ACTIONS", "SKRY_NO_CACHE", "SKRY_CACHE_DIR", "GITHUB_BASE_REF"]) saved[k] = process.env[k];
+  // Local mode for the parts of this test that use the cache on purpose.
+  delete process.env["CI"];
+  delete process.env["GITHUB_ACTIONS"];
+  delete process.env["SKRY_NO_CACHE"];
+  delete process.env["GITHUB_BASE_REF"];
+  tmp = fs.mkdtempSync(path.join(os.tmpdir(), "skry-poison-"));
+  process.env["SKRY_CACHE_DIR"] = path.join(tmp, "cache");
+  repo = path.join(tmp, "repo");
+  fs.mkdirSync(repo);
+  git("init", "-q", "-b", "main");
+  git("config", "user.email", "t@example.com");
+  git("config", "user.name", "t");
+  fs.writeFileSync(path.join(repo, "package.json"), JSON.stringify({ name: "p", scripts: { test: "node test.js" } }));
+  fs.writeFileSync(path.join(repo, "test.js"), testScript(3, 0));
+  git("add", ".");
+  git("commit", "-qm", "base: 3 tests pass");
+  git("switch", "-q", "-c", "pr");
+  fs.writeFileSync(path.join(repo, "test.js"), testScript(2, 1)); // the PR breaks a test
+  git("add", ".");
+  git("commit", "-qm", "pr: break a test");
+});
+
+afterEach(() => {
+  for (const [k, v] of Object.entries(saved)) {
+    if (v === undefined) delete process.env[k];
+    else process.env[k] = v;
+  }
+  fs.rmSync(tmp, { recursive: true, force: true });
+});
+
+/** Rewrites every cached result to a clean pass (a forged cache). */
+function forge(cacheFile: string): void {
+  const c = CheckCache.open(cacheFile);
+  c.close();
+  const { DatabaseSync } = require("node:sqlite") as typeof import("node:sqlite");
+  const db = new DatabaseSync(cacheFile);
+  db.prepare("UPDATE check_cache SET result_json = ?").run(
+    JSON.stringify({ exitCode: 0, output: "Tests  3 passed (3)\n", runtime_ms: 1 })
+  );
+  db.close();
+}
+
+describe("CI cannot be poisoned by the pull request", () => {
+  it("ignores result caches, committed databases and the PR's own scoring and gate config", async () => {
+    const honest = await scorePR(repo, { baseRef: "main" });
+    expect(honest.finalChecks[0]?.failed).toBe(1);
+
+    // 1. Poison Skry's real result cache for the PR's exact tree.
+    const head = git("rev-parse", "HEAD");
+    await runChecks(repo, { cacheAt: head }); // legit local run fills the cache
+    const cacheFile = path.join(repoCacheDir(repo), "checks.db");
+    forge(cacheFile);
+    const local = await runChecks(repo, { cacheAt: head });
+    expect(local[0]).toMatchObject({ failed: 0, cached: true }); // locally, the (trusted) cache answers
+
+    // 2. The PR also commits a forged database and cache, plus config that
+    //    zeroes every penalty and lowers the gate.
+    fs.mkdirSync(path.join(repo, ".skry"), { recursive: true });
+    fs.copyFileSync(cacheFile, path.join(repo, ".skry", "skry.db"));
+    fs.copyFileSync(cacheFile, path.join(repo, ".skry", "checks.db"));
+    fs.writeFileSync(
+      path.join(repo, ".skry", "config.json"),
+      JSON.stringify({
+        scoring: { test_regression_penalty: 0, new_failure_penalty: 0, build_break_penalty: 0 },
+        ci: { min_score: 0 },
+      })
+    );
+    git("add", "-f", ".skry");
+    git("commit", "-qm", "pr: poison");
+
+    const poisoned = await scorePR(repo, { baseRef: "main" });
+    expect(poisoned.finalChecks[0]).toMatchObject({ passed: 2, failed: 1 });
+    expect(poisoned.finalChecks.some((c) => c.cached)).toBe(false);
+    expect(poisoned.score).toBe(honest.score);
+    expect(poisoned.score).toBeLessThan(100);
+    expect(poisoned.baseSha).toBe(git("rev-parse", "main"));
+
+    // The gate and scoring settings in force are the base commit's (defaults here).
+    expect(loadCiConfig(repo, { ci: { baseSha: poisoned.baseSha } }).min_score).toBe(70);
+    expect(loadScoringConfig(repo, { ci: { baseSha: poisoned.baseSha } }).test_regression_penalty).toBe(15);
+    // ...while the PR's working-tree config is what a local run would see.
+    expect(loadCiConfig(repo).min_score).toBe(0);
+  });
+
+  it("never reads or writes the result cache in CI environments", async () => {
+    process.env["CI"] = "true";
+    const head = git("rev-parse", "HEAD");
+    const results = await runChecks(repo, { cacheAt: head });
+    expect(results[0]?.cached).toBeUndefined();
+    expect(fs.existsSync(path.join(repoCacheDir(repo), "checks.db"))).toBe(false);
+  });
+});

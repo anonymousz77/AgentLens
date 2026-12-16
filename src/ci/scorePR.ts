@@ -19,6 +19,8 @@ export interface CIPRResult {
   finalChecks: PreCheckResult[];
   baselineMode: BaselineMode;
   baselineNote?: string;
+  /** Base commit whose committed `.skry/config.json` applied (none: defaults). */
+  baseSha?: string;
 }
 
 // Converts PreCheckResult[] to Check[] with synthetic ids for use with the scoring engine.
@@ -193,7 +195,8 @@ export async function scorePR(repoRoot: string, opts: ScorePROptions = {}): Prom
   }
 
   const finalCheckObjs = toChecks(finalChecks, "final");
-  const scoringConfig = loadScoringConfig(repoRoot);
+  // The PR cannot tune its own scoring: weights come from the base commit.
+  const scoringConfig = loadScoringConfig(repoRoot, { ci: { baseSha: ciBaseSha } });
   const scoreResult = computeScore({ baseline: baselineChecks, final: finalCheckObjs }, scoringConfig);
   const regressions = detectRegressions(baselineChecks, finalCheckObjs, patch);
 
@@ -204,5 +207,6 @@ export async function scorePR(repoRoot: string, opts: ScorePROptions = {}): Prom
     finalChecks,
     baselineMode,
     ...(baselineNote !== undefined ? { baselineNote } : {}),
+    ...(ciBaseSha !== undefined ? { baseSha: ciBaseSha } : {}),
   };
 }
