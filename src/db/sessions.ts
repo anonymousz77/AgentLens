@@ -158,6 +158,71 @@ export function listSessions(db: Db): SessionListRow[] {
         "ORDER BY s.started_at DESC");
 }
 
+export interface SessionOverviewRow extends SessionListRow {
+  tokens: number | null;
+  cost_usd: number | null;
+  regressions_count: number;
+  /** Final coverage: the final `coverage` check when there is one, else the final test check's coverage. */
+  final_coverage_pct: number | null;
+}
+
+/**
+ * Every session with its diff stats, regression count and final coverage
+ * (newest first), in three set-based queries instead of per-session lookups.
+ * The dashboard list and stats both read this.
+ */
+export function listSessionOverview(db: Db): SessionOverviewRow[] {
+  const rows = all<Omit<SessionOverviewRow, "regressions_count" | "final_coverage_pct">>(
+    db,
+    "SELECT s.id, s.agent_name, s.started_at, s.ended_at, s.score, s.task, s.cost_estimated, " +
+      "s.tokens, s.cost_usd, d.files_changed, d.lines_added, d.lines_removed " +
+      "FROM sessions s LEFT JOIN diffs d ON d.session_id = s.id " +
+      "ORDER BY s.started_at DESC"
+  );
+  const regressions = new Map<string, number>();
+  for (const r of all<{ session_id: string; n: number }>(
+    db,
+    "SELECT session_id, COUNT(*) AS n FROM regressions GROUP BY session_id"
+  )) {
+    regressions.set(r.session_id, r.n);
+  }
+  // The first final `coverage` check wins, even without a value; otherwise the
+  // first final test check that has one. Insertion order is rowid order.
+  const coverage = new Map<string, { fromCoverageCheck: boolean; pct: number | null }>();
+  for (const c of all<{ session_id: string; kind: string; coverage_pct: number | null }>(
+    db,
+    "SELECT session_id, kind, coverage_pct FROM checks " +
+      "WHERE phase = 'final' AND kind IN ('coverage', 'test') ORDER BY rowid"
+  )) {
+    const seen = coverage.get(c.session_id);
+    if (c.kind === "coverage") {
+      if (seen === undefined || !seen.fromCoverageCheck) {
+        coverage.set(c.session_id, { fromCoverageCheck: true, pct: c.coverage_pct });
+      }
+    } else if (seen === undefined && c.coverage_pct !== null) {
+      coverage.set(c.session_id, { fromCoverageCheck: false, pct: c.coverage_pct });
+    }
+  }
+  // Explicit literals: spreading the driver's null-prototype rows is several
+  // times slower at 10k sessions (bench/api.bench.ts).
+  return rows.map((row) => ({
+    id: row.id,
+    agent_name: row.agent_name,
+    started_at: row.started_at,
+    ended_at: row.ended_at,
+    score: row.score,
+    task: row.task,
+    cost_estimated: row.cost_estimated,
+    tokens: row.tokens,
+    cost_usd: row.cost_usd,
+    files_changed: row.files_changed,
+    lines_added: row.lines_added,
+    lines_removed: row.lines_removed,
+    regressions_count: regressions.get(row.id) ?? 0,
+    final_coverage_pct: coverage.get(row.id)?.pct ?? null,
+  }));
+}
+
 export function getDiff(
   db: Db,
   sessionId: string

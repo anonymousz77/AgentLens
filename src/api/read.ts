@@ -1,7 +1,7 @@
 import type { Db } from "../db/driver";
 import { isInitialized, openReadonlyDatabase } from "../db/database";
 import {
-  listSessions,
+  listSessionOverview,
   getSessionById,
   getLatestSession,
   getDiff,
@@ -22,8 +22,7 @@ export function listSessionsSummary(repoRoot: string): SessionSummary[] {
 
   const db = openReadonlyDb(repoRoot);
   try {
-    const rows = listSessions(db);
-    return rows.map((row) => ({
+    return listSessionOverview(db).map((row) => ({
       id: row.id,
       agent_name: row.agent_name,
       started_at: row.started_at,
@@ -32,7 +31,7 @@ export function listSessionsSummary(repoRoot: string): SessionSummary[] {
       files_changed: row.files_changed ?? 0,
       lines_added: row.lines_added ?? 0,
       lines_removed: row.lines_removed ?? 0,
-      regressions_count: getRegressionsBySession(db, row.id).length,
+      regressions_count: row.regressions_count,
       task: row.task,
       cost_estimated: row.cost_estimated,
     }));
@@ -118,7 +117,7 @@ export function getStats(repoRoot: string): AgentStats {
 
   const db = openReadonlyDb(repoRoot);
   try {
-    const rows = listSessions(db);
+    const rows = listSessionOverview(db);
 
     let scoreSum = 0;
     let scoreCount = 0;
@@ -133,22 +132,18 @@ export function getStats(repoRoot: string): AgentStats {
         scoreSum += row.score;
         scoreCount++;
       }
-      total_regressions_caught += getRegressionsBySession(db, row.id).length;
-
-      const full = getSessionById(db, row.id);
-      if (full !== undefined) {
-        if (full.cost_usd !== null) {
-          costSum += full.cost_usd;
-          costCount++;
-        }
-        if (full.tokens !== null) {
-          tokenSum += full.tokens;
-          tokenCount++;
-        }
+      total_regressions_caught += row.regressions_count;
+      if (row.cost_usd !== null) {
+        costSum += row.cost_usd;
+        costCount++;
+      }
+      if (row.tokens !== null) {
+        tokenSum += row.tokens;
+        tokenCount++;
       }
     }
 
-    // listSessions returns DESC; reverse for oldest → newest.
+    // Rows are newest first; the charts read oldest → newest.
     const chronological = [...rows].reverse();
 
     const score_over_time: ScoreOverTimePoint[] = chronological.map((r) => ({
@@ -156,16 +151,10 @@ export function getStats(repoRoot: string): AgentStats {
       score: r.score,
     }));
 
-    const coverage_over_time: CoverageOverTimePoint[] = chronological.map((r) => {
-      const finalChecks = getChecksByPhase(db, r.id, "final");
-      const covCheck =
-        finalChecks.find((c) => c.kind === "coverage") ??
-        finalChecks.find((c) => c.kind === "test" && c.coverage_pct !== null);
-      return {
-        started_at: r.started_at,
-        coverage_pct: covCheck?.coverage_pct ?? null,
-      };
-    });
+    const coverage_over_time: CoverageOverTimePoint[] = chronological.map((r) => ({
+      started_at: r.started_at,
+      coverage_pct: r.final_coverage_pct,
+    }));
 
     return {
       sessions_count: rows.length,
