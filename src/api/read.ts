@@ -1,7 +1,10 @@
 import type { Db } from "../db/driver";
 import { isInitialized, openReadonlyDatabase } from "../db/database";
 import {
+  countSessions,
   listSessionOverview,
+  listSessionPage,
+  listSessionStats,
   getSessionById,
   getLatestSession,
   getDiff,
@@ -11,6 +14,7 @@ import {
 import { computeScore } from "../scoring/score";
 import { detectRegressions } from "../scoring/regressions";
 import { loadScoringConfig } from "../config";
+import type { SessionPage, SessionPageQuery } from "./paging";
 import type { AgentStats, CheckDelta, CoverageOverTimePoint, ScoreOverTimePoint, SessionDetail, SessionSummary } from "./types";
 
 function openReadonlyDb(repoRoot: string): Db {
@@ -35,6 +39,48 @@ export function listSessionsSummary(repoRoot: string): SessionSummary[] {
       task: row.task,
       cost_estimated: row.cost_estimated,
     }));
+  } finally {
+    db.close();
+  }
+}
+
+/** One page of the session list, sorted and filtered in the database. */
+export function getSessionPage(repoRoot: string, query: SessionPageQuery): SessionPage {
+  const empty: SessionPage = { sessions: [], total: 0, matched: 0, offset: query.offset, limit: query.limit };
+  if (!isInitialized(repoRoot)) return empty;
+  const db = openReadonlyDb(repoRoot);
+  try {
+    const { rows, total, matched } = listSessionPage(db, query);
+    return {
+      sessions: rows.map((row) => ({
+        id: row.id,
+        agent_name: row.agent_name,
+        started_at: row.started_at,
+        ended_at: row.ended_at,
+        score: row.score,
+        files_changed: row.files_changed,
+        lines_added: row.lines_added,
+        lines_removed: row.lines_removed,
+        regressions_count: row.regressions_count,
+        task: row.task,
+        cost_estimated: row.cost_estimated,
+      })),
+      total,
+      matched,
+      offset: query.offset,
+      limit: query.limit,
+    };
+  } finally {
+    db.close();
+  }
+}
+
+/** Number of recorded sessions (0 when Skry is not initialized). */
+export function getSessionCount(repoRoot: string): number {
+  if (!isInitialized(repoRoot)) return 0;
+  const db = openReadonlyDb(repoRoot);
+  try {
+    return countSessions(db);
   } finally {
     db.close();
   }
@@ -117,7 +163,8 @@ export function getStats(repoRoot: string): AgentStats {
 
   const db = openReadonlyDb(repoRoot);
   try {
-    const rows = listSessionOverview(db);
+    // Oldest first, as the charts read them.
+    const { rows, regressions } = listSessionStats(db);
 
     let scoreSum = 0;
     let scoreCount = 0;
@@ -125,14 +172,12 @@ export function getStats(repoRoot: string): AgentStats {
     let costCount = 0;
     let tokenSum = 0;
     let tokenCount = 0;
-    let total_regressions_caught = 0;
 
     for (const row of rows) {
       if (row.score !== null) {
         scoreSum += row.score;
         scoreCount++;
       }
-      total_regressions_caught += row.regressions_count;
       if (row.cost_usd !== null) {
         costSum += row.cost_usd;
         costCount++;
@@ -143,15 +188,12 @@ export function getStats(repoRoot: string): AgentStats {
       }
     }
 
-    // Rows are newest first; the charts read oldest → newest.
-    const chronological = [...rows].reverse();
-
-    const score_over_time: ScoreOverTimePoint[] = chronological.map((r) => ({
+    const score_over_time: ScoreOverTimePoint[] = rows.map((r) => ({
       started_at: r.started_at,
       score: r.score,
     }));
 
-    const coverage_over_time: CoverageOverTimePoint[] = chronological.map((r) => ({
+    const coverage_over_time: CoverageOverTimePoint[] = rows.map((r) => ({
       started_at: r.started_at,
       coverage_pct: r.final_coverage_pct,
     }));
@@ -159,7 +201,7 @@ export function getStats(repoRoot: string): AgentStats {
     return {
       sessions_count: rows.length,
       avg_score: scoreCount > 0 ? scoreSum / scoreCount : null,
-      total_regressions_caught,
+      total_regressions_caught: regressions,
       avg_cost_usd: costCount > 0 ? costSum / costCount : null,
       avg_tokens: tokenCount > 0 ? tokenSum / tokenCount : null,
       score_over_time,

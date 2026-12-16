@@ -1,13 +1,68 @@
-import { useMemo, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { motion } from "framer-motion";
 import { ChevronUp, ChevronDown, Search } from "lucide-react";
 import { useAppStore } from "../store/app";
 import ScoreBadge from "../components/ScoreBadge";
 import EmptyState from "../components/EmptyState";
+import { fetchSessionPage } from "../api/client";
+import { SESSION_SORT_KEYS, type SessionSortKey } from "../api/paging";
 import type { SessionSummary } from "../api/types";
 
-type SortKey = keyof Pick<SessionSummary, "score" | "started_at" | "files_changed" | "lines_added" | "regressions_count">;
+type SortKey = SessionSortKey;
+
+/** Rows fetched per request; "Load more" appends the next page. */
+const PAGE_SIZE = 100;
+/** Typing pause before the filter is sent to the server. */
+const FILTER_DEBOUNCE_MS = 200;
+
+function useDebounced<T>(value: T, ms: number): T {
+  const [debounced, setDebounced] = useState(value);
+  useEffect(() => {
+    const t = setTimeout(() => setDebounced(value), ms);
+    return () => clearTimeout(t);
+  }, [value, ms]);
+  return debounced;
+}
+
+/**
+ * Sessions sorted and filtered by the server, one page at a time. Any change
+ * of sort, filter or `refreshKey` starts again from the first page; a
+ * response to an older request is ignored.
+ */
+function usePagedSessions(sort: SortKey, dir: "asc" | "desc", q: string, refreshKey: number) {
+  const [rows, setRows] = useState<SessionSummary[]>([]);
+  const [matched, setMatched] = useState(0);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const latest = useRef(0);
+
+  const load = useCallback(
+    async (offset: number) => {
+      const request = ++latest.current;
+      setLoading(true);
+      setError(null);
+      try {
+        const page = await fetchSessionPage({ limit: PAGE_SIZE, offset, sort, dir, q: q.trim() });
+        if (request !== latest.current) return;
+        setRows((prev) => (offset === 0 ? page.sessions : [...prev, ...page.sessions]));
+        setMatched(page.matched);
+      } catch (err) {
+        if (request !== latest.current) return;
+        setError(err instanceof Error ? err.message : "Failed to load sessions");
+      } finally {
+        if (request === latest.current) setLoading(false);
+      }
+    },
+    [sort, dir, q]
+  );
+
+  useEffect(() => {
+    void load(0);
+  }, [load, refreshKey]);
+
+  return { rows, matched, loading, error, loadMore: () => void load(rows.length) };
+}
 
 function formatDate(iso: string) {
   return new Date(iso).toLocaleString(undefined, {
@@ -46,43 +101,26 @@ const pageVariants = {
 };
 
 export default function SessionsList() {
-  const sessions = useAppStore((s) => s.sessions);
+  const total = useAppStore((s) => s.sessionsTotal);
   const loading = useAppStore((s) => s.loading);
   const navigate = useNavigate();
   const [params, setParams] = useSearchParams();
 
-  const sortKey = (params.get("sort") as SortKey | null) ?? "started_at";
-  const sortDir = (params.get("dir") as "asc" | "desc" | null) ?? "desc";
+  const sortParam = params.get("sort");
+  const sortKey: SortKey = (SESSION_SORT_KEYS as readonly string[]).includes(sortParam ?? "")
+    ? (sortParam as SortKey)
+    : "started_at";
+  const sortDir = params.get("dir") === "asc" ? "asc" : "desc";
   const [filter, setFilter] = useState(params.get("q") ?? "");
+  const query = useDebounced(filter, FILTER_DEBOUNCE_MS);
+  const page = usePagedSessions(sortKey, sortDir, query, total);
 
   function setSort(key: SortKey) {
     const newDir = sortKey === key && sortDir === "desc" ? "asc" : "desc";
     setParams({ sort: key, dir: newDir, q: filter });
   }
 
-  const sorted = useMemo(() => {
-    let list = [...sessions];
-
-    if (filter.trim()) {
-      const q = filter.toLowerCase();
-      list = list.filter(
-        (s) =>
-          (s.agent_name ?? "").toLowerCase().includes(q) ||
-          s.id.toLowerCase().includes(q)
-      );
-    }
-
-    list.sort((a, b) => {
-      const aVal = a[sortKey] ?? -Infinity;
-      const bVal = b[sortKey] ?? -Infinity;
-      const cmp = aVal < bVal ? -1 : aVal > bVal ? 1 : 0;
-      return sortDir === "asc" ? cmp : -cmp;
-    });
-
-    return list;
-  }, [sessions, filter, sortKey, sortDir]);
-
-  const isEmpty = !loading.sessions && sessions.length === 0;
+  const isEmpty = !loading.sessions && total === 0;
 
   if (isEmpty) return <EmptyState />;
 
@@ -99,9 +137,9 @@ export default function SessionsList() {
           <h1 className="text-base font-semibold" style={{ color: "var(--text-primary)" }}>
             Sessions
           </h1>
-          <p className="text-sm" style={{ color: "var(--text-muted)" }}>
-            {sorted.length} session{sorted.length !== 1 ? "s" : ""}
-            {filter ? ` matching "${filter}"` : ""}
+          <p className="text-sm" style={{ color: "var(--text-muted)" }} aria-live="polite">
+            {page.matched} session{page.matched !== 1 ? "s" : ""}
+            {query.trim() ? ` matching "${query.trim()}"` : ""}
           </p>
         </div>
 
@@ -161,7 +199,7 @@ export default function SessionsList() {
             </tr>
           </thead>
           <tbody>
-            {sorted.map((s, i) => (
+            {page.rows.map((s, i) => (
               <motion.tr
                 key={s.id}
                 data-magnetic
@@ -215,12 +253,41 @@ export default function SessionsList() {
           </tbody>
         </table>
 
-        {sorted.length === 0 && filter && (
+        {page.rows.length === 0 && !page.loading && query.trim() && !page.error && (
           <div className="py-12 text-center text-sm" style={{ color: "var(--text-dim)" }}>
-            No sessions match "{filter}"
+            No sessions match "{query.trim()}"
+          </div>
+        )}
+        {page.error && (
+          <div className="py-6 text-center text-sm" role="alert" style={{ color: "var(--score-lo)" }}>
+            {page.error}
           </div>
         )}
       </div>
+
+      {page.rows.length > 0 && (
+        <div className="flex items-center justify-between gap-4 text-sm" style={{ color: "var(--text-muted)" }}>
+          <span className="mono-sm tabular-nums">
+            Showing {page.rows.length} of {page.matched}
+          </span>
+          {page.rows.length < page.matched && (
+            <button
+              type="button"
+              onClick={page.loadMore}
+              disabled={page.loading}
+              className="px-3 py-1.5 rounded mono-sm"
+              style={{
+                background: "var(--bg-surface)",
+                border: "1px solid var(--border)",
+                color: "var(--text-primary)",
+                cursor: page.loading ? "progress" : "pointer",
+              }}
+            >
+              {page.loading ? "Loading…" : `Load ${Math.min(PAGE_SIZE, page.matched - page.rows.length)} more`}
+            </button>
+          )}
+        </div>
+      )}
     </motion.div>
   );
 }

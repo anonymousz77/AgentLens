@@ -5,7 +5,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { isInitialized } from "../db/database";
-import { listSessionsSummary } from "../api/read";
+import { getSessionCount } from "../api/read";
 import { handleApi } from "../server/api";
 import { serveStatic } from "../server/static";
 
@@ -65,8 +65,7 @@ export function runDashboard(
   // Auto-demo kicks in when the DB is empty so first-run users see a live scene.
   let autoDemo = false;
   if (!explicitDemo && isInitialized(repoRoot)) {
-    const sessions = listSessionsSummary(repoRoot);
-    autoDemo = sessions.length === 0;
+    autoDemo = getSessionCount(repoRoot) === 0;
   }
 
   const effectiveDemo = explicitDemo || autoDemo;
@@ -104,6 +103,7 @@ export function runDashboard(
       const handled = handleApi(pathname, repoRoot, res, {
         demo: effectiveDemo,
         autoDemo,
+        query: url.searchParams,
       });
       if (!handled) {
         serveStatic(staticRoot, req, res);

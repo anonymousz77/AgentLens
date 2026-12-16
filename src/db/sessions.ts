@@ -1,5 +1,6 @@
 import crypto from "node:crypto";
 import { all, get, type Db } from "./driver";
+import type { SessionPageQuery } from "../api/paging";
 import type {
   Check,
   CheckKind,
@@ -186,23 +187,7 @@ export function listSessionOverview(db: Db): SessionOverviewRow[] {
   )) {
     regressions.set(r.session_id, r.n);
   }
-  // The first final `coverage` check wins, even without a value; otherwise the
-  // first final test check that has one. Insertion order is rowid order.
-  const coverage = new Map<string, { fromCoverageCheck: boolean; pct: number | null }>();
-  for (const c of all<{ session_id: string; kind: string; coverage_pct: number | null }>(
-    db,
-    "SELECT session_id, kind, coverage_pct FROM checks " +
-      "WHERE phase = 'final' AND kind IN ('coverage', 'test') ORDER BY rowid"
-  )) {
-    const seen = coverage.get(c.session_id);
-    if (c.kind === "coverage") {
-      if (seen === undefined || !seen.fromCoverageCheck) {
-        coverage.set(c.session_id, { fromCoverageCheck: true, pct: c.coverage_pct });
-      }
-    } else if (seen === undefined && c.coverage_pct !== null) {
-      coverage.set(c.session_id, { fromCoverageCheck: false, pct: c.coverage_pct });
-    }
-  }
+  const coverage = finalCoverageBySession(db);
   // Explicit literals: spreading the driver's null-prototype rows is several
   // times slower at 10k sessions (bench/api.bench.ts).
   return rows.map((row) => ({
@@ -219,8 +204,146 @@ export function listSessionOverview(db: Db): SessionOverviewRow[] {
     lines_added: row.lines_added,
     lines_removed: row.lines_removed,
     regressions_count: regressions.get(row.id) ?? 0,
-    final_coverage_pct: coverage.get(row.id)?.pct ?? null,
+    final_coverage_pct: coverage.get(row.id) ?? null,
   }));
+}
+
+/**
+ * Final coverage per session: the first final `coverage` check wins, even
+ * without a value; otherwise the first final test check that has one.
+ * Insertion order is rowid order.
+ */
+function finalCoverageBySession(db: Db): Map<string, number | null> {
+  const coverage = new Map<string, { fromCoverageCheck: boolean; pct: number | null }>();
+  for (const c of all<{ session_id: string; kind: string; coverage_pct: number | null }>(
+    db,
+    "SELECT session_id, kind, coverage_pct FROM checks " +
+      "WHERE phase = 'final' AND kind IN ('coverage', 'test') ORDER BY rowid"
+  )) {
+    const seen = coverage.get(c.session_id);
+    if (c.kind === "coverage") {
+      if (seen === undefined || !seen.fromCoverageCheck) {
+        coverage.set(c.session_id, { fromCoverageCheck: true, pct: c.coverage_pct });
+      }
+    } else if (seen === undefined && c.coverage_pct !== null) {
+      coverage.set(c.session_id, { fromCoverageCheck: false, pct: c.coverage_pct });
+    }
+  }
+  return new Map([...coverage].map(([id, c]) => [id, c.pct]));
+}
+
+/** What the dashboard's stats need per session, oldest first. */
+export interface SessionStatsRow {
+  started_at: string;
+  score: number | null;
+  tokens: number | null;
+  cost_usd: number | null;
+  final_coverage_pct: number | null;
+}
+
+export function listSessionStats(db: Db): { rows: SessionStatsRow[]; regressions: number } {
+  const coverage = finalCoverageBySession(db);
+  const rows = all<{ id: string; started_at: string; score: number | null; tokens: number | null; cost_usd: number | null }>(
+    db,
+    "SELECT id, started_at, score, tokens, cost_usd FROM sessions ORDER BY started_at ASC, rowid ASC"
+  ).map((r) => ({
+    started_at: r.started_at,
+    score: r.score,
+    tokens: r.tokens,
+    cost_usd: r.cost_usd,
+    final_coverage_pct: coverage.get(r.id) ?? null,
+  }));
+  const regressions = get<{ n: number }>(db, "SELECT COUNT(*) AS n FROM regressions")?.n ?? 0;
+  return { rows, regressions };
+}
+
+/** One page of the session list for the dashboard (sorting and filtering in SQL). */
+export interface SessionPageRows {
+  rows: Array<{
+    id: string;
+    agent_name: string | null;
+    started_at: string;
+    ended_at: string | null;
+    score: number | null;
+    task: string | null;
+    cost_estimated: number;
+    files_changed: number;
+    lines_added: number;
+    regressions_count: number;
+    lines_removed: number;
+  }>;
+  total: number;
+  matched: number;
+}
+
+const REGRESSION_COUNTS = "LEFT JOIN (SELECT session_id, COUNT(*) AS n FROM regressions GROUP BY session_id) r ON r.session_id = s.id";
+const DIFFS = "LEFT JOIN diffs d ON d.session_id = s.id";
+/** Joins the ordering step needs for each sort column. */
+const PAGE_JOINS: Record<SessionPageQuery["sort"], string> = {
+  started_at: "",
+  score: "",
+  files_changed: DIFFS,
+  lines_added: DIFFS,
+  regressions_count: REGRESSION_COUNTS,
+};
+
+const PAGE_ORDER: Record<SessionPageQuery["sort"], string> = {
+  started_at: "s.started_at",
+  score: "s.score",
+  files_changed: "COALESCE(d.files_changed, 0)",
+  lines_added: "COALESCE(d.lines_added, 0)",
+  regressions_count: "COALESCE(r.n, 0)",
+};
+
+/**
+ * Sessions matching `query.q` (agent name or id, case-insensitive), ordered by
+ * `query.sort` then id in the same direction; missing values sort lowest.
+ *
+ * Two steps keep deep pages cheap: the ordering runs over ids and the sort
+ * column only (joining diffs or regressions only when sorting by them), and
+ * the full rows are read for the page's ids alone.
+ */
+export function listSessionPage(db: Db, query: SessionPageQuery): SessionPageRows {
+  const dir = query.dir === "asc" ? "ASC" : "DESC";
+  const pattern = `%${query.q.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
+  const where = query.q === "" ? "" : "WHERE (COALESCE(s.agent_name, '') LIKE ? ESCAPE '\\' OR s.id LIKE ? ESCAPE '\\')";
+  const whereParams = query.q === "" ? [] : [pattern, pattern];
+  const joins = PAGE_JOINS[query.sort];
+  // No window count here: it would make SQLite read every row even for the
+  // first page, which the started_at index otherwise serves directly.
+  const page = all<{ id: string }>(
+    db,
+    `SELECT s.id FROM sessions s ${joins} ${where} ` +
+      `ORDER BY ${PAGE_ORDER[query.sort]} ${dir}, s.id ${dir} LIMIT ? OFFSET ?`,
+    ...whereParams,
+    query.limit,
+    query.offset
+  );
+  const total = countSessions(db);
+  const matched =
+    query.q === "" ? total : get<{ n: number }>(db, `SELECT COUNT(*) AS n FROM sessions s ${where}`, ...whereParams)?.n ?? 0;
+  if (page.length === 0) return { rows: [], total, matched };
+
+  const ids = page.map((p) => p.id);
+  const marks = ids.map(() => "?").join(", ");
+  const byId = new Map(
+    all<SessionPageRows["rows"][number]>(
+      db,
+      "SELECT s.id, s.agent_name, s.started_at, s.ended_at, s.score, s.task, s.cost_estimated, " +
+        "COALESCE(d.files_changed, 0) AS files_changed, COALESCE(d.lines_added, 0) AS lines_added, " +
+        "COALESCE(d.lines_removed, 0) AS lines_removed, " +
+        "(SELECT COUNT(*) FROM regressions r WHERE r.session_id = s.id) AS regressions_count " +
+        `FROM sessions s LEFT JOIN diffs d ON d.session_id = s.id WHERE s.id IN (${marks})`,
+      ...ids
+    ).map((row) => [row.id, row])
+  );
+  const rows = ids.map((id) => byId.get(id)).filter((r): r is SessionPageRows["rows"][number] => r !== undefined);
+  return { rows, total, matched };
+}
+
+/** Number of recorded sessions. */
+export function countSessions(db: Db): number {
+  return get<{ n: number }>(db, "SELECT COUNT(*) AS n FROM sessions")?.n ?? 0;
 }
 
 export function getDiff(
