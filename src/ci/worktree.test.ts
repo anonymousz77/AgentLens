@@ -3,7 +3,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { createWorktree, removeLink, removeWorktree } from "./worktree";
+import { createWorktree, editableImportRoots, removeLink, removeWorktree, worktreeEnv } from "./worktree";
 
 // git worktree add/remove is slow on shared Windows CI runners.
 vi.setConfig({ testTimeout: 60_000, hookTimeout: 60_000 });
@@ -55,5 +55,62 @@ describe("worktrees with linked dependencies", () => {
     const real = path.join(repo, "node_modules");
     removeLink(real);
     expect(fs.existsSync(path.join(real, "dep", "index.js"))).toBe(true);
+  });
+});
+
+describe("worktrees never test the live checkout's code", () => {
+  const link = (target: string, at: string) =>
+    fs.symlinkSync(target, at, process.platform === "win32" ? "junction" : "dir");
+
+  beforeEach(() => {
+    // An npm/pnpm/yarn workspace: node_modules/lib links back into the repository.
+    fs.mkdirSync(path.join(repo, "packages", "lib"), { recursive: true });
+    fs.writeFileSync(path.join(repo, "packages", "lib", "index.js"), "module.exports = 'committed';\n");
+    git("add", ".");
+    git("commit", "-qm", "lib");
+    fs.writeFileSync(path.join(repo, "packages", "lib", "index.js"), "module.exports = 'live edit';\n");
+    fs.mkdirSync(path.join(repo, "node_modules", "@scope"), { recursive: true });
+    link(path.join(repo, "packages", "lib"), path.join(repo, "node_modules", "lib"));
+    link(path.join(repo, "packages", "lib"), path.join(repo, "node_modules", "@scope", "lib"));
+    fs.writeFileSync(path.join(repo, "node_modules", ".package-lock.json"), "{}\n");
+  });
+
+  it("points workspace links at the worktree's own packages and keeps other dependencies", () => {
+    const wt = createWorktree(repo, git("rev-parse", "HEAD"), { sitePackages: [] });
+    try {
+      const read = (rel: string) => fs.readFileSync(path.join(wt, "node_modules", rel, "index.js"), "utf8");
+      expect(read("lib")).toContain("committed");
+      expect(read("@scope/lib")).toContain("committed");
+      expect(read("dep")).toContain("module.exports = 1");
+      expect(fs.existsSync(path.join(wt, "node_modules", ".package-lock.json"))).toBe(true);
+    } finally {
+      removeWorktree(repo, wt);
+    }
+    expect(fs.existsSync(wt)).toBe(false);
+    // The user's own links, packages and dependencies are untouched.
+    expect(fs.readFileSync(path.join(repo, "node_modules", "lib", "index.js"), "utf8")).toContain("live edit");
+    expect(fs.readFileSync(path.join(repo, "node_modules", "dep", "index.js"), "utf8")).toContain("module.exports");
+  });
+
+  it("puts the worktree's copy of editable Python installs first on PYTHONPATH", () => {
+    const site = fs.mkdtempSync(path.join(os.tmpdir(), "skry-site-"));
+    try {
+      // setuptools/hatch/poetry path-style .pth and a setuptools editable finder.
+      fs.writeFileSync(path.join(site, "__editable__.app-0.1.pth"), `${path.join(repo, "src")}\n`);
+      fs.writeFileSync(path.join(site, "elsewhere.pth"), `${path.join(os.tmpdir(), "not-the-repo")}\nimport os\n`);
+      const mapping = JSON.stringify({ tool: path.join(repo, "lib", "tool") });
+      fs.writeFileSync(path.join(site, "__editable___tool_0_1_finder.py"), `import sys\nMAPPING: dict[str, str] = ${mapping}\n`);
+
+      expect(editableImportRoots([site])).toEqual([path.join(repo, "src"), path.join(os.tmpdir(), "not-the-repo"), path.join(repo, "lib")]);
+
+      const wt = createWorktree(repo, git("rev-parse", "HEAD"), { sitePackages: [site] });
+      try {
+        expect(worktreeEnv(wt).pythonPath).toEqual([path.join(wt, "src"), path.join(wt, "lib")]);
+      } finally {
+        removeWorktree(repo, wt);
+      }
+    } finally {
+      fs.rmSync(site, { recursive: true, force: true });
+    }
   });
 });

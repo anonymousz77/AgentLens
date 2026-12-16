@@ -1,3 +1,4 @@
+import path from "node:path";
 import { buildCheckEnv, trustedAllowFromEnv } from "./env";
 import { execCheck, type ExecResult, type Leader } from "./exec";
 import type { CommandSpec } from "./detect";
@@ -17,9 +18,14 @@ export async function runCommand(
   cwd: string,
   cfg: Pick<ChecksConfig, "timeout_ms" | "env_allow">,
   signal?: AbortSignal,
-  deferReap?: (leader: Leader) => void
+  deferReap?: (leader: Leader) => void,
+  extra: { pythonPath?: readonly string[] } = {}
 ): Promise<RunResult> {
   const { env, stripped } = buildCheckEnv(process.env, { trusted: trustedAllowFromEnv(), repo: cfg.env_allow });
+  if (extra.pythonPath && extra.pythonPath.length > 0) {
+    // Worktree runs: the commit's own code shadows editable installs of the checkout.
+    env["PYTHONPATH"] = [...extra.pythonPath, env["PYTHONPATH"]].filter((p) => p).join(path.delimiter);
+  }
   const res = await execCheck(spec, { cwd, env, timeoutMs: cfg.timeout_ms, signal, deferReap });
   let output = res.output;
   if (res.exitCode !== 0 && stripped.length > 0) {
