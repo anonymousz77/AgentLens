@@ -77,10 +77,10 @@ function printDeltas(baseline: Check[], final: Check[]): void {
   }
 }
 
-export function runSessionStart(
+export async function runSessionStart(
   cwd: string,
   opts: SessionStartOptions = {}
-): void {
+): Promise<void> {
   assertGitRepo(cwd);
 
   if (!isInitialized(cwd)) {
@@ -98,7 +98,7 @@ export function runSessionStart(
 
   console.log(pc.dim("  running baseline checks..."));
   const db = openDatabase(cwd);
-  const handle: BaselineHandle = captureBaseline(cwd, db, {
+  const handle: BaselineHandle = await captureBaseline(cwd, db, {
     agentName: opts.agent ?? null,
     notes: opts.notes ?? null,
     task: opts.task ?? null,
@@ -140,7 +140,7 @@ export interface SessionEndOptions {
   tokensOut?: number;
 }
 
-export function runSessionEnd(cwd: string, opts: SessionEndOptions = {}): void {
+export async function runSessionEnd(cwd: string, opts: SessionEndOptions = {}): Promise<void> {
   const active = activePath(cwd);
 
   if (!fs.existsSync(active)) {
@@ -161,7 +161,7 @@ export function runSessionEnd(cwd: string, opts: SessionEndOptions = {}): void {
 
   console.log(pc.dim("  running final checks..."));
   const db = openDatabase(cwd);
-  const result = finalizeSession(cwd, db, { sessionId, s0Sha }, costOverride);
+  const result = await finalizeSession(cwd, db, { sessionId, s0Sha }, costOverride);
   db.close();
 
   fs.unlinkSync(active);

@@ -12,11 +12,15 @@ import {
   updateSessionScore,
   updateSessionCost,
 } from "./db/sessions";
-import { loadScoringConfig, loadCostConfig } from "./config";
+import { loadChecksConfig, loadScoringConfig, loadCostConfig } from "./config";
 import { computeScore } from "./scoring/score";
 import { detectRegressions } from "./scoring/regressions";
 import { detectChecks } from "./checks/detect";
 import { runCommand } from "./checks/run";
+import { defaultConcurrency, runPool } from "./checks/pool";
+import { reapLeaders, type Leader } from "./checks/exec";
+import { createWorktree, removeWorktree, worktreeEnv } from "./ci/worktree";
+import os from "node:os";
 import { selectParsers } from "./checks/parsers/index";
 import { resolveCost } from "./run/wiring";
 import type { Check, CheckKind, CheckPhase } from "./types";
@@ -58,42 +62,84 @@ export interface SessionFinalResult {
   regressions: DetectedRegression[];
   baseline: Check[];
   final: Check[];
+  /**
+   * The state this session ended in, usable as the next session's baseline
+   * (`skry watch` chains sessions this way instead of re-checking).
+   */
+  next: WatchPreBaseline;
 }
 
-export function runChecks(repoRoot: string): PreCheckResult[] {
+export interface RunChecksOptions {
+  signal?: AbortSignal;
+  /** Repository whose .skry/config.json applies (defaults to the check cwd;
+   *  differs when checks run in a temporary worktree). */
+  configRoot?: string;
+  /** CI mode: do not trust the working tree's check policy (see loadChecksConfig). */
+  ci?: { baseSha?: string };
+  /** Import roots put first on PYTHONPATH (default: the worktree's, see worktreeEnv). */
+  pythonPath?: readonly string[];
+}
+
+/** Thrown when a check run is cancelled; sessions are not scored then. */
+export class ChecksAbortedError extends Error {
+  constructor() {
+    super("check run was cancelled");
+    this.name = "AbortError";
+  }
+}
+
+/**
+ * Detects and runs the project's checks concurrently (ADR-0005). Results keep
+ * the order test → type → lint. A check that cannot start or times out is
+ * recorded as a failure by its parser; a cancelled run throws.
+ */
+export async function runChecks(repoRoot: string, opts: RunChecksOptions = {}): Promise<PreCheckResult[]> {
   const detected = detectChecks(repoRoot);
   const parsers = selectParsers(detected.ecosystem);
-  const results: PreCheckResult[] = [];
+  const cfg = loadChecksConfig(opts.configRoot ?? repoRoot, { ci: opts.ci });
+  const pythonPath = opts.pythonPath ?? worktreeEnv(repoRoot).pythonPath;
 
-  const tasks: Array<{
+  const plan: Array<{
     kind: "test" | "type" | "lint";
     spec: NonNullable<ReturnType<typeof detectChecks>["test"]>;
     parse: (output: string, exitCode: number) => { passed: number; failed: number; total: number; coverage_pct?: number | null };
   }> = [];
+  if (detected.test) plan.push({ kind: "test", spec: detected.test, parse: parsers.test });
+  if (detected.type) plan.push({ kind: "type", spec: detected.type, parse: parsers.type });
+  if (detected.lint) plan.push({ kind: "lint", spec: detected.lint, parse: parsers.lint });
 
-  if (detected.test) tasks.push({ kind: "test", spec: detected.test, parse: parsers.test });
-  if (detected.type) tasks.push({ kind: "type", spec: detected.type, parse: parsers.type });
-  if (detected.lint) tasks.push({ kind: "lint", spec: detected.lint, parse: parsers.lint });
+  const leaders: Leader[] = [];
+  let aborted = false;
+  const results = await runPool(
+    plan.map((task) => async (signal: AbortSignal | undefined): Promise<PreCheckResult | null> => {
+      try {
+        const res = await runCommand(task.spec, repoRoot, cfg, signal, (l) => leaders.push(l), { pythonPath });
+        if (res.aborted) {
+          aborted = true;
+          return null;
+        }
+        const r = task.parse(res.output, res.exitCode);
+        return {
+          kind: task.kind,
+          passed: r.passed,
+          failed: r.failed,
+          total: r.total,
+          coverage_pct: r.coverage_pct ?? null,
+          runtime_ms: res.runtime_ms,
+          raw_output: res.output,
+        };
+      } catch (e) {
+        console.warn(pc.yellow(`  ⚠ ${task.kind} check failed: ${String(e)}`));
+        return null;
+      }
+    }),
+    { concurrency: cfg.concurrency ?? defaultConcurrency(os.availableParallelism()), signal: opts.signal }
+  );
 
-  for (const task of tasks) {
-    try {
-      const res = runCommand(task.spec, repoRoot);
-      const r = task.parse(res.output, res.exitCode);
-      results.push({
-        kind: task.kind,
-        passed: r.passed,
-        failed: r.failed,
-        total: r.total,
-        coverage_pct: r.coverage_pct ?? null,
-        runtime_ms: res.runtime_ms,
-        raw_output: res.output,
-      });
-    } catch (e) {
-      console.warn(pc.yellow(`  ⚠ ${task.kind} check failed: ${String(e)}`));
-    }
-  }
-
-  return results;
+  // One process snapshot for the whole batch (Windows), in the background.
+  void reapLeaders(leaders).catch(() => {});
+  if (aborted || opts.signal?.aborted) throw new ChecksAbortedError();
+  return results.filter((r): r is PreCheckResult => r !== null && r !== undefined);
 }
 
 function storeChecks(
@@ -117,10 +163,13 @@ function storeChecks(
   }
 }
 
-export function captureWatchPreBaseline(repoRoot: string): WatchPreBaseline {
+export async function captureWatchPreBaseline(
+  repoRoot: string,
+  opts: RunChecksOptions = {}
+): Promise<WatchPreBaseline> {
   const s0Sha = takeSnapshot(repoRoot);
   const headSha = currentHead(repoRoot);
-  const checkResults = runChecks(repoRoot);
+  const checkResults = await runChecks(repoRoot, opts);
   return { s0Sha, headSha, checkResults };
 }
 
@@ -141,12 +190,12 @@ export function openSessionFromPreBaseline(
   return { sessionId, s0Sha: pre.s0Sha };
 }
 
-export function captureBaseline(
+export async function captureBaseline(
   repoRoot: string,
   db: Db,
-  opts?: { agentName?: string | null; notes?: string | null; task?: string | null }
-): BaselineHandle {
-  const pre = captureWatchPreBaseline(repoRoot);
+  opts?: { agentName?: string | null; notes?: string | null; task?: string | null; signal?: AbortSignal }
+): Promise<BaselineHandle> {
+  const pre = await captureWatchPreBaseline(repoRoot, { signal: opts?.signal });
   const sessionId = insertSession(db, {
     repo_path: repoRoot,
     agent_name: opts?.agentName ?? null,
@@ -158,22 +207,53 @@ export function captureBaseline(
   return { sessionId, s0Sha: pre.s0Sha };
 }
 
-export function finalizeSession(
+/** The end state of a session, captured the moment it ended. */
+export interface SessionEndSnapshot {
+  s1Sha: string;
+  headSha: string;
+  endedAt: string;
+}
+
+export function snapshotSessionEnd(repoRoot: string): SessionEndSnapshot {
+  return { s1Sha: takeSnapshot(repoRoot), headSha: currentHead(repoRoot), endedAt: new Date().toISOString() };
+}
+
+export interface FinalizeOptions extends RunChecksOptions {
+  /** End state captured earlier (default: snapshot the tree now). */
+  snapshot?: SessionEndSnapshot;
+  /** Produces the final check results (default: run checks on the live tree). */
+  finalChecks?: (s1Sha: string) => Promise<PreCheckResult[]>;
+}
+
+/**
+ * Runs the checks against a commit (or snapshot) in a detached worktree, so
+ * the user's checkout is never touched. Configuration comes from `repoRoot`.
+ */
+export async function runChecksAt(repoRoot: string, sha: string, opts: RunChecksOptions = {}): Promise<PreCheckResult[]> {
+  let wtPath: string | null = null;
+  try {
+    wtPath = createWorktree(repoRoot, sha);
+    return await runChecks(wtPath, { configRoot: repoRoot, ...opts });
+  } finally {
+    if (wtPath) removeWorktree(repoRoot, wtPath);
+  }
+}
+
+export async function finalizeSession(
   repoRoot: string,
   db: Db,
   handle: BaselineHandle,
-  costOverride?: { tokensIn: number; tokensOut: number }
-): SessionFinalResult {
-  const s1Sha = takeSnapshot(repoRoot);
+  costOverride?: { tokensIn: number; tokensOut: number },
+  opts: FinalizeOptions = {}
+): Promise<SessionFinalResult> {
+  const { s1Sha, headSha, endedAt } = opts.snapshot ?? snapshotSessionEnd(repoRoot);
   const { filesChanged, linesAdded, linesRemoved, patch } = computeDiff(
     repoRoot,
     handle.s0Sha,
     s1Sha
   );
-  const headSha = currentHead(repoRoot);
-  const endedAt = new Date().toISOString();
 
-  const finalCheckResults = runChecks(repoRoot);
+  const finalCheckResults = opts.finalChecks ? await opts.finalChecks(s1Sha) : await runChecks(repoRoot, opts);
   storeChecks(db, handle.sessionId, finalCheckResults, "final");
 
   transaction(db, () => {
@@ -237,5 +317,6 @@ export function finalizeSession(
     regressions,
     baseline,
     final,
+    next: { s0Sha: s1Sha, headSha, checkResults: finalCheckResults },
   };
 }

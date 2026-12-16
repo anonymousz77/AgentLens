@@ -1,8 +1,7 @@
 import { execFileSync } from "node:child_process";
 import pc from "picocolors";
 import { bisectFirstBad } from "./bisect";
-import { createWorktree, removeWorktree } from "../ci/worktree";
-import { runChecks } from "../pipeline";
+import { runChecksAt } from "../pipeline";
 import type { Check, CheckKind } from "../types";
 import type { PreCheckResult } from "../pipeline";
 
@@ -18,7 +17,7 @@ export interface CommitInfo {
 
 export interface BisectDeps {
   enumerateCommits: (baseSha: string, finalSha: string) => string[];
-  runChecksAt: (sha: string) => PreCheckResult[];
+  runChecksAt: (sha: string) => PreCheckResult[] | Promise<PreCheckResult[]>;
   getCommitInfo: (sha: string) => CommitInfo;
 }
 
@@ -93,14 +92,8 @@ function realEnumerateCommits(
   return out ? out.split("\n").map((s) => s.trim()).filter(Boolean) : [];
 }
 
-function realRunChecksAt(sha: string, repoRoot: string): PreCheckResult[] {
-  let wtPath: string | null = null;
-  try {
-    wtPath = createWorktree(repoRoot, sha);
-    return runChecks(wtPath);
-  } finally {
-    if (wtPath) removeWorktree(repoRoot, wtPath);
-  }
+function realRunChecksAt(sha: string, repoRoot: string): Promise<PreCheckResult[]> {
+  return runChecksAt(repoRoot, sha);
 }
 
 function realGetCommitInfo(sha: string, repoRoot: string): CommitInfo {
@@ -138,13 +131,13 @@ export interface BisectSearchResult {
   candidates: string[];
 }
 
-export function runBisectSearch(
+export async function runBisectSearch(
   baseSha: string,
   finalSha: string,
   targetKind: CheckKind,
   retries: number,
   deps: BisectDeps
-): BisectSearchResult {
+): Promise<BisectSearchResult> {
   const intermediateShas = deps.enumerateCommits(baseSha, finalSha);
 
   if (intermediateShas.length === 0) {
@@ -171,7 +164,7 @@ export function runBisectSearch(
   // search converge on the wrong culprit when a build break is unrelated to the
   // tracked regression. Treating as GOOD would silently discard real regressions.
   // SKIP mirrors `git bisect skip` — we defer to a neighbor instead.
-  function probeSha(sha: string): boolean | null {
+  async function probeSha(sha: string): Promise<boolean | null> {
     if (probeCache.has(sha)) return probeCache.get(sha)!;
 
     const attempts = Math.max(1, retries);
@@ -180,7 +173,7 @@ export function runBisectSearch(
     for (let attempt = 0; attempt < attempts; attempt++) {
       let results: PreCheckResult[];
       try {
-        results = deps.runChecksAt(sha);
+        results = await deps.runChecksAt(sha);
         checksRun++;
         anySucceeded = true;
       } catch {
@@ -214,10 +207,10 @@ export function runBisectSearch(
   // isBad wrapper passed to bisectFirstBad. When a sha is unrunnable (SKIP),
   // substitute the nearest unresolved neighbor, preferring the higher index
   // (toward the "bad" side). This mirrors `git bisect skip`.
-  function isBad(index: number): boolean {
+  async function isBad(index: number): Promise<boolean> {
     resolvedIndices.add(index);
     const sha = candidates[index]!;
-    const result = probeSha(sha);
+    const result = await probeSha(sha);
 
     if (result !== null) return result;
 
@@ -229,7 +222,7 @@ export function runBisectSearch(
         if (resolvedIndices.has(neighbor)) continue;
         resolvedIndices.add(neighbor);
         const sha2 = candidates[neighbor]!;
-        const result2 = probeSha(sha2);
+        const result2 = await probeSha(sha2);
         if (result2 !== null) return result2;
         // That neighbor was also skipped — keep searching.
       }
@@ -240,7 +233,7 @@ export function runBisectSearch(
     return false;
   }
 
-  const firstBadIndex = bisectFirstBad(n, isBad);
+  const firstBadIndex = await bisectFirstBad(n, isBad);
 
   return {
     culpritIndex: firstBadIndex > 0 ? firstBadIndex : null,
@@ -346,7 +339,7 @@ export async function executeBisect(
   }
 
   const { culpritIndex, skippedShas, checksRun, candidates } =
-    runBisectSearch(baseSha, finalSha, target.kind, opts.retries, deps);
+    await runBisectSearch(baseSha, finalSha, target.kind, opts.retries, deps);
 
   const intermediateShas = candidates.slice(1); // strip base
   const commitsSearched = intermediateShas.length;

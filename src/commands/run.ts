@@ -12,7 +12,7 @@ export interface RunOptions {
   tokensOut?: number;
 }
 
-export function runAgentRun(cwd: string, command: string[], opts: RunOptions): void {
+export async function runAgentRun(cwd: string, command: string[], opts: RunOptions): Promise<void> {
   if (command.length === 0) {
     console.error(pc.red("No command provided. Usage: skry run --agent <name> -- <command...>"));
     process.exit(1);
@@ -28,7 +28,7 @@ export function runAgentRun(cwd: string, command: string[], opts: RunOptions): v
   const db = openDatabase(cwd);
 
   console.log(pc.dim("  capturing baseline..."));
-  const handle = captureBaseline(cwd, db, {
+  const handle = await captureBaseline(cwd, db, {
     agentName: opts.agent,
     task: opts.task ?? null,
     notes: null,
@@ -44,13 +44,16 @@ export function runAgentRun(cwd: string, command: string[], opts: RunOptions): v
       : undefined;
 
   let finalized = false;
-  function finalize(exitCode: number): void {
+  // While finalizing, Ctrl+C cancels the running checks (process trees are
+  // killed) and leaves the session unscored instead of half-written.
+  const finalizeAbort = new AbortController();
+  async function finalize(exitCode: number): Promise<void> {
     if (finalized) return;
     finalized = true;
 
     console.log(pc.dim("\n  finalizing session..."));
     try {
-      const result = finalizeSession(cwd, db, handle, costOverride);
+      const result = await finalizeSession(cwd, db, handle, costOverride, { signal: finalizeAbort.signal });
       db.close();
 
       const sid = pc.cyan("#" + handle.sessionId.slice(0, 8));
@@ -100,14 +103,16 @@ export function runAgentRun(cwd: string, command: string[], opts: RunOptions): v
   // Suppress the default SIGINT handler so we can finalize before exiting.
   // The child (in the same console session) will also receive Ctrl+C, exit,
   // and fire the 'close' event which triggers finalize.
-  process.on("SIGINT", () => {});
+  process.on("SIGINT", () => {
+    if (finalized) finalizeAbort.abort();
+  });
 
   child.on("error", (err) => {
     console.error(pc.red(`\nFailed to spawn command: ${err.message}`));
-    finalize(1);
+    void finalize(1);
   });
 
   child.on("close", (code) => {
-    finalize(code ?? 1);
+    void finalize(code ?? 1);
   });
 }

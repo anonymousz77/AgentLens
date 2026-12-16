@@ -6,7 +6,7 @@ function sendJson(res: http.ServerResponse, status: number, data: unknown): void
   const body = JSON.stringify(data);
   res.writeHead(status, {
     "Content-Type": "application/json",
-    "Access-Control-Allow-Origin": "*",
+    "X-Content-Type-Options": "nosniff",
     "Cache-Control": "no-cache",
     "Content-Length": Buffer.byteLength(body),
   });

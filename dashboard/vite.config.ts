@@ -11,7 +11,9 @@ export default defineConfig(({ mode }) => ({
   },
   server: {
     proxy: {
-      "/api": "http://localhost:4319",
+      // changeOrigin rewrites Host to the target, which the CLI's DNS-rebinding
+      // guard requires (it only answers Host: localhost:<its own port>).
+      "/api": { target: "http://localhost:4319", changeOrigin: true },
     },
   },
 }));
