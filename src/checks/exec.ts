@@ -24,8 +24,9 @@ export interface ExecOptions {
   /** Optional argv prefix that wraps the command (OS sandbox launcher). */
   wrapper?: readonly string[];
   /**
-   * Hand the finished leader to the caller instead of reaping its leftovers
-   * now; the caller reaps a whole batch with one snapshot (see reapLeaders).
+   * Windows: hand the finished leader to the caller instead of reaping its
+   * leftovers now; the caller reaps a whole batch with one process snapshot
+   * (see reapLeaders). Ignored on POSIX, where the group is reaped at once.
    */
   deferReap?: (leader: Leader) => void;
 }
@@ -323,11 +324,9 @@ export interface Leader {
  * (Windows) — `runChecks` uses this once per batch instead of once per check.
  */
 export async function reapLeaders(leaders: readonly Leader[]): Promise<void> {
-  if (leaders.length === 0) return;
-  if (process.platform !== "win32") {
-    for (const l of leaders) signalGroup(l.pid, "SIGKILL");
-    return;
-  }
+  // POSIX groups are reaped the moment their leader closes (execCheck never
+  // defers them): signalling a group later could hit a reused process group ID.
+  if (leaders.length === 0 || process.platform !== "win32") return;
   const snapshot = await windowsProcessSnapshot();
   for (const l of leaders) for (const d of descendantsOf(snapshot, l.pid, l.start)) await taskkill(d);
 }
@@ -335,8 +334,22 @@ export async function reapLeaders(leaders: readonly Leader[]): Promise<void> {
 // ─── Live checks: cleaned up when Skry itself is interrupted or exits ───────
 
 const live = new Map<number, number>(); // leader pid → start time
-/** Aborts every running check when Skry receives SIGINT/SIGTERM/SIGHUP. */
-const processAbort = new AbortController();
+/**
+ * Cancels the checks running right now. Replaced after each use, so a
+ * cancellation never leaks into checks started later.
+ */
+let processAbort = new AbortController();
+
+/**
+ * Cancels every check that is running now (checks run in their own process
+ * group on POSIX, so the terminal's Ctrl+C does not reach them). Commands
+ * that handle SIGINT themselves call this when they decide to stop checks.
+ */
+export function cancelRunningChecks(): void {
+  const current = processAbort;
+  processAbort = new AbortController();
+  current.abort();
+}
 let lifecycleInstalled = false;
 
 function installLifecycleHandlers(): void {
@@ -358,11 +371,13 @@ function installLifecycleHandlers(): void {
   const codes: Record<string, number> = { SIGINT: 130, SIGTERM: 143, SIGHUP: 129 };
   for (const sig of ["SIGINT", "SIGTERM", "SIGHUP"] as const) {
     process.on(sig, () => {
-      // Checks run in their own process group on POSIX, so the terminal's
-      // Ctrl+C does not reach them: forward it as a cancellation.
-      if (live.size > 0) processAbort.abort();
-      // Keep Node's default "exit on signal" when no one else handles it.
-      if (process.listenerCount(sig) === 1) process.exit(codes[sig]);
+      // A command that handles the signal itself (`skry watch` finishing its
+      // open session, `skry run` finalizing) decides what happens to running
+      // checks, via its own AbortSignal or cancelRunningChecks().
+      if (process.listenerCount(sig) > 1) return;
+      // Otherwise keep Node's default "exit on signal"; the 'exit' handler
+      // above kills every live check tree.
+      process.exit(codes[sig]);
     });
   }
 }
@@ -412,6 +427,7 @@ export function execCheck(spec: CommandSpec, opts: ExecOptions): Promise<ExecRes
   const [cmd, ...args] = argv as [string, ...string[]];
 
   return new Promise<ExecResult>((resolve) => {
+    const lifecycle = processAbort.signal; // the cancellation in force when this check starts
     let timedOut = false;
     let aborted = false;
     let settled = false;
@@ -427,7 +443,7 @@ export function execCheck(spec: CommandSpec, opts: ExecOptions): Promise<ExecRes
       if (straggler !== undefined) clearTimeout(straggler);
       if (onAbort !== undefined) {
         opts.signal?.removeEventListener("abort", onAbort);
-        processAbort.signal.removeEventListener("abort", onAbort);
+        lifecycle.removeEventListener("abort", onAbort);
       }
       if (child_pid !== undefined) live.delete(child_pid);
       resolve({
@@ -442,7 +458,7 @@ export function execCheck(spec: CommandSpec, opts: ExecOptions): Promise<ExecRes
     };
 
     let child_pid: number | undefined;
-    if (opts.signal?.aborted || processAbort.signal.aborted) {
+    if (opts.signal?.aborted || lifecycle.aborted) {
       aborted = true;
       finish(130);
       return;
@@ -496,7 +512,7 @@ export function execCheck(spec: CommandSpec, opts: ExecOptions): Promise<ExecRes
       terminate();
     }, timeoutMs);
     opts.signal?.addEventListener("abort", onAbort, { once: true });
-    processAbort.signal.addEventListener("abort", onAbort, { once: true });
+    lifecycle.addEventListener("abort", onAbort, { once: true });
 
     child.stdout?.on("data", (c: Buffer) => buffer.push(c));
     child.stderr?.on("data", (c: Buffer) => buffer.push(c));
@@ -515,7 +531,8 @@ export function execCheck(spec: CommandSpec, opts: ExecOptions): Promise<ExecRes
     });
     child.on("close", (code, signal) => {
       if (pid !== undefined) {
-        if (opts.deferReap) opts.deferReap({ pid, start });
+        // Windows batches its (slow) process snapshot; POSIX reaps the group now.
+        if (opts.deferReap && process.platform === "win32") opts.deferReap({ pid, start });
         else cleanup = reapLeftovers(pid, start).catch(() => {});
       }
       finish(code ?? (signal ? 128 : 1));

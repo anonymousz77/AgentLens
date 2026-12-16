@@ -5,6 +5,7 @@ import { describe, expect, it, vi } from "vitest";
 import { buildCheckEnv } from "./env";
 import {
   TailBuffer,
+  cancelRunningChecks,
   descendantsOf,
   execCheck,
   isOutsideDir,
@@ -446,5 +447,48 @@ describe("runPool", () => {
     expect(defaultConcurrency(2)).toBe(1);
     expect(defaultConcurrency(4)).toBe(3);
     expect(defaultConcurrency(16)).toBe(3);
+  });
+});
+
+describe("execCheck — Skry's own signals", () => {
+  it("leaves running checks alone when a command handles SIGINT itself, until it cancels them", async () => {
+    const owner = () => {};
+    process.on("SIGINT", owner); // e.g. `skry watch` finishing its open session
+    try {
+      const running = execCheck(script("setTimeout(() => process.exit(0), 1500)"), { cwd, env, killGraceMs: 200 });
+      await new Promise((r) => setTimeout(r, 200));
+      process.emit("SIGINT");
+      const r = await running;
+      expect(r.aborted).toBe(false);
+      expect(r.exitCode).toBe(0);
+
+      const second = execCheck(script("setInterval(() => {}, 1000)"), { cwd, env, killGraceMs: 200 });
+      await new Promise((r) => setTimeout(r, 200));
+      cancelRunningChecks();
+      expect((await second).aborted).toBe(true);
+
+      // Cancellation is not sticky: later checks run normally.
+      const third = await execCheck(script("process.exit(0)"), { cwd, env });
+      expect(third.aborted).toBe(false);
+      expect(third.exitCode).toBe(0);
+    } finally {
+      process.off("SIGINT", owner);
+    }
+  });
+
+  it.runIf(process.platform !== "win32")(
+    "reaps a POSIX process group as soon as its leader closes, never deferred to a batch",
+    async () => {
+      const deferReap = vi.fn();
+      const r = await execCheck(script("process.exit(0)"), { cwd, env, deferReap });
+      expect(r.exitCode).toBe(0);
+      expect(deferReap).not.toHaveBeenCalled();
+    }
+  );
+
+  it.runIf(process.platform === "win32")("defers Windows reaping to the batch when asked", async () => {
+    const deferReap = vi.fn();
+    await execCheck(script("process.exit(0)"), { cwd, env, deferReap });
+    expect(deferReap).toHaveBeenCalledTimes(1);
   });
 });
