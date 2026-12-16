@@ -153,6 +153,24 @@ describe("toolchainFingerprint", () => {
     }
   });
 
+  it("hashes a worktree's linked .venv like the checkout's own, and treats the checkout's sources as in-repo", () => {
+    const main = path.join(tmp, "main");
+    const wt = path.join(tmp, "wt");
+    const site = path.join(main, ".venv", "lib", "python3.12", "site-packages");
+    fs.mkdirSync(site, { recursive: true });
+    fs.mkdirSync(path.join(main, "src"), { recursive: true });
+    fs.writeFileSync(path.join(main, "src", "app.py"), "X = 1\n");
+    fs.writeFileSync(path.join(site, "__editable__.app-0.1.pth"), `${path.join(main, "src")}\n`);
+    fs.mkdirSync(wt);
+    fs.symlinkSync(path.join(main, ".venv"), path.join(wt, ".venv"), "junction");
+    const inMain = toolchainFingerprint(main, { executables: [] });
+    const inWorktree = toolchainFingerprint(wt, { executables: [], repoRoots: [main] });
+    expect(inWorktree).toBe(inMain);
+    // Editing the main checkout does not change what a worktree run is keyed on.
+    fs.writeFileSync(path.join(main, "src", "app.py"), "X = 2\n");
+    expect(toolchainFingerprint(wt, { executables: [], repoRoots: [main] })).toBe(inWorktree);
+  });
+
   it("sees installed Python distributions", () => {
     const site = path.join(tmp, ".venv", "lib", "python3.12", "site-packages");
     fs.mkdirSync(site, { recursive: true });

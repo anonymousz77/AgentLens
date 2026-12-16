@@ -141,9 +141,13 @@ export async function runChecks(repoRoot: string, opts: RunChecksOptions = {}): 
   const isolated = opts.ci !== undefined || cacheDisabled();
   const scratch = fs.mkdtempSync(path.join(os.tmpdir(), "skry-run-"));
   const cacheRoot = opts.configRoot ?? repoRoot;
-  const toolMode: ToolCacheMode = isolated
-    ? { kind: "isolated", scratch }
-    : { kind: "local", dir: path.join(repoCacheDir(cacheRoot), "tools"), scratch };
+  // A temporary worktree (bisect, snapshot re-checks) gets a fresh tool cache:
+  // its random path would otherwise leave a new tsbuildinfo behind per run.
+  const inWorktree = path.resolve(repoRoot) !== path.resolve(cacheRoot);
+  const toolMode: ToolCacheMode =
+    isolated || inWorktree
+      ? { kind: "isolated", scratch }
+      : { kind: "local", dir: path.join(repoCacheDir(cacheRoot), "tools"), scratch };
 
   // A broken cache must never break a check run: every cache step falls back
   // to running (and returning) the checks without it.
@@ -174,6 +178,7 @@ export async function runChecks(repoRoot: string, opts: RunChecksOptions = {}): 
       const toolchain = toolchainFingerprint(repoRoot, {
         executables: [task.spec.cmd, "node"].map((c) => resolveTrustedExecutable(c, { cwd: repoRoot, env })),
         sitePackages,
+        repoRoots: [cacheRoot],
       });
       return cacheKey({ tree, kind: task.kind, argv: [task.spec.cmd, ...task.spec.args], toolchain, env });
     } catch (e) {
@@ -193,6 +198,7 @@ export async function runChecks(repoRoot: string, opts: RunChecksOptions = {}): 
 
   const fresh: Array<{ key: string; kind: string; run: CachedRun }> = [];
   const leaders: Leader[] = [];
+  let reaped: Promise<unknown> = Promise.resolve();
   let aborted = false;
   try {
     const results = await runPool(
@@ -234,7 +240,7 @@ export async function runChecks(repoRoot: string, opts: RunChecksOptions = {}): 
     );
 
     // One process snapshot for the whole batch (Windows), in the background.
-    void reapLeaders(leaders).catch(() => {});
+    reaped = reapLeaders(leaders).catch(() => {});
     if (aborted || opts.signal?.aborted) throw new ChecksAbortedError();
 
     // Record fresh results only if the tree is still the one they describe:
@@ -254,7 +260,29 @@ export async function runChecks(repoRoot: string, opts: RunChecksOptions = {}): 
     return results.filter((r): r is PreCheckResult => r !== null && r !== undefined);
   } finally {
     cache?.close();
-    fs.rmSync(scratch, { recursive: true, force: true });
+    removeScratch(scratch, reaped);
+  }
+}
+
+/**
+ * Deletes a run's scratch directory without ever failing the run: a check
+ * that timed out may still hold files there (Windows) until it is reaped, so
+ * a failed attempt is retried once the processes are gone.
+ */
+function removeScratch(dir: string, reaped: Promise<unknown>): void {
+  const remove = (): boolean => {
+    try {
+      fs.rmSync(dir, { recursive: true, force: true });
+      return true;
+    } catch {
+      return false;
+    }
+  };
+  if (!remove()) {
+    void reaped.then(() => {
+      // Still busy: it stays in the OS temp directory.
+      remove();
+    });
   }
 }
 

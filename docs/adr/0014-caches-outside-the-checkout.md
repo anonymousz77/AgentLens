@@ -49,8 +49,9 @@ A review of the trust boundaries found two problems:
   settings (see Consequences).
 - In CI every `.skry/config.json` setting (scoring weights, the gate's
   `min_score`, check timeouts) comes from the base commit, never the PR. A
-  build without a base (a push) uses the config committed at HEAD, never
-  uncommitted edits; if a base was given but cannot be resolved (a shallow
+  build without a base uses the config committed at HEAD only when it is a
+  build of pushed commits (or a local run), never uncommitted edits, and the
+  defaults otherwise; if a base was given but cannot be resolved (a shallow
   clone), the defaults apply and `skry ci` says so.
 - Incremental lint is delegated to the tools: Ruff's own cache (relocated as
   above). ESLint is cached at tree level only.
@@ -67,8 +68,10 @@ A review of the trust boundaries found two problems:
   results, but so can a PR that changes `"test"` to print a passing summary.
   Skry's CI score is therefore a measurement of honest changes, not a defense
   against a PR that rewrites how it is tested; review changes to test
-  scripts and test config as you would any other code. What Skry does
-  guarantee is that nothing *it* stores, nor any setting it scores with, can
+  scripts and test config as you would any other code. The same goes for
+  the workflow file, which a `pull_request` build runs from the PR, and the
+  `--min-score` / `--no-fail` flags it passes. What Skry guarantees is that
+  nothing *it* stores, and no setting it reads from `.skry/config.json`, can
   be supplied by the PR.
 - A flaky failure stays cached for its tree. Bisect retries bypass the cache
   for every attempt after the first.

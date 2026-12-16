@@ -166,6 +166,20 @@ describe("check result cache (ADR-0006)", () => {
     }
   });
 
+  it("does not fail a finished run when its scratch directory cannot be deleted yet", async () => {
+    const realRm = fs.rmSync;
+    const rm = vi.spyOn(fs, "rmSync").mockImplementation((p, o) => {
+      if (String(p).includes("skry-run-")) throw Object.assign(new Error("EBUSY: resource busy or locked"), { code: "EBUSY" });
+      return realRm(p, o);
+    });
+    try {
+      const results = await runChecks(repo, { cacheAt: takeSnapshot(repo) });
+      expect(results[0]).toMatchObject({ kind: "test", passed: 2 });
+    } finally {
+      rm.mockRestore();
+    }
+  });
+
   it("is bypassed with SKRY_NO_CACHE (--no-cache)", async () => {
     process.env["SKRY_NO_CACHE"] = "1";
     const s0 = takeSnapshot(repo);

@@ -258,15 +258,16 @@ function externalTreeSignature(dir: string): string {
  * under a node_modules or site-packages directory) are covered by the
  * install markers instead.
  */
-function externalSourceRoots(root: string, sitePackages: readonly string[]): string[] {
-  const realRoot = realpathOrNull(root) ?? path.resolve(root);
+function externalSourceRoots(roots: readonly string[], sitePackages: readonly string[]): string[] {
+  const [root] = roots as [string];
+  const realRoots = roots.map((r) => realpathOrNull(r) ?? path.resolve(r));
   const realSites = sitePackages.map((s) => realpathOrNull(s) ?? path.resolve(s));
   const managed = (p: string) =>
     p.split(path.sep).includes("node_modules") || realSites.some((s) => isWithin(p, s));
   const out = new Set<string>();
   const consider = (p: string) => {
     const real = realpathOrNull(p);
-    if (real !== null && !isWithin(real, realRoot) && !managed(real)) out.add(real);
+    if (real !== null && !realRoots.some((r) => isWithin(real, r)) && !managed(real)) out.add(real);
   };
   const nm = path.join(root, "node_modules");
   for (const name of sortedNames(nm)) {
@@ -293,7 +294,12 @@ function externalSourceRoots(root: string, sitePackages: readonly string[]): str
  */
 export function toolchainFingerprint(
   root: string,
-  opts: { executables: ReadonlyArray<string | null>; sitePackages?: readonly string[] }
+  opts: {
+    executables: ReadonlyArray<string | null>;
+    sitePackages?: readonly string[];
+    /** Other checkouts of the same repository (the main checkout of a worktree): their sources count as in-repo. */
+    repoRoots?: readonly string[];
+  }
 ): string {
   const h = crypto.createHash("sha256");
   for (const exe of opts.executables) h.update(`exe:${exe ?? "-"}:${exe ? statSig(exe) : "-"}\n`);
@@ -301,8 +307,12 @@ export function toolchainFingerprint(
   for (const marker of NODE_INSTALL_MARKERS) h.update(`nm:${marker}:${fileHash(path.join(nm, marker))}\n`);
   h.update(`nm-top:${sortedNames(nm).join(",")}\n`);
   const sites = [...VENV_DIRS.flatMap((v) => venvSitePackages(path.join(root, v))), ...(opts.sitePackages ?? [])];
-  for (const site of sites) h.update(`site:${site}:${sortedNames(site).join(",")}\n`);
-  for (const ext of externalSourceRoots(root, sites)) h.update(`external:${ext}:${externalTreeSignature(ext)}\n`);
+  // Real paths: a worktree's linked .venv must hash like the checkout's own.
+  const realSites = [...new Set(sites.map((s) => realpathOrNull(s) ?? path.resolve(s)))].sort();
+  for (const site of realSites) h.update(`site:${site}:${sortedNames(site).join(",")}\n`);
+  for (const ext of externalSourceRoots([root, ...(opts.repoRoots ?? [])], sites)) {
+    h.update(`external:${ext}:${externalTreeSignature(ext)}\n`);
+  }
   for (const name of sortedNames(root).filter((n) => ENV_FILE.test(n))) {
     h.update(`envfile:${name}:${fileHash(path.join(root, name))}\n`);
   }

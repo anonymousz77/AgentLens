@@ -12,7 +12,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CheckCache, repoCacheDir } from "../checks/cache";
 import { loadCiConfig, loadScoringConfig } from "../config";
 import { runChecks } from "../pipeline";
-import { scorePR } from "./scorePR";
+import { scorePR, trustsHeadConfig } from "./scorePR";
 
 vi.setConfig({ testTimeout: 120_000, hookTimeout: 60_000 });
 
@@ -26,12 +26,16 @@ const testScript = (passed: number, failed: number) =>
   `console.log("Tests  ${passed} passed${failed ? ` | ${failed} failed` : ""} (${passed + failed})"); process.exit(${failed ? 1 : 0});\n`;
 
 beforeEach(() => {
-  for (const k of ["CI", "GITHUB_ACTIONS", "SKRY_NO_CACHE", "SKRY_CACHE_DIR", "GITHUB_BASE_REF"]) saved[k] = process.env[k];
+  for (const k of ["CI", "GITHUB_ACTIONS", "SKRY_NO_CACHE", "SKRY_CACHE_DIR", "GITHUB_BASE_REF", "GITHUB_EVENT_NAME", "CI_PIPELINE_SOURCE"]) {
+    saved[k] = process.env[k];
+  }
   // Local mode for the parts of this test that use the cache on purpose.
   delete process.env["CI"];
   delete process.env["GITHUB_ACTIONS"];
   delete process.env["SKRY_NO_CACHE"];
   delete process.env["GITHUB_BASE_REF"];
+  delete process.env["GITHUB_EVENT_NAME"];
+  delete process.env["CI_PIPELINE_SOURCE"];
   tmp = fs.mkdtempSync(path.join(os.tmpdir(), "skry-poison-"));
   process.env["SKRY_CACHE_DIR"] = path.join(tmp, "cache");
   repo = path.join(tmp, "repo");
@@ -125,6 +129,37 @@ describe("CI cannot be poisoned by the pull request", () => {
     expect(push.configSha).toBe(git("rev-parse", "HEAD"));
     expect(loadCiConfig(repo, { ci: { baseSha: push.configSha } }).min_score).toBe(90);
     expect(loadScoringConfig(repo, { ci: { baseSha: push.configSha } }).new_failure_penalty).toBe(30);
+  });
+
+  it("without a base in a CI build that may be a pull request, ignores the repository config", async () => {
+    fs.mkdirSync(path.join(repo, ".skry"), { recursive: true });
+    fs.writeFileSync(path.join(repo, ".skry", "config.json"), JSON.stringify({ ci: { min_score: 0 } }));
+    git("add", "-f", ".skry/config.json");
+    git("commit", "-qm", "pr: lower the gate");
+    process.env["CI"] = "true";
+    process.env["GITLAB_CI"] = "true";
+    process.env["CI_PIPELINE_SOURCE"] = "merge_request_event";
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      const mr = await scorePR(repo, {});
+      expect(mr.configSha).toBeUndefined();
+      expect(loadCiConfig(repo, { ci: { baseSha: mr.configSha } }).min_score).toBe(70);
+      expect(warn).toHaveBeenCalledWith(expect.stringContaining("repository config ignored"));
+    } finally {
+      warn.mockRestore();
+      delete process.env["GITLAB_CI"];
+    }
+  });
+
+  it("trusts HEAD's config only locally and for builds of pushed commits", () => {
+    expect(trustsHeadConfig({})).toBe(true);
+    expect(trustsHeadConfig({ CI: "true", GITHUB_EVENT_NAME: "push" })).toBe(true);
+    expect(trustsHeadConfig({ CI: "true", GITHUB_EVENT_NAME: "schedule" })).toBe(true);
+    expect(trustsHeadConfig({ CI: "true", GITHUB_EVENT_NAME: "pull_request" })).toBe(false);
+    expect(trustsHeadConfig({ CI: "true", GITHUB_EVENT_NAME: "merge_group" })).toBe(false);
+    expect(trustsHeadConfig({ CI: "true", CI_PIPELINE_SOURCE: "push" })).toBe(true);
+    expect(trustsHeadConfig({ CI: "true", CI_PIPELINE_SOURCE: "merge_request_event" })).toBe(false);
+    expect(trustsHeadConfig({ CI: "true" })).toBe(false);
   });
 
   it("falls back to defaults, and says so, when the base cannot be resolved", async () => {

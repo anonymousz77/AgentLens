@@ -204,7 +204,15 @@ export async function scorePR(repoRoot: string, opts: ScorePROptions = {}): Prom
     }
   } else {
     // ── CLEAN MODE ─────────────────────────────────────────────────────────
-    configSha = headCommit(repoRoot);
+    if (trustsHeadConfig()) {
+      configSha = headCommit(repoRoot);
+    } else {
+      console.warn(
+        pc.yellow(
+          "skry ci: no base ref, and this build may be a pull request: repository config ignored, scoring and gate use the defaults. Pass --base <ref> to score against the base commit's config."
+        )
+      );
+    }
     finalChecks = await runner(repoRoot);
     baselineChecks = synthesizeBaseline(finalChecks);
     patch = getLastCommitDiff(repoRoot);
@@ -227,6 +235,21 @@ export async function scorePR(repoRoot: string, opts: ScorePROptions = {}): Prom
     ...(ciBaseSha !== undefined ? { baseSha: ciBaseSha } : {}),
     ...(configSha !== undefined ? { configSha } : {}),
   };
+}
+
+/**
+ * Whether HEAD's committed config may be used when there is no base: only on
+ * the developer's own machine or for builds of pushed commits (push,
+ * schedule, manual), never for a build that may be running a pull request.
+ */
+export function trustsHeadConfig(env: NodeJS.ProcessEnv = process.env): boolean {
+  const set = (v: string | undefined) => v !== undefined && v !== "" && v !== "0" && v.toLowerCase() !== "false";
+  if (!set(env["CI"]) && !set(env["GITHUB_ACTIONS"])) return true;
+  const github = env["GITHUB_EVENT_NAME"];
+  if (github !== undefined) return ["push", "schedule", "workflow_dispatch"].includes(github);
+  const gitlab = env["CI_PIPELINE_SOURCE"];
+  if (gitlab !== undefined) return ["push", "schedule", "web"].includes(gitlab);
+  return false;
 }
 
 function headCommit(repoRoot: string): string | undefined {

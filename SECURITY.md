@@ -66,9 +66,12 @@ In CI the checkout *is* the pull request. Skry splits what it reads:
 | Comes from the base commit (trusted once merged) | Comes from the PR head (untrusted) |
 |---|---|
 | Every `.skry/config.json` setting (`git show <base>:.skry/config.json`): the check-environment allow-list, scoring weights, the gate's `min_score`, timeouts and concurrency | The code under test and the detected test/type/lint commands (including `package.json` scripts) |
+| | The workflow file itself and the flags it passes (`--min-score`, `--no-fail`): a `pull_request` build runs the PR's copy |
 
-Without a base (a push build) the settings come from the config committed at
-HEAD, never from uncommitted edits. If a base is given but cannot be resolved
+Without a base, the settings come from the config committed at HEAD only for
+builds of pushed commits (GitHub `push`, `schedule`, `workflow_dispatch`;
+GitLab `push`, `schedule`, `web`) and local runs; any other CI build without a
+base might be a pull request, so the defaults apply and `skry ci` warns. If a base is given but cannot be resolved
 (a shallow clone), the defaults apply and `skry ci` prints a warning; check
 out with `fetch-depth: 0`.
 
