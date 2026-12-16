@@ -3,8 +3,8 @@ import type { PreCheckResult } from "../pipeline";
 export interface SnapshotCheckerDeps {
   /** Number of file events seen so far (monotonic). */
   events: () => number;
-  /** Runs the checks on the live working tree. */
-  runLive: () => Promise<PreCheckResult[]>;
+  /** Runs the checks on the live working tree, whose state was snapshotted as `sha`. */
+  runLive: (sha: string) => Promise<PreCheckResult[]>;
   /** Runs the checks on a snapshot commit, in a detached worktree. */
   runAtSnapshot: (sha: string) => Promise<PreCheckResult[]>;
   /** Waits long enough for the file watcher to report writes that just finished. */
@@ -23,7 +23,7 @@ export interface SnapshotCheckerDeps {
 export function snapshotChecker(deps: SnapshotCheckerDeps) {
   return async (sha: string, mark: number): Promise<PreCheckResult[]> => {
     if (deps.events() === mark) {
-      const live = await deps.runLive();
+      const live = await deps.runLive(sha);
       await deps.settle();
       if (deps.events() === mark) return live;
     }

@@ -16,10 +16,22 @@ import { loadChecksConfig, loadScoringConfig, loadCostConfig } from "./config";
 import { computeScore } from "./scoring/score";
 import { detectRegressions } from "./scoring/regressions";
 import { detectChecks } from "./checks/detect";
-import { runCommand } from "./checks/run";
 import { defaultConcurrency, runPool } from "./checks/pool";
-import { reapLeaders, type Leader } from "./checks/exec";
-import { createWorktree, removeWorktree, worktreeEnv } from "./ci/worktree";
+import { reapLeaders, resolveTrustedExecutable, type Leader } from "./checks/exec";
+import { checkEnv, runCommand } from "./checks/run";
+import {
+  cacheDisabled,
+  cacheKey,
+  openCheckCache,
+  repoCacheDir,
+  toolchainFingerprint,
+  type CachedRun,
+} from "./checks/cache";
+import { withToolCachePolicy, type ToolCacheMode } from "./checks/toolCaches";
+import { createWorktree, pythonSitePackages, removeWorktree, worktreeEnv } from "./ci/worktree";
+import { execFileSync } from "node:child_process";
+import fs from "node:fs";
+import path from "node:path";
 import os from "node:os";
 import { selectParsers } from "./checks/parsers/index";
 import { resolveCost } from "./run/wiring";
@@ -36,6 +48,8 @@ export interface PreCheckResult {
   coverage_pct: number | null;
   runtime_ms: number; // always populated from runCommand
   raw_output: string; // always populated from runCommand
+  /** True when the result came from the check cache (ADR-0006) instead of a run. */
+  cached?: boolean;
 }
 
 export interface WatchPreBaseline {
@@ -78,6 +92,13 @@ export interface RunChecksOptions {
   ci?: { baseSha?: string };
   /** Import roots put first on PYTHONPATH (default: the worktree's, see worktreeEnv). */
   pythonPath?: readonly string[];
+  /**
+   * Commit or snapshot whose tree is being checked. Enables the result cache
+   * (ADR-0006); results are stored only if the tree is unchanged after the run.
+   */
+  cacheAt?: string;
+  /** Reuse cached results (default true); false still records fresh ones. */
+  cacheRead?: boolean;
 }
 
 /** Thrown when a check run is cancelled; sessions are not scored then. */
@@ -108,38 +129,96 @@ export async function runChecks(repoRoot: string, opts: RunChecksOptions = {}): 
   if (detected.type) plan.push({ kind: "type", spec: detected.type, parse: parsers.type });
   if (detected.lint) plan.push({ kind: "lint", spec: detected.lint, parse: parsers.lint });
 
+  // Tool caches never come from the checkout (ADR-0014); in CI or with
+  // --no-cache nothing from an earlier run is read at all.
+  const isolated = opts.ci !== undefined || cacheDisabled();
+  const scratch = fs.mkdtempSync(path.join(os.tmpdir(), "skry-run-"));
+  const cacheRoot = opts.configRoot ?? repoRoot;
+  const toolMode: ToolCacheMode = isolated
+    ? { kind: "isolated", scratch }
+    : { kind: "local", dir: path.join(repoCacheDir(cacheRoot), "tools"), scratch };
+
+  const cache = !isolated && opts.cacheAt ? openCheckCache(cacheRoot) : null;
+  const tree = cache && opts.cacheAt ? treeOf(repoRoot, opts.cacheAt) : null;
+  // Keyed without worktree import roots: they follow from the tree and the
+  // installed packages, and their random worktree path would defeat reuse.
+  const { env } = checkEnv(cfg);
+  const keyOf = (task: (typeof plan)[number]): string | null => {
+    if (tree === null) return null;
+    const sitePackages = detected.ecosystem === "python" ? pythonSitePackages(cacheRoot) : [];
+    const toolchain = toolchainFingerprint(repoRoot, {
+      executables: [task.spec.cmd, "node"].map((c) => resolveTrustedExecutable(c, { cwd: repoRoot, env })),
+      sitePackages,
+    });
+    return cacheKey({ tree, kind: task.kind, argv: [task.spec.cmd, ...task.spec.args], toolchain, env });
+  };
+
+  const fresh: Array<{ key: string; kind: string; run: CachedRun }> = [];
   const leaders: Leader[] = [];
   let aborted = false;
-  const results = await runPool(
-    plan.map((task) => async (signal: AbortSignal | undefined): Promise<PreCheckResult | null> => {
-      try {
-        const res = await runCommand(task.spec, repoRoot, cfg, signal, (l) => leaders.push(l), { pythonPath });
-        if (res.aborted) {
-          aborted = true;
+  try {
+    const results = await runPool(
+      plan.map((task) => async (signal: AbortSignal | undefined): Promise<PreCheckResult | null> => {
+        try {
+          const key = keyOf(task);
+          const hit = key !== null && opts.cacheRead !== false ? cache?.get(key) ?? null : null;
+          let run: CachedRun;
+          if (hit !== null) {
+            run = hit;
+          } else {
+            const spec = withToolCachePolicy(task.spec, toolMode, repoRoot);
+            const res = await runCommand(spec, repoRoot, cfg, signal, (l) => leaders.push(l), { pythonPath });
+            if (res.aborted) {
+              aborted = true;
+              return null;
+            }
+            run = { exitCode: res.exitCode, output: res.output, runtime_ms: res.runtime_ms };
+            // A timeout or a missing tool says more about the machine than the tree.
+            if (key !== null && !res.timedOut && res.exitCode !== 127) fresh.push({ key, kind: task.kind, run });
+          }
+          const r = task.parse(run.output, run.exitCode);
+          return {
+            kind: task.kind,
+            passed: r.passed,
+            failed: r.failed,
+            total: r.total,
+            coverage_pct: r.coverage_pct ?? null,
+            runtime_ms: run.runtime_ms,
+            raw_output: run.output,
+            ...(hit !== null ? { cached: true } : {}),
+          };
+        } catch (e) {
+          console.warn(pc.yellow(`  ⚠ ${task.kind} check failed: ${String(e)}`));
           return null;
         }
-        const r = task.parse(res.output, res.exitCode);
-        return {
-          kind: task.kind,
-          passed: r.passed,
-          failed: r.failed,
-          total: r.total,
-          coverage_pct: r.coverage_pct ?? null,
-          runtime_ms: res.runtime_ms,
-          raw_output: res.output,
-        };
-      } catch (e) {
-        console.warn(pc.yellow(`  ⚠ ${task.kind} check failed: ${String(e)}`));
-        return null;
-      }
-    }),
-    { concurrency: cfg.concurrency ?? defaultConcurrency(os.availableParallelism()), signal: opts.signal }
-  );
+      }),
+      { concurrency: cfg.concurrency ?? defaultConcurrency(os.availableParallelism()), signal: opts.signal }
+    );
 
-  // One process snapshot for the whole batch (Windows), in the background.
-  void reapLeaders(leaders).catch(() => {});
-  if (aborted || opts.signal?.aborted) throw new ChecksAbortedError();
-  return results.filter((r): r is PreCheckResult => r !== null && r !== undefined);
+    // One process snapshot for the whole batch (Windows), in the background.
+    void reapLeaders(leaders).catch(() => {});
+    if (aborted || opts.signal?.aborted) throw new ChecksAbortedError();
+
+    // Record fresh results only if the tree is still the one they describe:
+    // files edited during the run (an agent still working, a check that
+    // rewrites files) make them unreliable for this key.
+    if (cache && tree !== null && fresh.length > 0 && treeOf(repoRoot, takeSnapshot(repoRoot)) === tree) {
+      for (const f of fresh) cache.put(f.key, f.kind, f.run);
+    }
+    return results.filter((r): r is PreCheckResult => r !== null && r !== undefined);
+  } finally {
+    cache?.close();
+    fs.rmSync(scratch, { recursive: true, force: true });
+  }
+}
+
+/** Tree object of a commit or snapshot. */
+function treeOf(repoRoot: string, sha: string): string {
+  return execFileSync("git", ["rev-parse", `${sha}^{tree}`], {
+    cwd: repoRoot,
+    encoding: "utf8",
+    stdio: ["ignore", "pipe", "pipe"],
+  }).trim();
 }
 
 function storeChecks(
@@ -159,6 +238,7 @@ function storeChecks(
       coverage_pct: r.coverage_pct,
       runtime_ms: r.runtime_ms,
       raw_output: r.raw_output,
+      cached: r.cached === true,
     });
   }
 }
@@ -169,7 +249,7 @@ export async function captureWatchPreBaseline(
 ): Promise<WatchPreBaseline> {
   const s0Sha = takeSnapshot(repoRoot);
   const headSha = currentHead(repoRoot);
-  const checkResults = await runChecks(repoRoot, opts);
+  const checkResults = await runChecks(repoRoot, { cacheAt: s0Sha, ...opts });
   return { s0Sha, headSha, checkResults };
 }
 
@@ -233,7 +313,7 @@ export async function runChecksAt(repoRoot: string, sha: string, opts: RunChecks
   let wtPath: string | null = null;
   try {
     wtPath = createWorktree(repoRoot, sha);
-    return await runChecks(wtPath, { configRoot: repoRoot, ...opts });
+    return await runChecks(wtPath, { configRoot: repoRoot, cacheAt: sha, ...opts });
   } finally {
     if (wtPath) removeWorktree(repoRoot, wtPath);
   }
@@ -253,7 +333,9 @@ export async function finalizeSession(
     s1Sha
   );
 
-  const finalCheckResults = opts.finalChecks ? await opts.finalChecks(s1Sha) : await runChecks(repoRoot, opts);
+  const finalCheckResults = opts.finalChecks
+    ? await opts.finalChecks(s1Sha)
+    : await runChecks(repoRoot, { cacheAt: s1Sha, ...opts });
   storeChecks(db, handle.sessionId, finalCheckResults, "final");
 
   transaction(db, () => {

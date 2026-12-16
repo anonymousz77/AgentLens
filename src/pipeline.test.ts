@@ -9,6 +9,7 @@ import { takeSnapshot, currentHead } from "./git/snapshot";
 import {
   finalizeSession,
   openSessionFromPreBaseline,
+  runChecks,
   runChecksAt,
   snapshotSessionEnd,
   type PreCheckResult,
@@ -70,5 +71,64 @@ describe("runChecksAt", () => {
     expect(await runChecksAt(repo, sha)).toEqual([]); // no checks detected in this repo
     expect(git("worktree", "list").split("\n")).toHaveLength(1);
     expect(fs.readFileSync(path.join(repo, "a.txt"), "utf8")).toBe("dirty\n");
+  });
+});
+
+describe("check result cache (ADR-0006)", () => {
+  const saved: Record<string, string | undefined> = {};
+  beforeEach(() => {
+    for (const k of ["CI", "GITHUB_ACTIONS", "SKRY_NO_CACHE", "SKRY_CACHE_DIR"]) saved[k] = process.env[k];
+    delete process.env["CI"];
+    delete process.env["GITHUB_ACTIONS"];
+    delete process.env["SKRY_NO_CACHE"];
+    process.env["SKRY_CACHE_DIR"] = fs.mkdtempSync(path.join(os.tmpdir(), "skry-cache-dir-"));
+    fs.writeFileSync(path.join(repo, "package.json"), JSON.stringify({ scripts: { test: "node test.js" } }));
+    fs.writeFileSync(path.join(repo, "test.js"), 'console.log("Tests  2 passed (2)")\n');
+    git("add", ".");
+    git("commit", "-qm", "tests");
+  });
+  afterEach(() => {
+    fs.rmSync(process.env["SKRY_CACHE_DIR"]!, { recursive: true, force: true });
+    for (const [k, v] of Object.entries(saved)) {
+      if (v === undefined) delete process.env[k];
+      else process.env[k] = v;
+    }
+  });
+
+  it("answers a tree it has already checked, and only that tree", async () => {
+    const s0 = takeSnapshot(repo);
+    expect((await runChecks(repo, { cacheAt: s0 }))[0]).toMatchObject({ passed: 2 });
+    expect((await runChecks(repo, { cacheAt: s0 }))[0]).toMatchObject({ passed: 2, cached: true });
+
+    fs.writeFileSync(path.join(repo, "test.js"), 'console.log("Tests  1 passed | 1 failed (2)"); process.exit(1)\n');
+    const s1 = takeSnapshot(repo);
+    const changed = await runChecks(repo, { cacheAt: s1 });
+    expect(changed[0]).toMatchObject({ passed: 1, failed: 1 });
+    expect(changed[0]?.cached).toBeUndefined();
+  });
+
+  it("shares results between the checkout and worktrees of the same tree", async () => {
+    const head = git("rev-parse", "HEAD");
+    await runChecksAt(repo, head);
+    expect((await runChecksAt(repo, head))[0]).toMatchObject({ passed: 2, cached: true });
+    expect((await runChecksAt(repo, head, { cacheRead: false }))[0]?.cached).toBeUndefined();
+  });
+
+  it("does not record results when files changed during the run", async () => {
+    fs.writeFileSync(
+      path.join(repo, "test.js"),
+      'require("fs").appendFileSync("a.txt", "edited\\n"); console.log("Tests  2 passed (2)")\n'
+    );
+    const s0 = takeSnapshot(repo);
+    await runChecks(repo, { cacheAt: s0 });
+    fs.writeFileSync(path.join(repo, "a.txt"), "1\n"); // back to the snapshot's content
+    expect((await runChecks(repo, { cacheAt: s0 }))[0]?.cached).toBeUndefined();
+  });
+
+  it("is bypassed with SKRY_NO_CACHE (--no-cache)", async () => {
+    process.env["SKRY_NO_CACHE"] = "1";
+    const s0 = takeSnapshot(repo);
+    await runChecks(repo, { cacheAt: s0 });
+    expect((await runChecks(repo, { cacheAt: s0 }))[0]?.cached).toBeUndefined();
   });
 });

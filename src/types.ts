@@ -43,6 +43,8 @@ export interface Check {
   coverage_pct: number | null;
   runtime_ms: number | null;
   raw_output: string | null;
+  /** 1 when the result came from the check cache (ADR-0006); absent on synthetic checks. */
+  cached?: number;
 }
 
 export interface Regression {

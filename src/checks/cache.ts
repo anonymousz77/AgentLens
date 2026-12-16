@@ -1,0 +1,220 @@
+/**
+ * Content-addressed check result cache (ADR-0006, ADR-0014).
+ *
+ * A result is stored under sha256(tree ‖ kind ‖ argv ‖ toolchain ‖ env), so
+ * the key changes whenever anything the check can observe changes: tracked
+ * and untracked files (the snapshot tree), the command, the toolchain and
+ * installed dependencies, and the environment handed to the check.
+ *
+ * The cache never lives inside the checkout: a branch could otherwise commit
+ * a forged cache that answers for its own tree. It sits in the user's cache
+ * directory, one database per repository, and is never read or written in
+ * CI, where the checkout is an untrusted pull request.
+ */
+import crypto from "node:crypto";
+import { execFileSync } from "node:child_process";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { openSqlite, get, type Db } from "../db/driver";
+
+/** Bump when the stored shape or the key recipe changes. */
+export const CACHE_FORMAT = 1;
+/** Entries kept per repository (least recently used are pruned). */
+export const CACHE_MAX_ENTRIES = 500;
+
+export interface CachedRun {
+  exitCode: number;
+  output: string;
+  runtime_ms: number;
+}
+
+/** True in CI or when the user disabled caching (`--no-cache`, SKRY_NO_CACHE=1). */
+export function cacheDisabled(env: NodeJS.ProcessEnv = process.env): boolean {
+  const truthy = (v: string | undefined) => v !== undefined && v !== "" && v !== "0" && v.toLowerCase() !== "false";
+  return truthy(env["SKRY_NO_CACHE"]) || truthy(env["CI"]) || truthy(env["GITHUB_ACTIONS"]);
+}
+
+/** Root of Skry's per-user cache directory (never inside a repository). */
+export function skryCacheRoot(env: NodeJS.ProcessEnv = process.env, platform: NodeJS.Platform = process.platform): string {
+  const explicit = env["SKRY_CACHE_DIR"];
+  if (explicit) return path.resolve(explicit);
+  const home = env["HOME"] ?? env["USERPROFILE"] ?? os.homedir();
+  if (platform === "win32") {
+    return path.join(env["LOCALAPPDATA"] ?? path.join(home, "AppData", "Local"), "skry", "cache");
+  }
+  if (platform === "darwin") return path.join(home, "Library", "Caches", "skry");
+  return path.join(env["XDG_CACHE_HOME"] ?? path.join(home, ".cache"), "skry");
+}
+
+/**
+ * Cache directory for one repository, shared by all its worktrees: keyed by
+ * the canonical path of git's common directory.
+ */
+export function repoCacheDir(repoRoot: string, env: NodeJS.ProcessEnv = process.env): string {
+  let identity = path.resolve(repoRoot);
+  try {
+    const common = execFileSync("git", ["rev-parse", "--path-format=absolute", "--git-common-dir"], {
+      cwd: repoRoot,
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "ignore"],
+    }).trim();
+    identity = fs.realpathSync.native(common);
+  } catch {
+    // Not a git repository: the directory itself is the identity.
+  }
+  if (process.platform === "win32") identity = identity.toLowerCase();
+  const id = crypto.createHash("sha256").update(identity).digest("hex").slice(0, 16);
+  return path.join(skryCacheRoot(env), "repos", id);
+}
+
+export interface CacheKeyParts {
+  tree: string;
+  kind: string;
+  argv: readonly string[];
+  toolchain: string;
+  env: NodeJS.ProcessEnv;
+}
+
+export function cacheKey(parts: CacheKeyParts): string {
+  const env = Object.entries(parts.env)
+    .filter((e): e is [string, string] => typeof e[1] === "string")
+    .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+  return crypto
+    .createHash("sha256")
+    .update(JSON.stringify([CACHE_FORMAT, parts.tree, parts.kind, parts.argv, parts.toolchain, env]))
+    .digest("hex");
+}
+
+/** A small SQLite store of check runs, pruned LRU. */
+export class CheckCache {
+  private constructor(private readonly db: Db) {}
+
+  static open(file: string): CheckCache {
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    const db = openSqlite(file);
+    db.exec(
+      "CREATE TABLE IF NOT EXISTS check_cache (" +
+        " key TEXT PRIMARY KEY, kind TEXT NOT NULL, result_json TEXT NOT NULL," +
+        " created_at INTEGER NOT NULL, last_used_at INTEGER NOT NULL)"
+    );
+    db.exec("CREATE INDEX IF NOT EXISTS check_cache_lru ON check_cache(last_used_at)");
+    return new CheckCache(db);
+  }
+
+  get(key: string): CachedRun | null {
+    const row = get<{ result_json: string }>(this.db, "SELECT result_json FROM check_cache WHERE key = ?", key);
+    if (row === undefined) return null;
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(row.result_json);
+    } catch {
+      return null;
+    }
+    const r = parsed as Partial<CachedRun>;
+    if (typeof r.exitCode !== "number" || typeof r.output !== "string" || typeof r.runtime_ms !== "number") return null;
+    this.db.prepare("UPDATE check_cache SET last_used_at = ? WHERE key = ?").run(Date.now(), key);
+    return { exitCode: r.exitCode, output: r.output, runtime_ms: r.runtime_ms };
+  }
+
+  put(key: string, kind: string, run: CachedRun, max: number = CACHE_MAX_ENTRIES): void {
+    const now = Date.now();
+    this.db
+      .prepare(
+        "INSERT INTO check_cache (key, kind, result_json, created_at, last_used_at) VALUES (?, ?, ?, ?, ?) " +
+          "ON CONFLICT(key) DO UPDATE SET result_json = excluded.result_json, last_used_at = excluded.last_used_at"
+      )
+      .run(key, kind, JSON.stringify(run), now, now);
+    this.db
+      .prepare(
+        "DELETE FROM check_cache WHERE key NOT IN " +
+          "(SELECT key FROM check_cache ORDER BY last_used_at DESC, created_at DESC LIMIT ?)"
+      )
+      .run(max);
+  }
+
+  size(): number {
+    return get<{ n: number }>(this.db, "SELECT COUNT(*) AS n FROM check_cache")?.n ?? 0;
+  }
+
+  close(): void {
+    this.db.close();
+  }
+}
+
+/** Opens the repository's cache, or null when caching is off or unavailable. */
+export function openCheckCache(repoRoot: string, env: NodeJS.ProcessEnv = process.env): CheckCache | null {
+  if (cacheDisabled(env)) return null;
+  try {
+    return CheckCache.open(path.join(repoCacheDir(repoRoot, env), "checks.db"));
+  } catch {
+    return null; // a broken cache must never break a check run
+  }
+}
+
+// ─── Toolchain fingerprint ───────────────────────────────────────────────────
+
+/** Install-state markers package managers rewrite on every install. */
+const NODE_INSTALL_MARKERS = [".package-lock.json", ".modules.yaml", ".yarn-state.yml", ".yarn-integrity"];
+const VENV_DIRS = [".venv", "venv"];
+/** Untracked inputs that commonly change test results. */
+const ENV_FILE = /^\.env(\..+)?$/;
+
+function statSig(p: string): string {
+  try {
+    const st = fs.statSync(p);
+    return `${st.size}:${Math.trunc(st.mtimeMs)}`;
+  } catch {
+    return "-";
+  }
+}
+
+function fileHash(p: string): string {
+  try {
+    return crypto.createHash("sha256").update(fs.readFileSync(p)).digest("hex");
+  } catch {
+    return "-";
+  }
+}
+
+function sortedNames(dir: string): string[] {
+  try {
+    return fs.readdirSync(dir).sort();
+  } catch {
+    return [];
+  }
+}
+
+/** site-packages directories inside a virtualenv (POSIX and Windows layouts). */
+function venvSitePackages(venv: string): string[] {
+  const out: string[] = [];
+  const win = path.join(venv, "Lib", "site-packages");
+  if (fs.existsSync(win)) out.push(win);
+  for (const name of sortedNames(path.join(venv, "lib"))) {
+    const sp = path.join(venv, "lib", name, "site-packages");
+    if (name.startsWith("python") && fs.existsSync(sp)) out.push(sp);
+  }
+  return out;
+}
+
+/**
+ * Fingerprint of what the check runs with beyond the tree: the resolved
+ * executables (the command and the runtime behind it), installed dependencies (install markers, the set of installed
+ * Python distributions with their versions) and untracked `.env` files.
+ */
+export function toolchainFingerprint(
+  root: string,
+  opts: { executables: ReadonlyArray<string | null>; sitePackages?: readonly string[] }
+): string {
+  const h = crypto.createHash("sha256");
+  for (const exe of opts.executables) h.update(`exe:${exe ?? "-"}:${exe ? statSig(exe) : "-"}\n`);
+  const nm = path.join(root, "node_modules");
+  for (const marker of NODE_INSTALL_MARKERS) h.update(`nm:${marker}:${fileHash(path.join(nm, marker))}\n`);
+  h.update(`nm-top:${sortedNames(nm).join(",")}\n`);
+  const sites = [...VENV_DIRS.flatMap((v) => venvSitePackages(path.join(root, v))), ...(opts.sitePackages ?? [])];
+  for (const site of sites) h.update(`site:${site}:${sortedNames(site).join(",")}\n`);
+  for (const name of sortedNames(root).filter((n) => ENV_FILE.test(n))) {
+    h.update(`envfile:${name}:${fileHash(path.join(root, name))}\n`);
+  }
+  return h.digest("hex");
+}

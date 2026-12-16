@@ -29,7 +29,12 @@ program
   .description(
     "Observability & evaluation for AI coding agents — measure whether an agent session improved or quietly degraded your codebase."
   )
-  .version(VERSION, "-v, --version", "print version");
+  .version(VERSION, "-v, --version", "print version")
+  .option("--no-cache", "re-run every check instead of reusing cached results (also SKRY_NO_CACHE=1)")
+  .hook("preAction", (thisCommand) => {
+    // Read by the check runner (src/checks/cache.ts), including in workers.
+    if ((thisCommand.opts() as { cache?: boolean }).cache === false) process.env["SKRY_NO_CACHE"] = "1";
+  });
 
 program
   .command("init")
