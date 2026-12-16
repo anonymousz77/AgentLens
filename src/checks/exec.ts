@@ -266,7 +266,18 @@ function runSystemTool(relative: string, args: string[], timeoutMs: number): Pro
   });
 }
 
+/**
+ * Every process with its parent and creation time. A live system always has
+ * processes, so an empty result means the listing failed or timed out (a
+ * loaded machine can take tens of seconds to start PowerShell): it is tried
+ * once more before leftovers are given up on.
+ */
 async function windowsProcessSnapshot(): Promise<WinProcess[]> {
+  const first = await windowsProcessListing();
+  return first.length > 0 ? first : windowsProcessListing();
+}
+
+async function windowsProcessListing(): Promise<WinProcess[]> {
   const out = await runSystemTool(
     path.win32.join("WindowsPowerShell", "v1.0", "powershell.exe"),
     [
