@@ -204,8 +204,10 @@ const ENV_FILE = /^\.env(\..+)?$/;
 
 function statSig(p: string): string {
   try {
-    const st = fs.statSync(p);
-    return `${st.size}:${Math.trunc(st.mtimeMs)}`;
+    // Nanoseconds where the filesystem keeps them: two same-size edits within
+    // one millisecond must still differ.
+    const st = fs.statSync(p, { bigint: true });
+    return `${st.size}:${st.mtimeNs}`;
   } catch {
     return "-";
   }

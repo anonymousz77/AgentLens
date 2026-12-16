@@ -150,7 +150,7 @@ describe("toolchainFingerprint", () => {
       fs.symlinkSync(outside, path.join(tmp, "node_modules", "shared"), "junction");
       const fp = () => toolchainFingerprint(pkg, { executables: [], upTo: tmp });
       const a = fp();
-      fs.writeFileSync(path.join(outside, "index.js"), "module.exports = 2;\n");
+      fs.writeFileSync(path.join(outside, "index.js"), "module.exports = 22;\n");
       const b = fp();
       expect(b).not.toBe(a);
       fs.writeFileSync(path.join(tmp, "node_modules", ".package-lock.json"), "{}");
