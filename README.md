@@ -44,7 +44,7 @@ skry ci --base main --comment       # delta vs base ref, post a sticky PR commen
 skry ci --min-score 80 --no-fail    # report-only: always exit 0
 ```
 
-The gate exits `0` when the score is at or above `--min-score` (default `70`) and there are no critical regressions, otherwise `1`. Pass `--no-fail` to always exit `0` (report-only). Run `skry ci init` to scaffold a starter `.github/workflows/skry.yml`. In CI, scoring weights and the gate's `min_score` come from the base commit's `.skry/config.json`, so a pull request cannot lower the bar by editing that file. Flags such as `--min-score` and `--no-fail` live in the workflow file, which a `pull_request` build runs from the PR itself: protect the workflow with code review (see [SECURITY.md](SECURITY.md#ci-trust-model-skry-ci-on-a-pull-request)).
+The gate exits `0` when the score is at or above `--min-score` (default `70`) and there are no critical regressions, otherwise `1`. Pass `--no-fail` to always exit `0` (report-only). Run `skry ci init` to scaffold a starter `.github/workflows/skry.yml`. Scoring weights and the gate's `min_score` come from the committed `.skry/config.json` of the base commit, so a pull request cannot lower the bar by editing that file (commit the file; `skry init` lets git track it). To try uncommitted settings locally, pass `--working-tree-config`. Flags such as `--min-score` and `--no-fail` live in the workflow file, which a `pull_request` build runs from the PR itself: protect the workflow with code review (see [SECURITY.md](SECURITY.md#ci-trust-model-skry-ci-on-a-pull-request)).
 
 ## Architecture
 

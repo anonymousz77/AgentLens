@@ -5,7 +5,7 @@ import pc from "picocolors";
 import { scorePR } from "../ci/scorePR";
 import { shouldFail } from "../ci/gate";
 import { appendJobSummary, formatMarkdownReport, parseGHContext, postStickyComment } from "../ci/github";
-import { loadCiConfig } from "../config";
+import { loadCiConfig, workingTreeConfigDiffers, type ConfigSource } from "../config";
 import { printScoreReport } from "../scoring/format";
 import { VERSION } from "../version";
 import { spawnSync } from "node:child_process";
@@ -17,6 +17,7 @@ export interface CIOptions {
   comment?: boolean;
   noFail?: boolean;
   json?: boolean;
+  workingTreeConfig?: boolean;
 }
 
 // Raw opts shape exactly as Commander delivers them for the `ci` command
@@ -26,6 +27,7 @@ export interface RawCICommandOpts {
   comment?: boolean;
   fail?: boolean;     // Commander negation: true = absent, false = --no-fail passed
   json?: boolean;
+  workingTreeConfig?: boolean;
 }
 
 export function parseCICommandOpts(raw: RawCICommandOpts): CIOptions {
@@ -35,11 +37,13 @@ export function parseCICommandOpts(raw: RawCICommandOpts): CIOptions {
     comment: raw.comment,
     noFail: raw.fail === false,
     json: raw.json,
+    workingTreeConfig: raw.workingTreeConfig,
   };
 }
 
 export async function runCI(cwd: string, opts: CIOptions): Promise<void> {
-  const result = await scorePR(cwd, { baseRef: opts.base });
+  const result = await scorePR(cwd, { baseRef: opts.base, workingTreeConfig: opts.workingTreeConfig });
+  noteIgnoredWorkingTreeConfig(cwd, result.configSource);
 
   // Gate settings, like scoring, come from the base commit (HEAD's committed
   // config without a base): a PR cannot lower the bar it is measured against.
@@ -168,4 +172,20 @@ export function runCIInit(cwd: string, opts: { force?: boolean } = {}): void {
     );
   }
   console.log(pc.dim("  Commit .github/ and open a PR to see Skry CI in action."));
+}
+
+/**
+ * Says so when the working tree has config edits that this run does not use,
+ * so a developer is never surprised that their uncommitted settings were not
+ * applied.
+ */
+function noteIgnoredWorkingTreeConfig(cwd: string, source: NonNullable<ConfigSource["ci"]>): void {
+  if (source.workingTree || !workingTreeConfigDiffers(cwd, source.baseSha)) return;
+  const from = source.baseSha ? `the config committed at ${source.baseSha.slice(0, 12)}` : "the default config";
+  console.warn(
+    pc.yellow(
+      `skry ci: .skry/config.json in the working tree differs from ${from}, which this run uses. ` +
+        "Pass --working-tree-config to score with your local settings (refused in CI)."
+    )
+  );
 }

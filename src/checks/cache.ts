@@ -106,6 +106,12 @@ export interface CacheKeyParts {
   tree: string;
   /** Directory the check runs in, relative to the repository's top level ("" at the top). */
   dir: string;
+  /**
+   * Where the check runs: the developer's checkout (with its untracked,
+   * ignored files such as generated sources) or a temporary worktree of the
+   * commit alone. The two can disagree on the same tree.
+   */
+  context: "checkout" | "worktree";
   kind: string;
   argv: readonly string[];
   toolchain: string;
@@ -118,7 +124,7 @@ export function cacheKey(parts: CacheKeyParts): string {
     .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
   return crypto
     .createHash("sha256")
-    .update(JSON.stringify([CACHE_FORMAT, parts.tree, parts.dir, parts.kind, parts.argv, parts.toolchain, env]))
+    .update(JSON.stringify([CACHE_FORMAT, parts.tree, parts.dir, parts.context, parts.kind, parts.argv, parts.toolchain, env]))
     .digest("hex");
 }
 
@@ -255,7 +261,7 @@ function isWithin(child: string, parent: string): boolean {
  * editable install): every file's path, size and mtime. Too large a tree gets
  * a signature that never repeats, so its checks are simply not cached.
  */
-function externalTreeSignature(dir: string): string {
+function externalTreeSignature(dir: string, limit: number): string | null {
   const h = crypto.createHash("sha256");
   let files = 0;
   const walk = (abs: string, rel: string): boolean => {
@@ -273,13 +279,13 @@ function externalTreeSignature(dir: string): string {
       if (e.isDirectory()) {
         if (!walk(childAbs, childRel)) return false;
       } else {
-        if (++files > EXTERNAL_SCAN_LIMIT) return false;
+        if (++files > limit) return false;
         h.update(`${childRel}:${statSig(childAbs)}\n`);
       }
     }
     return true;
   };
-  return walk(dir, "") ? h.digest("hex") : `unscanned:${crypto.randomUUID()}`;
+  return walk(dir, "") ? h.digest("hex") : null;
 }
 
 /**
@@ -289,8 +295,11 @@ function externalTreeSignature(dir: string): string {
  * under a node_modules or site-packages directory) are covered by the
  * install markers instead.
  */
-function externalSourceRoots(roots: readonly string[], sitePackages: readonly string[]): string[] {
-  const [root] = roots as [string];
+function externalSourceRoots(
+  nodeModulesDirs: readonly string[],
+  roots: readonly string[],
+  sitePackages: readonly string[]
+): string[] {
   const realRoots = roots.map((r) => realpathOrNull(r) ?? path.resolve(r));
   const realSites = sitePackages.map((s) => realpathOrNull(s) ?? path.resolve(s));
   const managed = (p: string) =>
@@ -300,15 +309,17 @@ function externalSourceRoots(roots: readonly string[], sitePackages: readonly st
     const real = realpathOrNull(p);
     if (real !== null && !realRoots.some((r) => isWithin(real, r)) && !managed(real)) out.add(real);
   };
-  const nm = path.join(root, "node_modules");
-  for (const name of sortedNames(nm)) {
-    if (name.startsWith(".")) continue;
-    const entries = name.startsWith("@") ? sortedNames(path.join(nm, name)).map((n) => path.join(nm, name, n)) : [path.join(nm, name)];
-    for (const entry of entries) {
-      try {
-        if (fs.lstatSync(entry).isSymbolicLink()) consider(entry);
-      } catch {
-        // vanished while listing
+  for (const dir of nodeModulesDirs) {
+    const nm = path.join(dir, "node_modules");
+    for (const name of sortedNames(nm)) {
+      if (name.startsWith(".")) continue;
+      const entries = name.startsWith("@") ? sortedNames(path.join(nm, name)).map((n) => path.join(nm, name, n)) : [path.join(nm, name)];
+      for (const entry of entries) {
+        try {
+          if (fs.lstatSync(entry).isSymbolicLink()) consider(entry);
+        } catch {
+          // vanished while listing
+        }
       }
     }
   }
@@ -322,6 +333,11 @@ function externalSourceRoots(roots: readonly string[], sitePackages: readonly st
  * (install markers, the set of installed Python distributions with their
  * versions), source trees imported from outside the repository (linked
  * packages, editable installs) and untracked `.env` files.
+ *
+ * Dependencies are read in `root` and every directory above it up to `upTo`
+ * (the repository top level): a package of a monorepo resolves hoisted
+ * dependencies from the top. Null when the result cannot be trusted to
+ * describe the run: an external source tree too large to scan.
  */
 export function toolchainFingerprint(
   root: string,
@@ -330,22 +346,46 @@ export function toolchainFingerprint(
     sitePackages?: readonly string[];
     /** Other checkouts of the same repository (the main checkout of a worktree): their sources count as in-repo. */
     repoRoots?: readonly string[];
+    /** Repository top level, at or above `root`; defaults to `root`. */
+    upTo?: string;
+    /** Files an external source tree may hold before it is left unscanned (tests). */
+    externalScanLimit?: number;
   }
-): string {
+): string | null {
   const h = crypto.createHash("sha256");
   for (const exe of opts.executables) h.update(`exe:${exe ?? "-"}:${exe ? statSig(exe) : "-"}\n`);
-  const nm = path.join(root, "node_modules");
-  for (const marker of NODE_INSTALL_MARKERS) h.update(`nm:${marker}:${fileHash(path.join(nm, marker))}\n`);
-  h.update(`nm-top:${sortedNames(nm).join(",")}\n`);
-  const sites = [...VENV_DIRS.flatMap((v) => venvSitePackages(path.join(root, v))), ...(opts.sitePackages ?? [])];
+  const levels = dirsUpTo(root, opts.upTo ?? root);
+  const sites: string[] = [...(opts.sitePackages ?? [])];
+  for (const [i, dir] of levels.entries()) {
+    const nm = path.join(dir, "node_modules");
+    for (const marker of NODE_INSTALL_MARKERS) h.update(`nm${i}:${marker}:${fileHash(path.join(nm, marker))}\n`);
+    h.update(`nm-top${i}:${sortedNames(nm).join(",")}\n`);
+    sites.push(...VENV_DIRS.flatMap((v) => venvSitePackages(path.join(dir, v))));
+    for (const name of sortedNames(dir).filter((n) => ENV_FILE.test(n))) {
+      h.update(`envfile${i}:${name}:${fileHash(path.join(dir, name))}\n`);
+    }
+  }
   // Real paths: a worktree's linked .venv must hash like the checkout's own.
   const realSites = [...new Set(sites.map((s) => realpathOrNull(s) ?? path.resolve(s)))].sort();
   for (const site of realSites) h.update(`site:${site}:${sortedNames(site).join(",")}\n`);
-  for (const ext of externalSourceRoots([root, ...(opts.repoRoots ?? [])], sites)) {
-    h.update(`external:${ext}:${externalTreeSignature(ext)}\n`);
-  }
-  for (const name of sortedNames(root).filter((n) => ENV_FILE.test(n))) {
-    h.update(`envfile:${name}:${fileHash(path.join(root, name))}\n`);
+  const limit = opts.externalScanLimit ?? EXTERNAL_SCAN_LIMIT;
+  for (const ext of externalSourceRoots(levels, [levels.at(-1) ?? root, ...(opts.repoRoots ?? [])], sites)) {
+    const sig = externalTreeSignature(ext, limit);
+    if (sig === null) return null;
+    h.update(`external:${ext}:${sig}\n`);
   }
   return h.digest("hex");
+}
+
+/** `from`, then each parent up to and including `top` (just `from` if `top` is not above it). */
+function dirsUpTo(from: string, top: string): string[] {
+  const out = [path.resolve(from)];
+  const end = path.resolve(top);
+  if (!isWithin(out[0]!, end)) return out;
+  while (out.at(-1) !== end) {
+    const parent = path.dirname(out.at(-1)!);
+    if (parent === out.at(-1)) break;
+    out.push(parent);
+  }
+  return out;
 }

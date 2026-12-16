@@ -149,7 +149,8 @@ const ciCmd = program
   .option("--comment", "post a sticky PR comment (requires GITHUB_TOKEN)", false)
   .option("--no-fail", "always exit 0 — report-only mode")
   .option("--json", "output machine-readable JSON", false)
-  .action((opts: { base?: string; minScore?: string; comment?: boolean; fail?: boolean; json?: boolean }) => {
+  .option("--working-tree-config", "use the uncommitted .skry/config.json (local runs only; refused in CI)", false)
+  .action((opts: { base?: string; minScore?: string; comment?: boolean; fail?: boolean; json?: boolean; workingTreeConfig?: boolean }) => {
     runCI(process.cwd(), parseCICommandOpts(opts)).catch((err: unknown) => {
       console.error(pc.red("skry ci: " + String(err)));
       process.exit(1);

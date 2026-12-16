@@ -69,14 +69,20 @@ In CI the checkout *is* the pull request. Skry splits what it reads:
 | | The workflow file itself and the flags it passes (`--min-score`, `--no-fail`): a `pull_request` build runs the PR's copy |
 
 Without a base, the settings come from the config committed at HEAD only for
-builds of pushed commits (GitHub `push`, `schedule`, `workflow_dispatch`;
-GitLab `push`, `schedule`, `web`); any other CI build without a base might be
-a pull request, so the defaults apply and `skry ci` warns. Skry recognises CI
-agents by `CI` and by the markers of systems that do not set it (Azure
-Pipelines, Jenkins, TeamCity, Buildkite and others). Run on your own machine,
-`skry ci` uses your working-tree `.skry/config.json`. If a base is given but cannot be resolved
-(a shallow clone), the defaults apply and `skry ci` prints a warning; check
-out with `fetch-depth: 0`.
+builds of a protected branch (GitHub `push` or `workflow_dispatch` with
+`GITHUB_REF_PROTECTED=true`, and `schedule`, which runs the default branch;
+GitLab `push`, `schedule` or `web` with `CI_COMMIT_REF_PROTECTED=true`). Any
+other CI build without a base might be a pull request or an unprotected
+branch, so the defaults apply and `skry ci` warns. If a base is given but
+cannot be resolved (a shallow clone), the defaults apply and `skry ci` prints
+a warning; check out with `fetch-depth: 0`.
+
+Skry recognises CI agents by `CI` and by the markers of systems that do not
+set it (Azure Pipelines, Jenkins, TeamCity, Buildkite and others). A CI system
+that sets none of them looks like a developer's machine, where HEAD's
+committed config is used without a base: on such a system, set `CI=true` or
+always pass `--base`. The working tree's own `.skry/config.json` is used only
+with `--working-tree-config`, which `skry ci` refuses in CI.
 
 Never taken from the PR: the credential allow-list, any result Skry cached
 (result caching is off under `skry ci`), incremental caches of the tools Skry

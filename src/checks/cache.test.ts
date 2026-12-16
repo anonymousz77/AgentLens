@@ -16,7 +16,7 @@ afterEach(() => {
 });
 
 const run = (exitCode: number) => ({ exitCode, output: `out ${exitCode}`, runtime_ms: 5 });
-const base = { tree: "t1", dir: "", kind: "test", argv: ["npm", "test"], toolchain: "tc", env: { PATH: "/bin" } };
+const base = { tree: "t1", dir: "", context: "checkout" as const, kind: "test", argv: ["npm", "test"], toolchain: "tc", env: { PATH: "/bin" } };
 
 describe("cacheKey", () => {
   it("changes with every input the check can observe", () => {
@@ -24,6 +24,7 @@ describe("cacheKey", () => {
     expect(cacheKey({ ...base })).toBe(k);
     expect(cacheKey({ ...base, tree: "t2" })).not.toBe(k);
     expect(cacheKey({ ...base, dir: "packages/b/" })).not.toBe(k);
+    expect(cacheKey({ ...base, context: "worktree" })).not.toBe(k);
     expect(cacheKey({ ...base, kind: "lint" })).not.toBe(k);
     expect(cacheKey({ ...base, argv: ["npm", "test", "--", "-x"] })).not.toBe(k);
     expect(cacheKey({ ...base, toolchain: "tc2" })).not.toBe(k);
@@ -134,6 +135,39 @@ describe("toolchainFingerprint", () => {
       expect(toolchainFingerprint(tmp, { executables: [] })).toBe(a);
       fs.writeFileSync(path.join(outside, "index.js"), "module.exports = 22;\n");
       expect(toolchainFingerprint(tmp, { executables: [] })).not.toBe(a);
+    } finally {
+      fs.rmSync(outside, { recursive: true, force: true });
+    }
+  });
+
+  it("in a monorepo package, sees hoisted dependencies and links at the top level", () => {
+    const outside = fs.mkdtempSync(path.join(os.tmpdir(), "skry-hoisted-"));
+    try {
+      const pkg = path.join(tmp, "packages", "a");
+      fs.mkdirSync(pkg, { recursive: true });
+      fs.mkdirSync(path.join(tmp, "node_modules"), { recursive: true });
+      fs.writeFileSync(path.join(outside, "index.js"), "module.exports = 1;\n");
+      fs.symlinkSync(outside, path.join(tmp, "node_modules", "shared"), "junction");
+      const fp = () => toolchainFingerprint(pkg, { executables: [], upTo: tmp });
+      const a = fp();
+      fs.writeFileSync(path.join(outside, "index.js"), "module.exports = 2;\n");
+      const b = fp();
+      expect(b).not.toBe(a);
+      fs.writeFileSync(path.join(tmp, "node_modules", ".package-lock.json"), "{}");
+      expect(fp()).not.toBe(b);
+    } finally {
+      fs.rmSync(outside, { recursive: true, force: true });
+    }
+  });
+
+  it("is null when a linked source tree is too large to scan, so nothing is cached", () => {
+    const outside = fs.mkdtempSync(path.join(os.tmpdir(), "skry-large-"));
+    try {
+      for (let i = 0; i < 5; i++) fs.writeFileSync(path.join(outside, `f${i}.js`), "");
+      fs.mkdirSync(path.join(tmp, "node_modules"), { recursive: true });
+      fs.symlinkSync(outside, path.join(tmp, "node_modules", "big"), "junction");
+      expect(toolchainFingerprint(tmp, { executables: [], externalScanLimit: 10 })).not.toBeNull();
+      expect(toolchainFingerprint(tmp, { executables: [], externalScanLimit: 4 })).toBeNull();
     } finally {
       fs.rmSync(outside, { recursive: true, force: true });
     }

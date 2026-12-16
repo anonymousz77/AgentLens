@@ -114,6 +114,12 @@ function getLastCommitDiff(repoRoot: string): string {
 
 export interface ScorePROptions {
   baseRef?: string;
+  /**
+   * Use the working tree's `.skry/config.json` (`--working-tree-config`): for
+   * a developer scoring their own uncommitted settings. Never in CI, where the
+   * working tree is the change being judged.
+   */
+  workingTreeConfig?: boolean;
   // Injectable for testing: replaces the real runChecks call
   runChecksOverride?: (repoRoot: string) => PreCheckResult[] | Promise<PreCheckResult[]>;
 }
@@ -125,8 +131,12 @@ export async function scorePR(repoRoot: string, opts: ScorePROptions = {}): Prom
   // the config committed at HEAD, never uncommitted edits.
   let ciBaseSha: string | undefined;
   let configSha: string | undefined;
-  // On the developer's own machine the working tree is theirs to trust.
-  const local = !isCiEnvironment();
+  // Only an explicit opt-in trusts the working tree: an unrecognised CI
+  // system looks exactly like a developer's machine.
+  const local = opts.workingTreeConfig === true;
+  if (local && isCiEnvironment()) {
+    throw new Error("--working-tree-config is refused in CI: there the working tree is the change being scored");
+  }
   const configSource = (): NonNullable<ConfigSource["ci"]> => (local ? { workingTree: true } : { baseSha: configSha });
   const runner = (root: string) =>
     opts.runChecksOverride
@@ -219,7 +229,7 @@ export async function scorePR(repoRoot: string, opts: ScorePROptions = {}): Prom
     } else {
       console.warn(
         pc.yellow(
-          "skry ci: no base ref, and this build may be a pull request: repository config ignored, scoring and gate use the defaults. Pass --base <ref> to score against the base commit's config."
+          "skry ci: no base ref, and this build is not of a protected branch: repository config ignored, scoring and gate use the defaults. Pass --base <ref> to score against the base commit's config."
         )
       );
     }
@@ -249,16 +259,23 @@ export async function scorePR(repoRoot: string, opts: ScorePROptions = {}): Prom
 }
 
 /**
- * Whether HEAD's committed config may be used when there is no base: only on
- * the developer's own machine or for builds of pushed commits (push,
- * schedule, manual), never for a build that may be running a pull request.
+ * Whether HEAD's committed config may be used when there is no base: on the
+ * developer's own machine, and in CI only for builds of a protected branch
+ * (a scheduled GitHub build runs the default branch). Never for a build that
+ * may be running a pull request or an unprotected branch, whose author could
+ * lower their own bar.
  */
 export function trustsHeadConfig(env: NodeJS.ProcessEnv = process.env): boolean {
   if (!isCiEnvironment(env)) return true;
   const github = env["GITHUB_EVENT_NAME"];
-  if (github !== undefined) return ["push", "schedule", "workflow_dispatch"].includes(github);
+  if (github !== undefined) {
+    if (github === "schedule") return true;
+    return ["push", "workflow_dispatch"].includes(github) && env["GITHUB_REF_PROTECTED"] === "true";
+  }
   const gitlab = env["CI_PIPELINE_SOURCE"];
-  if (gitlab !== undefined) return ["push", "schedule", "web"].includes(gitlab);
+  if (gitlab !== undefined) {
+    return ["push", "schedule", "web"].includes(gitlab) && env["CI_COMMIT_REF_PROTECTED"] === "true";
+  }
   return false;
 }
 

@@ -26,16 +26,22 @@ A review of the trust boundaries found two problems:
   `~/Library/Caches/skry`, `$XDG_CACHE_HOME/skry`), one per repository keyed
   by the canonical path of git's common directory, so worktrees share it.
   Nothing under the checkout is ever read as a cache.
-- The key is `sha256(format ‖ tree ‖ run directory ‖ kind ‖ argv ‖ toolchain ‖ env)`;
-  the run directory (relative to the repository top) keeps the packages of a
-  monorepo apart. The
-  toolchain part covers the resolved executables, package-manager install
-  markers, installed Python distributions, untracked `.env*` files, and the
-  files of any source tree the checks import from outside the repository
-  (packages linked into `node_modules`, editable Python installs of sibling
-  projects). Results are stored only when the tree is unchanged after the run
-  (dependency directories linked into a worktree are not part of it), and
-  runs that timed out or could not start are never stored. `skry watch` also
+- The key is `sha256(format ‖ tree ‖ run directory ‖ context ‖ kind ‖ argv ‖ toolchain ‖ env)`.
+  The run directory (relative to the repository top) keeps the packages of a
+  monorepo apart. The context (the developer's checkout or a temporary
+  worktree of the commit) keeps apart runs that see different untracked,
+  ignored files such as generated sources. The toolchain part covers the
+  resolved executables, package-manager install markers, installed Python
+  distributions, untracked `.env*` files, and the files of any source tree
+  the checks import from outside the repository (packages linked into
+  `node_modules`, editable Python installs of sibling projects), read in the
+  run directory and every directory above it up to the repository top, where
+  a monorepo hoists its dependencies. When such a source tree is too large to
+  scan (over 20,000 files), the run is not cached at all.
+- Results are stored only when, after the run, the tree and the toolchain
+  fingerprint are both unchanged (a check that installs or relinks
+  dependencies stores nothing), and runs that timed out or could not start
+  are never stored. `skry watch` also
   vetoes storing when any file changed during the run, even if it was changed
   back. A failing cache (locked, full, corrupt) is skipped with a warning;
   the checks still run and are reported.
@@ -51,13 +57,18 @@ A review of the trust boundaries found two problems:
   Repository-defined scripts (`npm test`) run exactly as written, so the
   redirect does not reach a tool those scripts start with its own cache
   settings (see Consequences).
-- In CI every `.skry/config.json` setting (scoring weights, the gate's
-  `min_score`, check timeouts) comes from the base commit, never the PR. A
-  build without a base uses the config committed at HEAD only when it is a
-  build of pushed commits, never uncommitted edits, and the defaults
-  otherwise. On the developer's own machine (no CI markers) `skry ci` reads
-  the working-tree config, which is theirs; if a base was given but cannot be resolved (a shallow
-  clone), the defaults apply and `skry ci` says so.
+- `skry ci` reads every `.skry/config.json` setting (scoring weights, the
+  gate's `min_score`, check timeouts) from a commit, never the working tree:
+  the base commit when there is one. Without a base it uses the config
+  committed at HEAD only on the developer's own machine and, in CI, for
+  builds of a protected branch (`GITHUB_REF_PROTECTED`,
+  `CI_COMMIT_REF_PROTECTED`; a scheduled GitHub build runs the default
+  branch); otherwise the defaults. If a base was given but cannot be resolved
+  (a shallow clone), the defaults apply and `skry ci` says so. Uncommitted
+  settings apply only with `--working-tree-config`, which is refused in CI;
+  without it, `skry ci` points out a working-tree config that differs from
+  the one in force. `skry init` writes a `.skry/.gitignore` that keeps the
+  database out of git but lets `config.json` be committed.
 - Incremental lint is delegated to the tools: Ruff's own cache (relocated as
   above). ESLint is cached at tree level only.
 

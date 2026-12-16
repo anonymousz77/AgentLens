@@ -197,6 +197,20 @@ describe("check result cache (ADR-0006)", () => {
     expect((await runChecks(b, { cacheAt: s0 }))[0]).toMatchObject({ passed: 5, cached: true });
   });
 
+  it("does not store a result when the check changed the installed dependencies", async () => {
+    fs.mkdirSync(path.join(repo, "node_modules"), { recursive: true });
+    fs.writeFileSync(path.join(repo, ".gitignore"), ".skry/\nnode_modules/\n");
+    fs.writeFileSync(
+      path.join(repo, "test.js"),
+      `require("fs").writeFileSync("node_modules/.package-lock.json", String(Date.now()));\nconsole.log("Tests  1 passed (1)")\n`
+    );
+    git("add", ".");
+    git("commit", "-qm", "installs during the test");
+    const s0 = takeSnapshot(repo);
+    await runChecks(repo, { cacheAt: s0 });
+    expect((await runChecks(repo, { cacheAt: s0 }))[0]?.cached).toBeUndefined();
+  });
+
   it("is bypassed with SKRY_NO_CACHE (--no-cache)", async () => {
     process.env["SKRY_NO_CACHE"] = "1";
     const s0 = takeSnapshot(repo);

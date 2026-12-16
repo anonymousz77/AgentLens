@@ -159,12 +159,12 @@ export async function runChecks(repoRoot: string, opts: RunChecksOptions = {}): 
   let cache: CheckCache | null = null;
   let tree: string | null = null;
   // In a monorepo the same tree is checked differently from each package.
-  let runDir = "";
+  let where: { prefix: string; top: string } | null = null;
   if (!isolated && opts.cacheAt) {
     try {
       cache = openCheckCache(cacheRoot);
       tree = cache ? treeOf(repoRoot, opts.cacheAt) : null;
-      runDir = cache ? gitPrefix(repoRoot) : "";
+      where = cache ? gitLocation(repoRoot) : null;
     } catch (e) {
       cacheFailed(e);
       cache?.close();
@@ -174,20 +174,38 @@ export async function runChecks(repoRoot: string, opts: RunChecksOptions = {}): 
   // Keyed without worktree import roots: they follow from the tree and the
   // installed packages, and their random worktree path would defeat reuse.
   const { env } = checkEnv(cfg);
-  const keyOf = (task: (typeof plan)[number]): string | null => {
-    if (tree === null) return null;
+  // One fingerprint for the run (every task's executables), taken again after
+  // it: a check that installs or relinks dependencies must not store its
+  // result under the key of the dependencies it started with. Null: the
+  // run's inputs cannot be described, so nothing is looked up or stored.
+  const fingerprint = (): string | null => {
+    if (tree === null || where === null) return null;
     try {
-      const sitePackages = detected.ecosystem === "python" ? pythonSitePackages(cacheRoot) : [];
-      const toolchain = toolchainFingerprint(repoRoot, {
-        executables: [task.spec.cmd, "node"].map((c) => resolveTrustedExecutable(c, { cwd: repoRoot, env })),
-        sitePackages,
+      return toolchainFingerprint(repoRoot, {
+        executables: [...new Set([...plan.map((t) => t.spec.cmd), "node"])].map((c) =>
+          resolveTrustedExecutable(c, { cwd: repoRoot, env })
+        ),
+        sitePackages: detected.ecosystem === "python" ? pythonSitePackages(cacheRoot) : [],
         repoRoots: [cacheRoot],
+        upTo: where.top,
       });
-      return cacheKey({ tree, dir: runDir, kind: task.kind, argv: [task.spec.cmd, ...task.spec.args], toolchain, env });
     } catch (e) {
       cacheFailed(e);
       return null;
     }
+  };
+  const toolchain = fingerprint();
+  const keyOf = (task: (typeof plan)[number]): string | null => {
+    if (tree === null || where === null || toolchain === null) return null;
+    return cacheKey({
+      tree,
+      dir: where.prefix,
+      context: inWorktree ? "worktree" : "checkout",
+      kind: task.kind,
+      argv: [task.spec.cmd, ...task.spec.args],
+      toolchain,
+      env,
+    });
   };
   const lookup = (key: string | null): CachedRun | null => {
     if (key === null || opts.cacheRead === false || cache === null) return null;
@@ -255,7 +273,7 @@ export async function runChecks(repoRoot: string, opts: RunChecksOptions = {}): 
         // Same recipe as the snapshot being checked: a commit checked out in a
         // worktree never contains the dependency links createWorktree adds.
         const after = treeOf(repoRoot, takeSnapshot(repoRoot, { exclude: inWorktree ? linkedDepDirs(repoRoot) : [] }));
-        if (after === tree && (await (opts.mayStore?.() ?? true))) {
+        if (after === tree && fingerprint() === toolchain && (await (opts.mayStore?.() ?? true))) {
           for (const f of fresh) cache.put(f.key, f.kind, f.run);
         }
       } catch (e) {
@@ -302,13 +320,17 @@ function linkedDepDirs(root: string): string[] {
   });
 }
 
-/** Path of `dir` relative to its repository's top level ("" at the top, else ending in "/"). */
-function gitPrefix(dir: string): string {
-  return execFileSync("git", ["rev-parse", "--show-prefix"], {
+/**
+ * Where `dir` sits in its repository: its path relative to the top level
+ * ("" at the top, else ending in "/") and the top level itself.
+ */
+function gitLocation(dir: string): { prefix: string; top: string } {
+  const [top = "", prefix = ""] = execFileSync("git", ["rev-parse", "--show-toplevel", "--show-prefix"], {
     cwd: dir,
     encoding: "utf8",
     stdio: ["ignore", "pipe", "pipe"],
-  }).trim();
+  }).split(/\r?\n/);
+  return { prefix: prefix.trim(), top: path.resolve(top.trim()) };
 }
 
 /** Tree object of a commit or snapshot. */

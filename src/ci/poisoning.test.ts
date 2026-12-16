@@ -10,7 +10,7 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CheckCache, isCiEnvironment, repoCacheDir } from "../checks/cache";
-import { loadCiConfig, loadScoringConfig } from "../config";
+import { loadCiConfig, loadScoringConfig, workingTreeConfigDiffers } from "../config";
 import { runChecks } from "../pipeline";
 import { scorePR, trustsHeadConfig } from "./scorePR";
 
@@ -26,7 +26,7 @@ const testScript = (passed: number, failed: number) =>
   `console.log("Tests  ${passed} passed${failed ? ` | ${failed} failed` : ""} (${passed + failed})"); process.exit(${failed ? 1 : 0});\n`;
 
 beforeEach(() => {
-  for (const k of ["CI", "GITHUB_ACTIONS", "SKRY_NO_CACHE", "SKRY_CACHE_DIR", "GITHUB_BASE_REF", "GITHUB_EVENT_NAME", "CI_PIPELINE_SOURCE"]) {
+  for (const k of ["CI", "GITHUB_ACTIONS", "SKRY_NO_CACHE", "SKRY_CACHE_DIR", "GITHUB_BASE_REF", "GITHUB_EVENT_NAME", "CI_PIPELINE_SOURCE", "GITHUB_REF_PROTECTED"]) {
     saved[k] = process.env[k];
   }
   // Local mode for the parts of this test that use the cache on purpose.
@@ -62,14 +62,16 @@ afterEach(() => {
 });
 
 /** Runs `fn` as a CI agent would (pull-request build unless `event` says otherwise). */
-async function inCi<T>(fn: () => Promise<T>, event = "pull_request"): Promise<T> {
+async function inCi<T>(fn: () => Promise<T>, event = "pull_request", protectedRef = false): Promise<T> {
   process.env["CI"] = "true";
   process.env["GITHUB_EVENT_NAME"] = event;
+  if (protectedRef) process.env["GITHUB_REF_PROTECTED"] = "true";
   try {
     return await fn();
   } finally {
     delete process.env["CI"];
     delete process.env["GITHUB_EVENT_NAME"];
+    delete process.env["GITHUB_REF_PROTECTED"];
   }
 }
 
@@ -127,7 +129,7 @@ describe("CI cannot be poisoned by the pull request", () => {
     expect(loadCiConfig(repo).min_score).toBe(0);
   });
 
-  it("without a base (push builds) uses the HEAD commit's config, not working-tree edits", async () => {
+  it("without a base (push builds of a protected branch) uses the HEAD commit's config, not working-tree edits", async () => {
     fs.mkdirSync(path.join(repo, ".skry"), { recursive: true });
     fs.writeFileSync(path.join(repo, ".skry", "config.json"), JSON.stringify({ ci: { min_score: 90 }, scoring: { new_failure_penalty: 30 } }));
     git("add", "-f", ".skry/config.json");
@@ -135,7 +137,7 @@ describe("CI cannot be poisoned by the pull request", () => {
     // A build step rewrites the config before skry runs; only committed config counts.
     fs.writeFileSync(path.join(repo, ".skry", "config.json"), JSON.stringify({ ci: { min_score: 0 } }));
 
-    const push = await inCi(() => scorePR(repo, {}), "push");
+    const push = await inCi(() => scorePR(repo, {}), "push", true);
     expect(push.baselineMode).toBe("clean");
     expect(push.baseSha).toBeUndefined();
     expect(push.configSha).toBe(git("rev-parse", "HEAD"));
@@ -163,13 +165,20 @@ describe("CI cannot be poisoned by the pull request", () => {
     }
   });
 
-  it("on the developer's own machine uses the working-tree config, even uncommitted", async () => {
+  it("uses the uncommitted working-tree config only when asked to, and never in CI", async () => {
     fs.mkdirSync(path.join(repo, ".skry"), { recursive: true });
     fs.writeFileSync(path.join(repo, ".skry", "config.json"), JSON.stringify({ ci: { min_score: 95 }, scoring: { new_failure_penalty: 40 } }));
-    const local = await scorePR(repo, { baseRef: "main" });
+    const plain = await scorePR(repo, { baseRef: "main" });
+    expect(plain.configSource).toEqual({ baseSha: git("rev-parse", "main") });
+    expect(loadCiConfig(repo, { ci: plain.configSource }).min_score).toBe(70);
+    expect(workingTreeConfigDiffers(repo, plain.configSource.baseSha)).toBe(true);
+
+    const local = await scorePR(repo, { baseRef: "main", workingTreeConfig: true });
     expect(local.configSource).toEqual({ workingTree: true });
     expect(loadCiConfig(repo, { ci: local.configSource }).min_score).toBe(95);
     expect(loadScoringConfig(repo, { ci: local.configSource }).new_failure_penalty).toBe(40);
+
+    await expect(inCi(() => scorePR(repo, { baseRef: "main", workingTreeConfig: true }))).rejects.toThrow(/refused in CI/);
   });
 
   it("recognises CI agents that do not set CI", () => {
@@ -181,14 +190,18 @@ describe("CI cannot be poisoned by the pull request", () => {
     expect(trustsHeadConfig({ TF_BUILD: "True" })).toBe(false);
   });
 
-  it("trusts HEAD's config only locally and for builds of pushed commits", () => {
+  it("trusts HEAD's config only locally and for builds of a protected branch", () => {
     expect(trustsHeadConfig({})).toBe(true);
-    expect(trustsHeadConfig({ CI: "true", GITHUB_EVENT_NAME: "push" })).toBe(true);
+    expect(trustsHeadConfig({ CI: "true", GITHUB_EVENT_NAME: "push", GITHUB_REF_PROTECTED: "true" })).toBe(true);
+    expect(trustsHeadConfig({ CI: "true", GITHUB_EVENT_NAME: "push" })).toBe(false);
+    expect(trustsHeadConfig({ CI: "true", GITHUB_EVENT_NAME: "push", GITHUB_REF_PROTECTED: "false" })).toBe(false);
+    expect(trustsHeadConfig({ CI: "true", GITHUB_EVENT_NAME: "workflow_dispatch" })).toBe(false);
     expect(trustsHeadConfig({ CI: "true", GITHUB_EVENT_NAME: "schedule" })).toBe(true);
-    expect(trustsHeadConfig({ CI: "true", GITHUB_EVENT_NAME: "pull_request" })).toBe(false);
+    expect(trustsHeadConfig({ CI: "true", GITHUB_EVENT_NAME: "pull_request", GITHUB_REF_PROTECTED: "true" })).toBe(false);
     expect(trustsHeadConfig({ CI: "true", GITHUB_EVENT_NAME: "merge_group" })).toBe(false);
-    expect(trustsHeadConfig({ CI: "true", CI_PIPELINE_SOURCE: "push" })).toBe(true);
-    expect(trustsHeadConfig({ CI: "true", CI_PIPELINE_SOURCE: "merge_request_event" })).toBe(false);
+    expect(trustsHeadConfig({ CI: "true", CI_PIPELINE_SOURCE: "push", CI_COMMIT_REF_PROTECTED: "true" })).toBe(true);
+    expect(trustsHeadConfig({ CI: "true", CI_PIPELINE_SOURCE: "push" })).toBe(false);
+    expect(trustsHeadConfig({ CI: "true", CI_PIPELINE_SOURCE: "merge_request_event", CI_COMMIT_REF_PROTECTED: "true" })).toBe(false);
     expect(trustsHeadConfig({ CI: "true" })).toBe(false);
   });
 

@@ -175,6 +175,17 @@ function readJsonFile(file: string): unknown {
 }
 
 /** `.skry/config.json` as committed at `sha` (trusted once merged), or null. */
+/**
+ * Whether the working tree's `.skry/config.json` says something other than
+ * the config a CI run applies (the one committed at `sha`, or none).
+ */
+export function workingTreeConfigDiffers(repoRoot: string, sha: string | undefined): boolean {
+  const working = readJsonFile(path.join(skryDir(repoRoot), "config.json"));
+  if (working === null) return false;
+  const applied = sha ? readCommittedConfig(repoRoot, sha) : null;
+  return JSON.stringify(working) !== JSON.stringify(applied);
+}
+
 function readCommittedConfig(repoRoot: string, sha: string): unknown {
   if (!/^[0-9a-f]{7,64}$/i.test(sha)) return null;
   try {
