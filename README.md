@@ -79,7 +79,7 @@ Launches the dashboard backed by ~36 deterministic, in-memory synthetic sessions
 - [x] Calibrated LLM judge
 - [x] Landing page
 - [ ] npm publish (next)
-- [ ] Paginated session list in the dashboard API, to meet the 50 ms budget at 10,000 sessions ([measured](bench/README.md#the-api-budget-is-not-met))
+- [x] Paginated session list in the dashboard API: p95 6.9 ms at 10,000 sessions ([measured](bench/README.md#how-the-api-budget-was-met))
 - [ ] Opt-in telemetry (next)
 
 ## Upgrading from AgentLens

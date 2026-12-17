@@ -10,55 +10,55 @@
         "culprit": 1,
         "correct": true,
         "probes": 10,
-        "wallMs": 16795.9846,
-        "msPerProbe": 1679.59846,
-        "generateMs": 348.9819
+        "wallMs": 42800.827000000005,
+        "msPerProbe": 4280.082700000001,
+        "generateMs": 765.0653
       },
       {
         "culprit": 250,
         "correct": true,
         "probes": 9,
-        "wallMs": 15063.593700000001,
-        "msPerProbe": 1673.7326333333335,
-        "generateMs": 446.79929999999877
+        "wallMs": 22489.21710000001,
+        "msPerProbe": 2498.801900000001,
+        "generateMs": 566.3744999999981
       },
       {
         "culprit": 500,
         "correct": true,
         "probes": 9,
-        "wallMs": 15828.564699999995,
-        "msPerProbe": 1758.7294111111105,
-        "generateMs": 493.7075000000041
+        "wallMs": 21912.507100000003,
+        "msPerProbe": 2434.723011111111,
+        "generateMs": 479.73099999999977
       },
       {
         "culprit": 777,
         "correct": true,
         "probes": 10,
-        "wallMs": 16567.177099999994,
-        "msPerProbe": 1656.7177099999994,
-        "generateMs": 494.65899999999965
+        "wallMs": 24994.9954,
+        "msPerProbe": 2499.49954,
+        "generateMs": 436.1122000000032
       },
       {
         "culprit": 1000,
         "correct": true,
         "probes": 9,
-        "wallMs": 14936.550499999998,
-        "msPerProbe": 1659.616722222222,
-        "generateMs": 440.64820000001055
+        "wallMs": 22227.734800000006,
+        "msPerProbe": 2469.748311111112,
+        "generateMs": 536.2596000000049
       }
     ],
     "maxProbes": 10,
     "wallMs": {
       "n": 5,
-      "min": 14936.550499999998,
-      "p50": 15828.564699999995,
-      "p95": 16795.9846,
-      "p99": 16795.9846,
-      "max": 16795.9846,
-      "mean": 15838.374119999999
+      "min": 21912.507100000003,
+      "p50": 22489.21710000001,
+      "p95": 42800.827000000005,
+      "p99": 42800.827000000005,
+      "max": 42800.827000000005,
+      "mean": 26885.056280000008
     }
   },
-  "measuredAt": "2026-12-16T13:48:28.224Z",
+  "measuredAt": "2026-12-17T05:26:08.752Z",
   "machine": {
     "platform": "win32",
     "release": "10.0.26100",
@@ -69,6 +69,8 @@
     "node": "v22.16.0",
     "git": "git version 2.55.0.windows.3",
     "ci": false,
-    "runner": null
+    "runner": null,
+    "powerScheme": "Silent",
+    "loadAvg1m": null
   }
 }
