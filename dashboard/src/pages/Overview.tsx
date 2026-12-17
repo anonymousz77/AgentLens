@@ -16,6 +16,9 @@ export default function Overview() {
   const sessions = useAppStore((s) => s.sessions);
   const stats = useAppStore((s) => s.stats);
   const loading = useAppStore((s) => s.loading);
+  const error = useAppStore((s) => s.error);
+  const fetchStats = useAppStore((s) => s.fetchStats);
+  const fetchSessions = useAppStore((s) => s.fetchSessions);
   const navigate = useNavigate();
 
   if (!loading.sessions && !loading.stats && sessions.length === 0 && stats !== null) {
@@ -30,6 +33,33 @@ export default function Overview() {
       </p>
     </header>
   );
+
+  if (stats === null && error !== null && !loading.stats) {
+    return (
+      <div className="wrap py-8 pb-24 space-y-6">
+        {header}
+        <div className="panel p-6 space-y-4" role="alert">
+          <h2 className="m-0 text-lg font-semibold">The overview could not load</h2>
+          <p className="m-0" style={{ color: "var(--text-muted)" }}>
+            Check that <code className="mono-sm">skry dashboard</code> is still running, then try again.
+            <span className="block mono-sm mt-2" style={{ color: "var(--text-dim)" }}>
+              {error}
+            </span>
+          </p>
+          <button
+            type="button"
+            className="btn"
+            onClick={() => {
+              void fetchSessions();
+              void fetchStats();
+            }}
+          >
+            Try again
+          </button>
+        </div>
+      </div>
+    );
+  }
 
   if (stats === null) {
     return (
