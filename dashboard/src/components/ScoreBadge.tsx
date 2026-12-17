@@ -3,6 +3,7 @@ interface Props {
   size?: "sm" | "md";
 }
 
+/** Score bands shared with the site: 80+ gold, 50–79 copper, below 50 red. */
 export function scoreColor(score: number | null): string {
   if (score === null) return "var(--text-dim)";
   if (score >= 80) return "var(--score-hi)";
@@ -10,36 +11,23 @@ export function scoreColor(score: number | null): string {
   return "var(--score-lo)";
 }
 
-export function scoreBg(score: number | null): string {
-  if (score === null) return "rgba(64,69,79,0.15)";
-  if (score >= 80) return "rgba(34,197,94,0.12)";
-  if (score >= 50) return "rgba(245,158,11,0.12)";
-  return "rgba(239,68,68,0.12)";
+export function scoreBand(score: number | null): string {
+  if (score === null) return "not scored";
+  if (score >= 80) return "good";
+  if (score >= 50) return "needs review";
+  return "poor";
 }
 
 export default function ScoreBadge({ score, size = "md" }: Props) {
-  const label = score !== null ? String(Math.round(score)) : "—";
   const color = scoreColor(score);
-  const bg = scoreBg(score);
-  const px = size === "sm" ? "6px" : "8px";
-  const py = size === "sm" ? "2px" : "3px";
-  const fontSize = size === "sm" ? "11px" : "12px";
-
   return (
     <span
-      className="inline-block rounded font-mono font-semibold tabular-nums"
-      style={{
-        color,
-        background: bg,
-        padding: `${py} ${px}`,
-        fontSize,
-        fontFamily: "JetBrains Mono, monospace",
-        letterSpacing: "-0.02em",
-        minWidth: size === "sm" ? "32px" : "38px",
-        textAlign: "center",
-      }}
+      className="figure inline-flex items-center gap-2"
+      style={{ color, fontSize: size === "sm" ? "13px" : "14px", minWidth: "2.75rem" }}
+      title={`Score ${score ?? "n/a"} (${scoreBand(score)})`}
     >
-      {label}
+      <span aria-hidden="true" style={{ width: 6, height: 6, background: color, transform: "rotate(45deg)", flexShrink: 0 }} />
+      {score !== null ? Math.round(score) : "—"}
     </span>
   );
 }

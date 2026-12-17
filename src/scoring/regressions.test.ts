@@ -69,7 +69,7 @@ describe("detectRegressions", () => {
     const result = detectRegressions(baseline, final, "");
     expect(result).toHaveLength(1);
     expect(result[0]!.severity).toBe("high");
-    expect(result[0]!.description).toMatch(/1 test\(s\) regressed/);
+    expect(result[0]!.description).toMatch(/1 test regressed/);
   });
 
   it("attributes test regression to test file preferentially", () => {
@@ -86,6 +86,15 @@ describe("detectRegressions", () => {
     expect(result).toHaveLength(1);
     expect(result[0]!.severity).toBe("high");
     expect(result[0]!.description).toMatch(/2 new test failure/);
+  });
+
+  it("writes counts as words: singular for one, plural otherwise", () => {
+    const one = detectRegressions([c("test", "baseline", 8, 0, 8)], [c("test", "final", 8, 1, 9)], "");
+    expect(one[0]!.description).toBe("1 new test failure introduced");
+    const two = detectRegressions([c("type", "baseline", 0, 0, 0)], [c("type", "final", 0, 2, 2)], "");
+    expect(two[0]!.description).toBe("2 type errors introduced");
+    const regressed = detectRegressions([c("test", "baseline", 10, 0, 10)], [c("test", "final", 9, 1, 10)], "");
+    expect(regressed[0]!.description).toBe("1 test regressed (were passing, now failing)");
   });
 
   it("build break and individual test regressions are mutually exclusive", () => {

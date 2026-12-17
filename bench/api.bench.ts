@@ -55,7 +55,7 @@ transaction(db, () => {
       }
     }
     if (rand() < 0.3) {
-      insertRegression(db, { session_id: id, description: "1 test(s) regressed (were passing, now failing)", file: `src/f${i}.ts`, hunk: null, severity: "high" });
+      insertRegression(db, { session_id: id, description: "1 test regressed (were passing, now failing)", file: `src/f${i}.ts`, hunk: null, severity: "high" });
     }
     updateSessionScore(db, id, Math.floor(60 + rand() * 40));
     updateSessionCost(db, id, Math.floor(rand() * 200_000), rand() * 3, 0);

@@ -49,7 +49,17 @@ export function computeDiff(
     }
   }
 
-  const patch = git(["diff", s0Sha, s1Sha]);
+  // Pin the output format: the user's diff.noprefix, diff.mnemonicPrefix,
+  // color.diff and diff.external settings must not change what is stored.
+  const patch = git([
+    "diff",
+    "--no-color",
+    "--no-ext-diff",
+    "--src-prefix=a/",
+    "--dst-prefix=b/",
+    s0Sha,
+    s1Sha,
+  ]);
 
   return { filesChanged, linesAdded, linesRemoved, patch };
 }
