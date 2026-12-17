@@ -1,0 +1,335 @@
+/* Skry: the detector hall. Black and gold, machined steel, one wide technical
+   face and a measurement mono. Tokens are shared in spirit with the dashboard
+   (dashboard/src/styles/globals.css) and the drawing palette
+   (dashboard/src/event/palette.ts). */
+
+:root {
+  color-scheme: dark;
+
+  --vacuum: #0b0a09;
+  --panel: #12110f;
+  --steel-1: #1c1a17;
+  --steel-2: #2a2722;
+  --steel-3: #3d3932;
+  --rule: #2e2b26;
+  --rule-strong: #4a453c;
+
+  --ivory: #ede6d6;
+  --text-2: #bdb4a2;
+  --text-3: #958c7b;
+
+  --gold: #e2b33c;
+  --gold-bright: #f5d27a;
+  --gold-deep: #9a7520;
+  --gold-wash: rgb(226 179 60 / 0.09);
+  --copper: #c8743a;
+  --red: #f0533e;
+  --red-wash: rgb(240 83 62 / 0.1);
+
+  --font-sans: "Saira Variable", "Saira", system-ui, sans-serif;
+  --font-mono: "Martian Mono Variable", "Martian Mono", ui-monospace, "Cascadia Mono", monospace;
+
+  --page-pad: clamp(1.25rem, 4vw, 3.5rem);
+  --page-max: 90rem;
+  --header-h: 4rem;
+
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html {
+  background: var(--vacuum);
+  color: var(--ivory);
+  font-family: var(--font-sans);
+  font-size: 100%;
+  line-height: 1.6;
+  -webkit-text-size-adjust: 100%;
+  text-rendering: optimizeLegibility;
+  scroll-padding-top: calc(var(--header-h) + 1rem);
+  scrollbar-color: var(--steel-3) var(--vacuum);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  html {
+    scroll-behavior: smooth;
+  }
+}
+
+body {
+  margin: 0;
+  min-height: 100vh;
+  font-size: 1.0625rem;
+  font-variation-settings: "wdth" 100;
+  overflow-x: clip;
+}
+
+::selection {
+  background: var(--gold);
+  color: var(--vacuum);
+}
+
+img,
+svg,
+canvas {
+  display: block;
+  max-width: 100%;
+}
+
+a {
+  color: var(--gold-bright);
+  text-decoration-thickness: 1px;
+  text-underline-offset: 0.22em;
+}
+
+a:hover {
+  color: var(--ivory);
+}
+
+:focus-visible {
+  outline: 2px solid var(--gold-bright);
+  outline-offset: 3px;
+  border-radius: 2px;
+}
+
+code,
+kbd,
+samp,
+pre {
+  font-family: var(--font-mono);
+  font-variation-settings: "wdth" 100;
+  font-size: 0.86em;
+}
+
+h1,
+h2,
+h3,
+h4 {
+  margin: 0;
+  font-weight: 600;
+  text-wrap: balance;
+}
+
+p {
+  margin: 0;
+  text-wrap: pretty;
+}
+
+.wrap {
+  width: 100%;
+  max-width: var(--page-max);
+  margin-inline: auto;
+  padding-inline: var(--page-pad);
+}
+
+.visually-hidden {
+  position: absolute !important;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+.skip-link {
+  position: absolute;
+  left: 1rem;
+  top: -4rem;
+  z-index: 100;
+  padding: 0.6rem 1rem;
+  background: var(--gold);
+  color: var(--vacuum);
+  font-weight: 600;
+}
+
+.skip-link:focus {
+  top: 1rem;
+}
+
+/* ── Type roles ───────────────────────────────────────────────────────────── */
+
+.display {
+  font-variation-settings: "wdth" 125;
+  font-weight: 640;
+  text-transform: uppercase;
+  letter-spacing: 0.005em;
+  line-height: 0.98;
+}
+
+.heading {
+  font-variation-settings: "wdth" 118;
+  font-weight: 620;
+  text-transform: uppercase;
+  letter-spacing: 0.01em;
+  line-height: 1.04;
+  font-size: clamp(1.75rem, 1.1rem + 2.4vw, 3rem);
+}
+
+.label {
+  font-variation-settings: "wdth" 112;
+  font-weight: 560;
+  font-size: 0.75rem;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--text-3);
+}
+
+.figure {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums slashed-zero;
+  font-variation-settings: "wdth" 100;
+}
+
+.lede {
+  font-size: clamp(1.0625rem, 1rem + 0.35vw, 1.25rem);
+  line-height: 1.55;
+  color: var(--text-2);
+  max-width: 34em;
+}
+
+/* ── Controls ─────────────────────────────────────────────────────────────── */
+
+.btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.7rem;
+  min-height: 3rem;
+  padding: 0.7rem 1.35rem;
+  border: 1.5px solid var(--rule-strong);
+  border-radius: 2px;
+  background: transparent;
+  color: var(--ivory);
+  font: inherit;
+  font-variation-settings: "wdth" 112;
+  font-weight: 600;
+  font-size: 0.875rem;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  text-decoration: none;
+  cursor: pointer;
+  transition:
+    background-color 180ms var(--ease-out),
+    border-color 180ms var(--ease-out),
+    color 180ms var(--ease-out);
+}
+
+.btn svg {
+  flex: none;
+  width: 1.15rem;
+  height: 1.15rem;
+}
+
+.btn:hover {
+  border-color: var(--gold);
+  color: var(--gold-bright);
+}
+
+.btn:active {
+  background: var(--gold-wash);
+}
+
+.btn--primary {
+  background: var(--gold);
+  border-color: var(--gold);
+  color: var(--vacuum);
+}
+
+.btn--primary:hover {
+  background: var(--gold-bright);
+  border-color: var(--gold-bright);
+  color: var(--vacuum);
+}
+
+.btn--primary:active {
+  background: var(--gold-deep);
+  border-color: var(--gold-deep);
+  color: var(--ivory);
+}
+
+/* ── Machined panel ───────────────────────────────────────────────────────── */
+
+.panel {
+  border: 1px solid var(--rule);
+  border-radius: 2px;
+  background: var(--panel);
+}
+
+.panel__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.25rem 1rem;
+  padding: 0.75rem 1rem;
+  border-bottom: 1px solid var(--rule);
+}
+
+/* Ruled readout table: label left, figure right. */
+/* Wide tables scroll inside their own box instead of widening the page. */
+.table-scroll {
+  overflow-x: auto;
+}
+
+.readout {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.readout th,
+.readout td {
+  padding: 0.55rem 1rem;
+  border-bottom: 1px solid var(--rule);
+  text-align: left;
+  vertical-align: baseline;
+  font-weight: 400;
+}
+
+.readout tr:last-child th,
+.readout tr:last-child td {
+  border-bottom: 0;
+}
+
+.readout th {
+  font-variation-settings: "wdth" 112;
+  font-size: 0.75rem;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--text-3);
+  white-space: nowrap;
+}
+
+.readout td {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums slashed-zero;
+  font-size: 0.8125rem;
+  color: var(--ivory);
+}
+
+.is-worse {
+  color: var(--red);
+}
+
+.is-better {
+  color: var(--gold-bright);
+}
+
+/* Section rhythm: more space above a heading than below it. */
+.section {
+  padding-block: clamp(5rem, 9vw, 9rem) clamp(3rem, 6vw, 5rem);
+  border-top: 1px solid var(--rule);
+  /* Sections below the fold skip style and layout until they near the
+     viewport; the browser remembers each one's real size once rendered. */
+  content-visibility: auto;
+  contain-intrinsic-size: auto 1100px;
+}
+
+.section__head {
+  display: grid;
+  gap: 1.25rem;
+  max-width: 52rem;
+  margin-bottom: clamp(2.5rem, 4vw, 3.5rem);
+}

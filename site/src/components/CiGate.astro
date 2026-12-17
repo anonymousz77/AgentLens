@@ -1,0 +1,244 @@
+---
+import { getDemoSession } from "@skry/server/demo";
+import { formatMarkdownReport } from "@skry/ci/github";
+import { workflowTemplate } from "@skry/ci/scaffold";
+import type { CIPRResult } from "@skry/ci/scorePR";
+import { DEFAULT_CONFIG } from "@skry/types";
+import { REPO_BLOB } from "../lib/site";
+
+// A demo session pushed through the real CI report formatter.
+const detail = getDemoSession("demo-0032");
+if (!detail) throw new Error("missing demo session demo-0032");
+const minScore = DEFAULT_CONFIG.ci.min_score;
+const result: CIPRResult = {
+  score: detail.score,
+  breakdown: detail.score_breakdown,
+  regressions: detail.regressions.map(({ description, file, hunk, severity }) => ({ description, file, hunk, severity })),
+  finalChecks: [],
+  baselineMode: "delta",
+  configSource: {},
+};
+const pass = result.score >= minScore;
+const markdown = formatMarkdownReport(result, pass).replace(/^<!--.*?-->\n/, "");
+const workflow = workflowTemplate("npm");
+const signed = (d: number) => `${d >= 0 ? "+" : "−"}${Math.abs(d).toFixed(2)}`;
+---
+<section class="section" id="ci" aria-labelledby="ci-title">
+  <div class="wrap">
+    <div class="section__head">
+      <h2 id="ci-title" class="heading">The same score gates every pull request</h2>
+      <p class="lede">
+        <code class="figure">skry ci init</code> writes one workflow. It scores the pull request against its base, posts a
+        single comment it keeps up to date, and fails the job below {minScore}. Settings come from the base commit, so a pull
+        request cannot lower its own bar.
+      </p>
+      <p class="ci__note">
+        <code class="figure">skry ci init</code> pins the exact release by lockfile, so it waits for the npm release; until
+        then it stops without writing anything. <a href="/docs/ci/">How the gate works</a>
+      </p>
+    </div>
+
+    <div class="ci">
+      <figure class="ci__panel panel">
+        <div class="panel__head">
+          <figcaption class="label">.github/workflows/skry.yml</figcaption>
+          <a class="label ci__src" href={`${REPO_BLOB}/src/ci/scaffold.ts`}>scaffold.ts</a>
+        </div>
+        <pre class="ci__code"><code>{workflow}</code></pre>
+      </figure>
+
+      <figure class="ci__panel panel ci__comment">
+        <div class="panel__head">
+          <figcaption class="label">Pull request comment</figcaption>
+          <a class="label ci__src" href={`${REPO_BLOB}/src/ci/github.ts`}>github.ts</a>
+        </div>
+        <div class="ci__rendered">
+          <h3>Skry CI Report</h3>
+          <p class="ci__verdict">
+            <span class={pass ? "ci__pass" : "ci__fail"}>{pass ? "PASS" : "FAIL"}</span>
+            Score <strong class="figure">{result.score}/100</strong>
+            <span class="ci__mode">Mode: delta (base vs HEAD)</span>
+          </p>
+          <h4>Score Breakdown</h4>
+          <table class="readout">
+            <thead><tr><th scope="col">Reason</th><th scope="col" class="num">Delta</th></tr></thead>
+            <tbody>
+              {result.breakdown.map((b) => (
+                <tr>
+                  <td>{b.reason}</td>
+                  <td class={`num ${b.delta < 0 ? "is-worse" : "is-better"}`}>{signed(b.delta)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          <h4>Regressions ({result.regressions.length})</h4>
+          <table class="readout">
+            <thead><tr><th scope="col">Severity</th><th scope="col">Description</th><th scope="col">File</th></tr></thead>
+            <tbody>
+              {result.regressions.map((r) => (
+                <tr>
+                  <td class={r.severity === "high" || r.severity === "critical" ? "is-worse" : "ci__minor"}>{r.severity}</td>
+                  <td>{r.description}</td>
+                  <td class="ci__file">{r.file ?? "—"}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+        <details class="ci__raw">
+          <summary>Raw Markdown, exactly as posted</summary>
+          <pre class="ci__code"><code>{markdown}</code></pre>
+        </details>
+      </figure>
+    </div>
+  </div>
+</section>
+
+<style>
+  .ci__note {
+    margin: 0;
+    max-width: 70ch;
+    color: var(--text-3);
+    font-size: 0.875rem;
+  }
+
+  .ci__note a {
+    color: var(--gold-bright);
+  }
+
+  .ci {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr);
+    gap: 1.5rem;
+    align-items: start;
+  }
+
+  .ci__panel {
+    margin: 0;
+    min-width: 0;
+  }
+
+  .ci__src {
+    color: var(--text-3);
+    text-decoration: none;
+  }
+
+  .ci__src:hover {
+    color: var(--gold-bright);
+  }
+
+  .ci__code {
+    margin: 0;
+    padding: 1.1rem 1.25rem;
+    overflow-x: auto;
+    font-family: var(--font-mono);
+    font-size: 0.71875rem;
+    line-height: 1.75;
+    color: var(--text-2);
+  }
+
+  .ci__rendered {
+    display: grid;
+    gap: 0.9rem;
+    padding: 1.25rem;
+  }
+
+  .ci__rendered h3 {
+    margin: 0;
+    font-variation-settings: "wdth" 112;
+    font-size: 1.25rem;
+    font-weight: 600;
+  }
+
+  .ci__rendered h4 {
+    margin: 0.75rem 0 0;
+    font-size: 0.9375rem;
+    font-weight: 600;
+    color: var(--text-2);
+  }
+
+  .ci__verdict {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.6rem 1rem;
+    margin: 0;
+  }
+
+  .ci__pass,
+  .ci__fail {
+    padding: 0.15rem 0.55rem;
+    font-size: 0.75rem;
+    font-weight: 650;
+    letter-spacing: 0.12em;
+  }
+
+  .ci__fail {
+    border: 1px solid var(--red);
+    color: var(--red);
+  }
+
+  .ci__pass {
+    border: 1px solid var(--gold);
+    color: var(--gold-bright);
+  }
+
+  .ci__mode {
+    color: var(--text-3);
+    font-size: 0.875rem;
+  }
+
+  .ci__rendered .readout {
+    font-size: 0.875rem;
+  }
+
+  .ci__rendered :global(.readout td),
+  .ci__rendered :global(.readout th) {
+    font-family: var(--font-sans);
+    font-size: 0.875rem;
+    letter-spacing: 0;
+    text-transform: none;
+  }
+
+  .ci__rendered .readout thead th {
+    color: var(--text-3);
+    font-family: var(--font-sans);
+  }
+
+  .ci__rendered .num {
+    font-family: var(--font-mono);
+    text-align: right;
+    white-space: nowrap;
+  }
+
+  .ci__file {
+    font-family: var(--font-mono) !important;
+    font-size: 0.75rem !important;
+    word-break: break-all;
+  }
+
+  .ci__minor {
+    color: var(--copper);
+  }
+
+  .ci__raw {
+    border-top: 1px solid var(--rule);
+  }
+
+  .ci__raw summary {
+    padding: 0.9rem 1.25rem;
+    color: var(--text-2);
+    font-size: 0.875rem;
+    cursor: pointer;
+  }
+
+  .ci__raw summary:hover {
+    color: var(--gold-bright);
+  }
+
+  @media (max-width: 64rem) {
+    .ci {
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
+</style>
