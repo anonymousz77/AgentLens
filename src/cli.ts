@@ -16,6 +16,7 @@ import { runJudge, runJudgeCalibrate } from "./commands/judge";
 import { runCI, runCIInit, parseCICommandOpts } from "./commands/ci";
 import { runAgentRun } from "./commands/run";
 import { runAdapter } from "./commands/adapter";
+import { runHooksInstall, runHooksStatus, runHooksUnenrol, runHooksUninstall, type HooksCommandOptions } from "./commands/hooks";
 import { runBisect } from "./commands/bisect";
 import { runCompare, type CompareOptions } from "./compare/run";
 import type { CheckKind } from "./types";
@@ -176,6 +177,47 @@ program
   .action((args: string[], opts: { agent: string; task?: string; tokensIn?: number; tokensOut?: number }) => {
     return runAgentRun(process.cwd(), args, opts);
   });
+
+const hooksCmd = program.command("hooks").description("record agent sessions automatically through Claude Code or Cursor hooks");
+
+const hookAction = (fn: (cwd: string, opts: HooksCommandOptions) => void) => (opts: HooksCommandOptions) => {
+  try {
+    fn(process.cwd(), opts);
+  } catch (err) {
+    console.error(pc.red("skry hooks: " + (err instanceof Error ? err.message : String(err))));
+    process.exit(1);
+  }
+};
+
+hooksCmd
+  .command("install")
+  .description("install Skry's hooks so every agent session in this repository is scored")
+  .option("--agent <agent>", "claude-code or cursor", "claude-code")
+  .option("--scope <scope>", "local (this repository, this machine), project (committed) or user (every enrolled repository)")
+  .option("--granularity <mode>", "one Skry session per agent session or per turn (session | turn)")
+  .option("--replace-legacy", "remove the older `skry session end` hook from `skry adapter claude-code`", false)
+  .option("--json", "output machine-readable JSON", false)
+  .action(hookAction(runHooksInstall));
+
+hooksCmd
+  .command("uninstall")
+  .description("remove Skry's hooks; everything else in the settings file stays")
+  .option("--agent <agent>", "claude-code or cursor", "claude-code")
+  .option("--scope <scope>", "local, project or user")
+  .option("--json", "output machine-readable JSON", false)
+  .action(hookAction(runHooksUninstall));
+
+hooksCmd
+  .command("status")
+  .description("show where Skry's hooks are installed and whether they will run")
+  .option("--json", "output machine-readable JSON", false)
+  .action(hookAction(runHooksStatus));
+
+hooksCmd
+  .command("unenrol")
+  .description("stop user-scope hooks from recording in this repository")
+  .option("--json", "output machine-readable JSON", false)
+  .action(hookAction(runHooksUnenrol));
 
 program
   .command("adapter <tool>")
