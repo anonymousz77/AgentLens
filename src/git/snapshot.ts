@@ -53,6 +53,15 @@ const SNAPSHOT_IDENTITY: NodeJS.ProcessEnv = {
 };
 
 export function takeSnapshot(repoRoot: string, opts: SnapshotOptions = {}): string {
+  return snapshotWithHead(repoRoot, opts).sha;
+}
+
+/**
+ * A snapshot and the HEAD commit it was parented on (null before the first
+ * commit), from the same `git rev-parse` call: hooks need both and every git
+ * process costs tens of milliseconds on Windows.
+ */
+export function snapshotWithHead(repoRoot: string, opts: SnapshotOptions = {}): { sha: string; head: string | null } {
   const tmpIdx = path.join(os.tmpdir(), `skry-idx-${crypto.randomBytes(8).toString("hex")}`);
 
   const git = (args: string[], extraEnv?: NodeJS.ProcessEnv): string =>
@@ -89,7 +98,8 @@ export function takeSnapshot(repoRoot: string, opts: SnapshotOptions = {}): stri
     const treeSha = git(["write-tree"], gitEnv);
     // A fixed identity: snapshots are internal objects, and a machine without
     // user.name/user.email configured (a fresh CI runner) must still take them.
-    return git(["commit-tree", treeSha, ...(head ? ["-p", head] : []), "-m", "skry snapshot"], SNAPSHOT_IDENTITY);
+    const sha = git(["commit-tree", treeSha, ...(head ? ["-p", head] : []), "-m", "skry snapshot"], SNAPSHOT_IDENTITY);
+    return { sha, head };
   } finally {
     try {
       fs.rmSync(tmpIdx, { force: true });
