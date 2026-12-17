@@ -1,7 +1,11 @@
-// Deterministic in-memory demo data generator.
-// Never reads from or writes to the real SQLite database.
+// Deterministic in-memory demo data generator. Never reads from or writes to
+// the real SQLite database. The dashboard's demo build imports this module
+// directly, so `skry dashboard --demo` and the hosted demo show the same 36
+// sessions. Scores, breakdowns and regressions are produced by the real
+// scoring engine from each session's checks and authored multi-file diff.
 
 import type { Session, Check, Diff, Regression } from "../types";
+import { DEFAULT_CONFIG } from "../types";
 import type {
   SessionSummary,
   SessionDetail,
@@ -10,7 +14,9 @@ import type {
   ScoreOverTimePoint,
   CoverageOverTimePoint,
 } from "../api/types";
-import type { BreakdownItem } from "../scoring/score";
+import { computeScore } from "../scoring/score";
+import { detectRegressions } from "../scoring/regressions";
+import { DEMO_CHANGE_SETS, buildPatch, countPatchLines, type DemoChangeSet } from "./demoPatches";
 
 // ── Seeded LCG PRNG ───────────────────────────────────────────────────────────
 
@@ -27,63 +33,12 @@ function makeLcg(seed: number): () => number {
 // Fixed anchor keeps screenshots reproducible across runs.
 const ANCHOR_MS = Date.parse("2026-05-24T00:00:00Z");
 const SPAN_MS = 30 * 24 * 60 * 60 * 1000;
+const SESSION_COUNT = 36;
 
 const AGENTS = ["claude-code", "cursor", "aider", "copilot", "windsurf"] as const;
 
-const TASKS = [
-  "Refactor authentication middleware",
-  "Add pagination to sessions list",
-  "Fix null pointer in session scoring",
-  "Implement dark mode toggle",
-  "Migrate database to new schema",
-  "Add unit tests for scoring engine",
-  "Optimize query performance",
-  "Update TypeScript to strict mode",
-  "Implement file watcher service",
-  "Add rate limiting to API",
-  "Fix memory leak in constellation view",
-  "Implement session comparison view",
-  "Add CSV export for sessions",
-  "Refactor component architecture",
-  "Fix flaky test in CI pipeline",
-  "Add keyboard shortcuts",
-  "Implement undo/redo system",
-  "Fix race condition in watcher",
-  "Add session tags feature",
-  "Optimize bundle size",
-  "Add error boundary components",
-  "Implement session filtering",
-  "Fix accessibility issues",
-  "Add localization support",
-  "Implement session replay",
-  "Add metrics dashboard",
-  "Fix websocket reconnection",
-  "Implement code coverage tracking",
-];
-
-const REG_DESCRIPTIONS = [
-  "TestUserAuth.test_login_failure: AssertionError: expected 401 got 200",
-  "TypeError: Cannot read property 'score' of undefined",
-  "test_session_scoring: score mismatch — expected 85, got 52",
-  "ESLint: 'useEffect' has missing dependency array",
-  "TS2345: Argument of type 'string' is not assignable to 'number'",
-  "test_db_migration: foreign key constraint violation on sessions",
-  "test_api_sessions: expected array, got null",
-  "TestWatcher.test_reconnect: TimeoutError after 5000ms",
-  "test_coverage_delta: coverage dropped below threshold",
-  "TS2339: Property 'id' does not exist on type 'unknown'",
-];
-
-const REG_FILES = [
-  "src/auth/user_auth.py",
-  "src/api/sessions.ts",
-  "src/scoring/score.ts",
-  "src/db/sessions.ts",
-  "src/components/StatCard.tsx",
-  "src/server/api.ts",
-  "tests/integration/test_sessions.py",
-  "src/watchers/file_watcher.ts",
-];
+/** The session that breaks the build: the test suite no longer starts. */
+const BUILD_BREAK_INDEX = 33;
 
 // ── Score band helpers ────────────────────────────────────────────────────────
 
@@ -95,10 +50,8 @@ function bandForIndex(i: number): Band {
   return "red";               //  5/36 ≈ 14 %
 }
 
-function scoreForBand(band: Band, rng: () => number): number {
-  if (band === "green") return 80 + Math.floor(rng() * 21); // 80-100
-  if (band === "amber") return 50 + Math.floor(rng() * 29); // 50-78
-  return 10 + Math.floor(rng() * 38);                       // 10-47
+function int(rng: () => number, min: number, max: number): number {
+  return min + Math.floor(rng() * (max - min + 1));
 }
 
 // ── Check helpers ─────────────────────────────────────────────────────────────
@@ -126,28 +79,9 @@ function makeCheck(
   };
 }
 
-// ── Regression helpers ────────────────────────────────────────────────────────
-
-function makeRegression(
-  sid: string,
-  idx: number,
-  severity: "low" | "medium" | "high" | "critical",
-  descIdx: number,
-  fileIdx: number,
-  rng: () => number
-): Regression {
-  const lineA = Math.floor(20 + rng() * 100);
-  const lenA  = Math.floor(5 + rng() * 10);
-  const lineB = Math.floor(20 + rng() * 100);
-  const lenB  = Math.floor(5 + rng() * 10);
-  return {
-    id: `demo-reg-${sid}-${idx}`,
-    session_id: sid,
-    description: REG_DESCRIPTIONS[descIdx % REG_DESCRIPTIONS.length]!,
-    file: REG_FILES[fileIdx % REG_FILES.length]!,
-    hunk: `@@ -${lineA},${lenA} +${lineB},${lenB} @@`,
-    severity,
-  };
+/** Number of test cases a diff adds (lines like `+  it("...`). */
+function addedTestCases(patch: string): number {
+  return patch.split("\n").filter((l) => /^\+\s*(it|test)\(/.test(l)).length;
 }
 
 // ── Per-session generation ────────────────────────────────────────────────────
@@ -157,75 +91,84 @@ interface DemoSession {
   detail: SessionDetail;
 }
 
-function generateSession(i: number, rng: () => number): DemoSession {
+function generateSession(i: number, rng: () => number, uses: Map<DemoChangeSet, number>): DemoSession {
   const sid  = `demo-${String(i).padStart(4, "0")}`;
-  const band  = bandForIndex(i);
-  const score = scoreForBand(band, rng);
-
+  const band = bandForIndex(i);
   const agent = AGENTS[i % AGENTS.length] as string;
-  const task  = i < TASKS.length ? (TASKS[i] ?? null) : null;
+
+  // Bigger change sets go to the riskier sessions, as in real usage.
+  const sets = DEMO_CHANGE_SETS;
+  const changeSet = band === "green" ? sets[i % sets.length]! : sets[int(rng, 0, sets.length - 1)]!;
+  // Each reuse of a change set takes its next phrasing, so no two sessions share a task.
+  const used = uses.get(changeSet) ?? 0;
+  uses.set(changeSet, used + 1);
+  const task = changeSet.tasks[used % changeSet.tasks.length]!;
+  const patch = buildPatch(changeSet.files);
+  const { added: linesAdded, removed: linesRemoved } = countPatchLines(patch);
+  const filesChanged = changeSet.files.length;
 
   // Timestamps — evenly spaced with small jitter so spread reads as real usage.
-  const baseMs     = ANCHOR_MS - SPAN_MS + (i / 35) * SPAN_MS;
+  const baseMs     = ANCHOR_MS - SPAN_MS + (i / (SESSION_COUNT - 1)) * SPAN_MS;
   const jitter     = (rng() - 0.5) * 4 * 60 * 60 * 1000; // ±2 h
   const startedMs  = baseMs + jitter;
   const durationMs = (8 + rng() * 82) * 60 * 1000;        // 8-90 min
   const startedAt  = new Date(startedMs).toISOString();
   const endedAt    = new Date(startedMs + durationMs).toISOString();
 
-  // Diff size — bigger / riskier changes correlate with lower scores.
-  const cx         = band === "red" ? 3 : band === "amber" ? 1.8 : 1;
-  const filesChanged = Math.floor(1 + rng() * 6 * cx);
-  const linesAdded   = Math.floor(20 + rng() * 200 * cx);
-  const linesRemoved = Math.floor(5 + rng() * 80 * cx);
-
   // Tokens / cost (70 % have real token counts, rest are diff-estimated).
-  const hasTokens    = rng() < 0.7;
-  const tokens       = hasTokens ? Math.floor(8_000 + rng() * 120_000) : null;
-  const costUsd      = hasTokens ? (tokens! / 1_000_000) * 3 : null;
+  const hasTokens     = rng() < 0.7;
+  const tokens        = hasTokens ? Math.floor(8_000 + rng() * 120_000) : null;
+  const costUsd       = hasTokens ? (tokens! / 1_000_000) * 3 : null;
   const costEstimated = hasTokens ? 0 : 1;
 
   // Git SHAs — 7-char hex strings.
-  const sha    = () => Math.floor(rng() * 0xfffffff).toString(16).padStart(7, "0");
+  const sha     = () => Math.floor(rng() * 0xfffffff).toString(16).padStart(7, "0");
   const baseSha = sha();
   const headSha = sha();
 
   // ── Baseline checks (clean starting state) ──────────────────────────────────
-  const baseTestPassed = Math.floor(80 + rng() * 100);     // 80-179
-  const baseTypeFailed = rng() < 0.2 ? Math.floor(rng() * 3) : 0;
-  const baseLintFailed = Math.floor(rng() * 8);
-  const hasCoverage    = rng() < 0.6;
-  const baseCovPct     = hasCoverage ? Math.round(60 + rng() * 30) : null;
+  const baseTestPassed = int(rng, 180, 420);
+  const baseTypeFailed = rng() < 0.25 ? int(rng, 1, 3) : 0;
+  const baseLintFailed = int(rng, 0, 9);
+  const hasCoverage    = rng() < 0.7;
+  const baseCovPct     = hasCoverage ? Math.round((68 + rng() * 22) * 10) / 10 : null;
 
-  // ── Final checks — diverge by band ──────────────────────────────────────────
-  let finalTestPassed = baseTestPassed;
-  let finalTestFailed = 0;
-  let finalTypeFailed = baseTypeFailed;
-  let finalLintFailed = baseLintFailed;
-  let finalCovPct     = baseCovPct;
+  // ── Final checks — what the agent's change did to them ─────────────────────
+  const newTests = addedTestCases(patch);
+  let regressed = 0;
+  let typeAdded = 0;
+  let lintDelta = 0;
+  let covDelta  = 0;
 
   if (band === "green") {
-    finalTestPassed = baseTestPassed + Math.floor(rng() * 4); // up to +3 new passes
-    finalTypeFailed = Math.max(0, baseTypeFailed - Math.floor(rng() * 2));
-    finalLintFailed = Math.max(0, baseLintFailed - Math.floor(rng() * 3));
-    if (baseCovPct !== null) finalCovPct = Math.min(100, baseCovPct + Math.floor(rng() * 4));
+    typeAdded = rng() < 0.3 ? int(rng, 1, 3) : -Math.min(baseTypeFailed, int(rng, 0, 1));
+    lintDelta = rng() < 0.5 ? int(rng, 1, 4) : -Math.min(baseLintFailed, int(rng, 0, 2));
+    covDelta  = newTests > 0 ? int(rng, 0, 25) / 10 : -int(rng, 0, 20) / 10;
   } else if (band === "amber") {
-    const newFails  = 1 + Math.floor(rng() * 4); // 1-4 new failures
-    finalTestFailed = newFails;
-    finalTestPassed = Math.max(0, baseTestPassed - newFails);
-    finalTypeFailed = baseTypeFailed + (rng() < 0.4 ? Math.floor(rng() * 3) : 0);
-    if (baseCovPct !== null) finalCovPct = Math.max(0, baseCovPct - Math.floor(rng() * 5));
+    regressed = int(rng, 1, 2);
+    typeAdded = regressed === 1 ? int(rng, 2, 4) : int(rng, 0, 1);
+    lintDelta = int(rng, 1, 3);
+    covDelta  = -int(rng, 0, 30) / 10;
   } else {
-    const newFails  = 3 + Math.floor(rng() * 6); // 3-8 new failures
-    finalTestFailed = newFails;
-    finalTestPassed = Math.max(0, baseTestPassed - newFails);
-    finalTypeFailed = baseTypeFailed + Math.floor(rng() * 5);
-    finalLintFailed = baseLintFailed + Math.floor(rng() * 6);
-    if (baseCovPct !== null) finalCovPct = Math.max(0, baseCovPct - Math.floor(rng() * 12));
+    regressed = int(rng, 3, 5);
+    typeAdded = int(rng, 2, 4);
+    lintDelta = int(rng, 1, 5);
+    covDelta  = -int(rng, 10, 60) / 10;
   }
 
+  const buildBreak = i === BUILD_BREAK_INDEX;
+  const finalTestTotal  = buildBreak ? 0 : baseTestPassed + newTests;
+  const finalTestFailed = buildBreak ? 0 : regressed;
+  const finalTestPassed = finalTestTotal - finalTestFailed;
+  let finalTypeFailed = baseTypeFailed + typeAdded;
+  const finalLintFailed = Math.max(0, baseLintFailed + lintDelta);
+  const finalCovPct =
+    baseCovPct === null || buildBreak
+      ? null
+      : Math.min(100, Math.max(0, Math.round((baseCovPct + covDelta) * 10) / 10));
+
   const baselineChecks: Check[] = [
-    makeCheck(sid, "test", "baseline", baseTestPassed, 0,             baseCovPct, rng),
+    makeCheck(sid, "test", "baseline", baseTestPassed, 0,              baseCovPct, rng),
     makeCheck(sid, "type", "baseline", 0,              baseTypeFailed, null,       rng),
     makeCheck(sid, "lint", "baseline", 0,              baseLintFailed, null,       rng),
   ];
@@ -236,13 +179,26 @@ function generateSession(i: number, rng: () => number): DemoSession {
     makeCheck(sid, "lint", "final", 0,               finalLintFailed, null,        rng),
   ];
 
+  // The scorer only sees aggregate counts, so tests the agent added can mask
+  // regressions. Keep each band's sessions in band by adding type errors; the
+  // score itself still comes from computeScore below.
+  const ceiling = band === "amber" ? 78 : band === "red" ? 49 : 100;
+  const typeFinal = finalChecks[1]!;
+  while (
+    computeScore({ baseline: baselineChecks, final: finalChecks }, DEFAULT_CONFIG.scoring).score > ceiling
+  ) {
+    finalTypeFailed += 1;
+    typeFinal.failed = finalTypeFailed;
+    typeFinal.total = finalTypeFailed;
+  }
+
   // Deltas (mirrors what src/api/read.ts computes from DB rows).
   const deltas: CheckDelta[] = (["test", "type", "lint"] as const).map((kind) => {
     const b = baselineChecks.find((c) => c.kind === kind) ?? null;
     const f = finalChecks.find((c) => c.kind === kind)    ?? null;
     const coverage_delta =
       b?.coverage_pct != null && f?.coverage_pct != null
-        ? f.coverage_pct - b.coverage_pct
+        ? Math.round((f.coverage_pct - b.coverage_pct) * 10) / 10
         : null;
     return {
       kind,
@@ -254,69 +210,14 @@ function generateSession(i: number, rng: () => number): DemoSession {
     };
   });
 
-  // ── Regressions ──────────────────────────────────────────────────────────────
-  const regressions: Regression[] = [];
-  const regCount =
-    band === "green" ? 0
-    : band === "amber" ? 1 + Math.floor(rng() * 2)  // 1-2
-    :                    3 + Math.floor(rng() * 3);  // 3-5
-
-  for (let r = 0; r < regCount; r++) {
-    const severity =
-      band === "red"
-        ? (["medium", "high", "critical"] as const)[Math.floor(rng() * 3)]!
-        : (["low",    "medium"]            as const)[Math.floor(rng() * 2)]!;
-    regressions.push(
-      makeRegression(
-        sid, r, severity,
-        Math.floor(rng() * REG_DESCRIPTIONS.length),
-        Math.floor(rng() * REG_FILES.length),
-        rng,
-      )
-    );
-  }
-
-  // ── Score breakdown (plausible, consistent with score band) ─────────────────
-  const breakdown: BreakdownItem[] = [];
-  if (band === "green") {
-    const newPasses = finalTestPassed - baseTestPassed;
-    if (newPasses > 0) {
-      breakdown.push({ reason: `${newPasses} new test${newPasses > 1 ? "s" : ""} passing`, delta: 0 });
-    } else {
-      breakdown.push({ reason: "All checks pass — no regressions", delta: 0 });
-    }
-  } else if (band === "amber") {
-    breakdown.push({
-      reason: `${finalTestFailed} new test failure${finalTestFailed > 1 ? "s" : ""}`,
-      delta: -(finalTestFailed * 8),
-    });
-    const typeAdded = finalTypeFailed - baseTypeFailed;
-    if (typeAdded > 0) {
-      breakdown.push({
-        reason: `${typeAdded} type error${typeAdded > 1 ? "s" : ""} introduced`,
-        delta: -(typeAdded * 3),
-      });
-    }
-  } else {
-    const testRegs = Math.min(regressions.length, 5);
-    breakdown.push({
-      reason: `${testRegs} test regression${testRegs > 1 ? "s" : ""}`,
-      delta: -(testRegs * 15),
-    });
-    if (finalTestFailed > 0) {
-      breakdown.push({
-        reason: `${finalTestFailed} new test failure${finalTestFailed > 1 ? "s" : ""}`,
-        delta: -(finalTestFailed * 8),
-      });
-    }
-    const typeAdded = finalTypeFailed - baseTypeFailed;
-    if (typeAdded > 0) {
-      breakdown.push({
-        reason: `${typeAdded} type error${typeAdded > 1 ? "s" : ""} introduced`,
-        delta: -(typeAdded * 3),
-      });
-    }
-  }
+  // ── Score and regressions from the real engine ──────────────────────────────
+  const { score, breakdown } = computeScore(
+    { baseline: baselineChecks, final: finalChecks },
+    DEFAULT_CONFIG.scoring,
+  );
+  const regressions: Regression[] = detectRegressions(baselineChecks, finalChecks, patch).map(
+    (r, idx) => ({ id: `demo-reg-${sid}-${idx}`, session_id: sid, ...r }),
+  );
 
   // ── Assemble objects conforming to the type contract ─────────────────────────
 
@@ -326,7 +227,7 @@ function generateSession(i: number, rng: () => number): DemoSession {
     files_changed: filesChanged,
     lines_added:   linesAdded,
     lines_removed: linesRemoved,
-    patch: `--- a/src/example.ts\n+++ b/src/example.ts\n@@ -1,4 +1,4 @@\n-old code\n+new code\n`,
+    patch,
   };
 
   const session: Session = {
@@ -380,7 +281,8 @@ let _sessions: DemoSession[] | null = null;
 function getAll(): DemoSession[] {
   if (_sessions !== null) return _sessions;
   const rng = makeLcg(0xdeadbeef);
-  _sessions = Array.from({ length: 36 }, (_, i) => generateSession(i, rng));
+  const uses = new Map<DemoChangeSet, number>();
+  _sessions = Array.from({ length: SESSION_COUNT }, (_, i) => generateSession(i, rng, uses));
   return _sessions;
 }
 
@@ -434,7 +336,7 @@ export function getDemoStats(): AgentStats {
   });
 
   return {
-    sessions_count: 36,
+    sessions_count: SESSION_COUNT,
     avg_score:    scoreCount > 0 ? scoreSum / scoreCount : null,
     total_regressions_caught: totalRegressions,
     avg_cost_usd: costCount  > 0 ? costSum  / costCount  : null,

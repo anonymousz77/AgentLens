@@ -23,13 +23,11 @@ function CustomTooltip({ active, payload, label }: any) {
   const cov = payload[0]?.value as number | null;
   return (
     <div
-      className="rounded px-3 py-2"
+      className="px-3 py-2"
       style={{
-        background: "rgba(14,16,20,0.85)",
-        backdropFilter: "blur(12px)",
-        border: "1px solid rgba(255,255,255,0.06)",
-        boxShadow: "0 4px 24px rgba(0,0,0,0.55)",
-        fontFamily: "JetBrains Mono, monospace",
+        background: "var(--bg-surface)",
+        border: "1px solid var(--border-strong)",
+        fontFamily: "var(--font-mono)",
         fontSize: "12px",
       }}
     >
@@ -57,24 +55,20 @@ export default function CoverageChart({ data }: Props) {
   return (
     <ResponsiveContainer width="100%" height="100%">
       <AreaChart data={chartData} margin={{ top: 8, right: 8, bottom: 0, left: -16 }}>
-        <defs>
-          <linearGradient id="covGrad" x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%"   stopColor="var(--score-hi)" stopOpacity={0.22} />
-            <stop offset="100%" stopColor="var(--score-hi)" stopOpacity={0} />
-          </linearGradient>
-        </defs>
-        <CartesianGrid stroke="var(--border-muted)" strokeDasharray="4 2" vertical={false} />
+        <CartesianGrid stroke="var(--border)" strokeDasharray="2 4" vertical={false} />
         <XAxis
           dataKey="started_at"
           tickFormatter={formatDate}
-          tick={{ fill: "var(--text-dim)", fontSize: 11, fontFamily: "JetBrains Mono, monospace" }}
+          minTickGap={28}
+          interval="preserveStartEnd"
+          tick={{ fill: "var(--text-dim)", fontSize: 11, fontFamily: "var(--font-mono)" }}
           axisLine={false}
           tickLine={false}
         />
         <YAxis
           domain={[0, 100]}
           tickFormatter={(v: number) => `${v}%`}
-          tick={{ fill: "var(--text-dim)", fontSize: 11, fontFamily: "JetBrains Mono, monospace" }}
+          tick={{ fill: "var(--text-dim)", fontSize: 11, fontFamily: "var(--font-mono)" }}
           axisLine={false}
           tickLine={false}
         />
@@ -82,11 +76,11 @@ export default function CoverageChart({ data }: Props) {
         <Area
           type="monotone"
           dataKey="value"
-          stroke="var(--score-hi)"
-          strokeWidth={2}
-          fill="url(#covGrad)"
-          dot={{ r: 3, fill: "var(--score-hi)", strokeWidth: 0 }}
-          activeDot={{ r: 5, fill: "var(--score-hi)", strokeWidth: 0 }}
+          stroke="var(--text-muted)"
+          strokeWidth={1.5}
+          fill="transparent"
+          dot={{ r: 2.5, fill: "var(--text-primary)", strokeWidth: 0 }}
+          activeDot={{ r: 4, fill: "var(--gold-bright)", strokeWidth: 0 }}
           connectNulls
           isAnimationActive={false}
         />

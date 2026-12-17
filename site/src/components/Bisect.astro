@@ -1,0 +1,364 @@
+---
+import bisect from "../../../bench/results/win32-local/bisect.json";
+import { REPO_BLOB } from "../lib/site";
+
+const runs = bisect.summary.runs;
+// Index 0 is the known-good base; commits 1..N follow it, the last known bad.
+const N = bisect.summary.commits + 1;
+const steady = runs.filter((r) => r.culprit !== 1);
+const perProbe = steady.reduce((a, r) => a + r.msPerProbe, 0) / steady.length;
+---
+<section class="section" id="bisect" aria-labelledby="bisect-title">
+  <div class="wrap">
+    <div class="section__head">
+      <h2 id="bisect-title" class="heading">When the score drops, find the commit</h2>
+      <p class="lede">
+        An agent that commits as it works can bury a regression under dozens of commits.
+        <code class="figure">skry bisect</code> runs the failing check at the midpoint, keeps the half that contains the break, and repeats. Pick a culprit below
+        and watch the same search function find it.
+      </p>
+    </div>
+
+    <div class="bisect panel" data-bisect data-commits={N} data-per-probe={perProbe}>
+      <div class="bisect__controls">
+        <label class="bisect__field">
+          <span>First bad commit</span>
+          <input type="range" min="1" max={N - 1} value="777" data-bisect-culprit aria-describedby="bisect-culprit-value" />
+          <output id="bisect-culprit-value" class="figure" data-bisect-culprit-out>#777</output>
+        </label>
+        <button type="button" class="btn btn--primary" data-bisect-run>Run bisect</button>
+      </div>
+
+      <div class="bisect__strip" data-bisect-strip aria-hidden="true">
+        <div class="bisect__good" data-bisect-good></div>
+        <div class="bisect__bad" data-bisect-bad></div>
+        <div class="bisect__window" data-bisect-window></div>
+        <div class="bisect__probes" data-bisect-probes></div>
+        <div class="bisect__culprit" data-bisect-marker></div>
+      </div>
+      <div class="bisect__axis figure" aria-hidden="true">
+        <span>#0 known good</span>
+        <span>#{N - 1} known bad</span>
+      </div>
+
+      <div class="bisect__log">
+        <p class="bisect__result" data-bisect-result aria-live="polite">
+          Press <strong>Run bisect</strong>. A linear scan would need up to {N - 1} check runs.
+        </p>
+        <ol class="bisect__probelist figure" data-bisect-log></ol>
+      </div>
+    </div>
+
+    <div class="bisect__measured">
+      <h3 class="label">Measured on real git history</h3>
+      <p>
+        {N - 1}-commit repository, each probe a detached worktree plus a real <code class="figure">vitest run</code>, check cache
+        off. Every run named the right commit.
+      </p>
+      <div class="table-scroll">
+      <table class="readout">
+        <thead>
+          <tr>
+            <th scope="col">Culprit</th>
+            <th scope="col" class="num">Probes</th>
+            <th scope="col" class="num">Wall time</th>
+            <th scope="col" class="num">Per probe</th>
+            <th scope="col">Found</th>
+          </tr>
+        </thead>
+        <tbody>
+          {
+            runs.map((r) => (
+              <tr>
+                <td>#{r.culprit}</td>
+                <td class="num">{r.probes}</td>
+                <td class="num">{(r.wallMs / 1000).toFixed(1)} s</td>
+                <td class="num">{(r.msPerProbe / 1000).toFixed(2)} s</td>
+                <td class={r.correct ? "is-better" : "is-worse"}>{r.correct ? "correct" : "wrong"}</td>
+              </tr>
+            ))
+          }
+        </tbody>
+      </table>
+      </div>
+      <p class="bisect__note">
+        The first run took 42.8 s because the test suite was running on the same machine at the time; it is kept, not
+        dropped. <a href={`${REPO_BLOB}/bench/results/win32-local/bisect.json`}>Raw results</a> ·
+        <a href={`${REPO_BLOB}/src/bisect/bisect.ts`}>bisect.ts</a>
+      </p>
+    </div>
+  </div>
+</section>
+
+<script>
+  import { bisectFirstBad } from "@skry/bisect/bisect";
+
+  const root = document.querySelector<HTMLElement>("[data-bisect]");
+  if (root) {
+    const N = Number(root.dataset.commits);
+    const perProbe = Number(root.dataset.perProbe);
+    const range = root.querySelector<HTMLInputElement>("[data-bisect-culprit]")!;
+    const out = root.querySelector<HTMLOutputElement>("[data-bisect-culprit-out]")!;
+    const run = root.querySelector<HTMLButtonElement>("[data-bisect-run]")!;
+    const windowEl = root.querySelector<HTMLElement>("[data-bisect-window]")!;
+    const probesEl = root.querySelector<HTMLElement>("[data-bisect-probes]")!;
+    const marker = root.querySelector<HTMLElement>("[data-bisect-marker]")!;
+    const log = root.querySelector<HTMLOListElement>("[data-bisect-log]")!;
+    const result = root.querySelector<HTMLElement>("[data-bisect-result]")!;
+    const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const pct = (i: number) => `${(i / (N - 1)) * 100}%`;
+    let token = 0;
+
+    const setWindow = (lo: number, hi: number) => {
+      windowEl.style.left = pct(lo);
+      windowEl.style.width = `calc(${pct(hi)} - ${pct(lo)})`;
+    };
+
+    const reset = () => {
+      token++;
+      const c = Number(range.value);
+      out.textContent = `#${c}`;
+      marker.style.left = pct(c);
+      marker.hidden = true;
+      probesEl.replaceChildren();
+      log.replaceChildren();
+      setWindow(1, N - 1);
+      run.disabled = false;
+      result.textContent = `Press Run bisect. A linear scan would need up to ${N - 1} check runs.`;
+    };
+
+    range.addEventListener("input", reset);
+
+    run.addEventListener("click", async () => {
+      reset();
+      const mine = token;
+      const culprit = Number(range.value);
+      run.disabled = true;
+      let lo = 1;
+      let hi = N - 1;
+      let probes = 0;
+      const found = await bisectFirstBad(N, async (i) => {
+        if (mine !== token) throw new Error("cancelled");
+        probes++;
+        const bad = i >= culprit;
+        const dot = document.createElement("span");
+        dot.className = `bisect__probe ${bad ? "is-bad" : "is-good"}`;
+        dot.style.left = pct(i);
+        probesEl.append(dot);
+        const li = document.createElement("li");
+        li.innerHTML = `<span>probe ${probes}</span><span>#${i}</span><span class="${bad ? "is-worse" : "is-better"}">${bad ? "fails" : "passes"}</span>`;
+        log.append(li);
+        if (bad) hi = i;
+        else lo = i + 1;
+        setWindow(lo, hi);
+        if (!reduced) await new Promise((r) => setTimeout(r, 380));
+        return bad;
+      }).catch(() => null);
+      if (found === null || mine !== token) return;
+      marker.style.left = pct(found);
+      marker.hidden = false;
+      const secs = (probes * perProbe) / 1000;
+      result.innerHTML = `Found <strong class="figure">#${found}</strong> in <strong class="figure">${probes}</strong> probes instead of up to ${N - 1}. At the measured ${(perProbe / 1000).toFixed(1)} s per probe, about ${Math.round(secs)} s of check runs.`;
+      run.disabled = false;
+    });
+
+    reset();
+  }
+</script>
+
+<style>
+  .bisect {
+    display: grid;
+    gap: 1.25rem;
+    padding: 1.5rem;
+  }
+
+  .bisect__controls {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: end;
+    justify-content: space-between;
+    gap: 1rem 2rem;
+  }
+
+  .bisect__field {
+    display: grid;
+    grid-template-columns: auto minmax(10rem, 26rem) 4rem;
+    align-items: center;
+    gap: 1rem;
+    color: var(--text-2);
+    font-size: 0.9375rem;
+  }
+
+  .bisect__field input {
+    width: 100%;
+    accent-color: var(--gold);
+  }
+
+  .bisect__field output {
+    color: var(--gold-bright);
+  }
+
+  .bisect__strip {
+    position: relative;
+    height: 3.5rem;
+    background:
+      repeating-linear-gradient(90deg, var(--steel-2) 0 1px, transparent 1px 4px),
+      var(--steel-1);
+  }
+
+  .bisect__good,
+  .bisect__bad {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    width: 3px;
+  }
+
+  .bisect__good {
+    left: 0;
+    background: var(--gold);
+  }
+
+  .bisect__bad {
+    right: 0;
+    background: var(--red);
+  }
+
+  .bisect__window {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    border-inline: 1px solid var(--gold);
+    background: var(--gold-wash);
+    transition: left 300ms var(--ease-out), width 300ms var(--ease-out);
+  }
+
+  .bisect__probes :global(.bisect__probe) {
+    position: absolute;
+    top: 50%;
+    width: 9px;
+    height: 9px;
+    margin: -4.5px 0 0 -4.5px;
+    transform: rotate(45deg);
+  }
+
+  .bisect__probes :global(.is-good) {
+    background: var(--gold);
+  }
+
+  .bisect__probes :global(.is-bad) {
+    background: var(--red);
+  }
+
+  .bisect__culprit {
+    position: absolute;
+    top: -0.5rem;
+    bottom: -0.5rem;
+    width: 2px;
+    margin-left: -1px;
+    background: var(--red);
+  }
+
+  .bisect__culprit[hidden] {
+    display: none;
+  }
+
+  .bisect__axis {
+    display: flex;
+    justify-content: space-between;
+    margin-top: -0.6rem;
+    font-size: 0.6875rem;
+    color: var(--text-3);
+  }
+
+  .bisect__log {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 1.5rem;
+    align-items: start;
+  }
+
+  .bisect__probelist {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    column-gap: 1.5rem;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    font-size: 0.75rem;
+  }
+
+  .bisect__probelist :global(li) {
+    display: grid;
+    grid-template-columns: 5.5rem 3.5rem auto;
+    padding: 0.3rem 0;
+    border-bottom: 1px solid var(--rule);
+    color: var(--text-2);
+  }
+
+  .bisect__result {
+    margin: 0;
+    color: var(--text-2);
+  }
+
+  .bisect__result :global(strong) {
+    color: var(--gold-bright);
+    font-weight: 500;
+  }
+
+  .bisect__measured {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 1rem;
+    max-width: 48rem;
+    margin-top: 3rem;
+  }
+
+  .bisect__measured h3 {
+    margin: 0;
+    color: var(--gold);
+  }
+
+  .bisect__measured > p {
+    margin: 0;
+    color: var(--text-2);
+  }
+
+  .num {
+    text-align: right;
+  }
+
+  .bisect__note {
+    font-size: 0.875rem;
+    color: var(--text-3) !important;
+  }
+
+  .bisect__note a {
+    color: var(--gold-bright);
+  }
+
+  @media (max-width: 48rem) {
+    .bisect__field {
+      grid-template-columns: minmax(0, 1fr) 4rem;
+    }
+
+    .bisect__field span {
+      grid-column: 1 / -1;
+    }
+
+    .bisect__log {
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
+
+  @media (max-width: 30rem) {
+    .bisect {
+      padding: 1.1rem;
+    }
+
+    .bisect__probelist {
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
+</style>

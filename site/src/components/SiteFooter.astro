@@ -1,0 +1,123 @@
+---
+import Mark from "./Mark.astro";
+import { DEMO_URL, REPO, REPO_BLOB, REPO_TREE } from "../lib/site";
+
+const columns = [
+  {
+    title: "Product",
+    links: [
+      { href: DEMO_URL, label: "Live demo" },
+      { href: "/docs/quickstart/", label: "Quickstart" },
+      { href: "/docs/scoring/", label: "How scoring works" },
+      { href: "/docs/cli/", label: "CLI reference" },
+    ],
+  },
+  {
+    title: "Engineering",
+    links: [
+      { href: "/docs/architecture/", label: "Architecture" },
+      { href: "/docs/benchmarks/", label: "Benchmarks" },
+      { href: `${REPO_TREE}/docs/adr`, label: "Decision records" },
+      { href: `${REPO_BLOB}/SECURITY.md`, label: "Security" },
+    ],
+  },
+  {
+    title: "Project",
+    links: [
+      { href: REPO, label: "Source on GitHub" },
+      { href: `${REPO}/issues`, label: "Issues" },
+      { href: `${REPO_BLOB}/LICENSE`, label: "MIT licence" },
+    ],
+  },
+];
+---
+<footer class="site-footer">
+  <div class="wrap site-footer__grid">
+    <div class="site-footer__brand">
+      <a class="brand" href="/" aria-label="Skry home">
+        <Mark size={32} />
+        <span>Skry</span>
+      </a>
+      <p>
+        Quality scoring for AI coding-agent sessions. Open source under the MIT licence. Formerly
+        AgentLens.
+      </p>
+    </div>
+    {
+      columns.map((c) => (
+        <nav aria-label={c.title}>
+          <h2 class="label">{c.title}</h2>
+          <ul>
+            {c.links.map((l) => (
+              <li>
+                <a href={l.href}>{l.label}</a>
+              </li>
+            ))}
+          </ul>
+        </nav>
+      ))
+    }
+  </div>
+</footer>
+
+<style>
+  .site-footer {
+    border-top: 1px solid var(--rule);
+    padding-block: 4rem 5rem;
+    background: var(--vacuum);
+  }
+
+  .site-footer__grid {
+    display: grid;
+    grid-template-columns: 2fr repeat(3, 1fr);
+    gap: 3rem;
+  }
+
+  .site-footer__brand p {
+    margin-top: 1.25rem;
+    max-width: 26rem;
+    color: var(--text-3);
+    font-size: 0.9375rem;
+  }
+
+  .brand {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.75rem;
+    color: var(--ivory);
+    text-decoration: none;
+    font-variation-settings: "wdth" 125;
+    font-weight: 650;
+    letter-spacing: 0.22em;
+    text-transform: uppercase;
+  }
+
+  ul {
+    margin: 1rem 0 0;
+    padding: 0;
+    list-style: none;
+    display: grid;
+    gap: 0.6rem;
+  }
+
+  ul a {
+    color: var(--text-2);
+    text-decoration: none;
+    font-size: 0.9375rem;
+  }
+
+  ul a:hover {
+    color: var(--gold-bright);
+    text-decoration: underline;
+  }
+
+  @media (max-width: 48rem) {
+    .site-footer__grid {
+      grid-template-columns: 1fr 1fr;
+    }
+
+    .site-footer__brand {
+      grid-column: 1 / -1;
+    }
+  }
+</style>

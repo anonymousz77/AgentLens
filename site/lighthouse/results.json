@@ -1,0 +1,317 @@
+[
+  {
+    "path": "/",
+    "fetchTime": "2026-12-17T11:50:24.753Z",
+    "lighthouseVersion": "13.8.0",
+    "formFactor": "mobile",
+    "throttlingMethod": "simulate",
+    "scores": {
+      "performance": 0.95,
+      "accessibility": 1,
+      "best-practices": 1,
+      "seo": 1
+    },
+    "metrics_ms": {
+      "first-contentful-paint": 1065.9,
+      "largest-contentful-paint": 1065.9,
+      "total-blocking-time": 263.6,
+      "speed-index": 1251.6
+    },
+    "cls": 0.0377,
+    "transfer_kib": 182.3
+  },
+  {
+    "path": "/",
+    "fetchTime": "2026-12-17T11:50:38.537Z",
+    "lighthouseVersion": "13.8.0",
+    "formFactor": "mobile",
+    "throttlingMethod": "simulate",
+    "scores": {
+      "performance": 0.99,
+      "accessibility": 1,
+      "best-practices": 1,
+      "seo": 1
+    },
+    "metrics_ms": {
+      "first-contentful-paint": 1069.9,
+      "largest-contentful-paint": 1069.9,
+      "total-blocking-time": 126.6,
+      "speed-index": 1151.8
+    },
+    "cls": 0.0377,
+    "transfer_kib": 182.3
+  },
+  {
+    "path": "/",
+    "fetchTime": "2026-12-17T11:50:52.544Z",
+    "lighthouseVersion": "13.8.0",
+    "formFactor": "mobile",
+    "throttlingMethod": "simulate",
+    "scores": {
+      "performance": 0.99,
+      "accessibility": 1,
+      "best-practices": 1,
+      "seo": 1
+    },
+    "metrics_ms": {
+      "first-contentful-paint": 1065.4,
+      "largest-contentful-paint": 1065.4,
+      "total-blocking-time": 121.3,
+      "speed-index": 1186.1
+    },
+    "cls": 0.0377,
+    "transfer_kib": 182.3
+  },
+  {
+    "path": "/docs/",
+    "fetchTime": "2026-12-17T11:51:06.427Z",
+    "lighthouseVersion": "13.8.0",
+    "formFactor": "mobile",
+    "throttlingMethod": "simulate",
+    "scores": {
+      "performance": 1,
+      "accessibility": 1,
+      "best-practices": 1,
+      "seo": 1
+    },
+    "metrics_ms": {
+      "first-contentful-paint": 906.6,
+      "largest-contentful-paint": 906.6,
+      "total-blocking-time": 0,
+      "speed-index": 906.6
+    },
+    "cls": 0,
+    "transfer_kib": 143.6
+  },
+  {
+    "path": "/docs/",
+    "fetchTime": "2026-12-17T11:51:17.936Z",
+    "lighthouseVersion": "13.8.0",
+    "formFactor": "mobile",
+    "throttlingMethod": "simulate",
+    "scores": {
+      "performance": 1,
+      "accessibility": 1,
+      "best-practices": 1,
+      "seo": 1
+    },
+    "metrics_ms": {
+      "first-contentful-paint": 912.1,
+      "largest-contentful-paint": 912.1,
+      "total-blocking-time": 0,
+      "speed-index": 912.1
+    },
+    "cls": 0,
+    "transfer_kib": 143.6
+  },
+  {
+    "path": "/docs/",
+    "fetchTime": "2026-12-17T11:51:29.470Z",
+    "lighthouseVersion": "13.8.0",
+    "formFactor": "mobile",
+    "throttlingMethod": "simulate",
+    "scores": {
+      "performance": 1,
+      "accessibility": 1,
+      "best-practices": 1,
+      "seo": 1
+    },
+    "metrics_ms": {
+      "first-contentful-paint": 906.3,
+      "largest-contentful-paint": 906.3,
+      "total-blocking-time": 0,
+      "speed-index": 934.7
+    },
+    "cls": 0,
+    "transfer_kib": 143.6
+  },
+  {
+    "path": "/docs/quickstart/",
+    "fetchTime": "2026-12-17T11:51:41.247Z",
+    "lighthouseVersion": "13.8.0",
+    "formFactor": "mobile",
+    "throttlingMethod": "simulate",
+    "scores": {
+      "performance": 1,
+      "accessibility": 1,
+      "best-practices": 1,
+      "seo": 1
+    },
+    "metrics_ms": {
+      "first-contentful-paint": 906.2,
+      "largest-contentful-paint": 906.2,
+      "total-blocking-time": 0,
+      "speed-index": 906.2
+    },
+    "cls": 0,
+    "transfer_kib": 144.6
+  },
+  {
+    "path": "/docs/quickstart/",
+    "fetchTime": "2026-12-17T11:51:52.900Z",
+    "lighthouseVersion": "13.8.0",
+    "formFactor": "mobile",
+    "throttlingMethod": "simulate",
+    "scores": {
+      "performance": 1,
+      "accessibility": 1,
+      "best-practices": 1,
+      "seo": 1
+    },
+    "metrics_ms": {
+      "first-contentful-paint": 907.4,
+      "largest-contentful-paint": 907.4,
+      "total-blocking-time": 0,
+      "speed-index": 907.4
+    },
+    "cls": 0,
+    "transfer_kib": 144.6
+  },
+  {
+    "path": "/docs/quickstart/",
+    "fetchTime": "2026-12-17T11:52:04.469Z",
+    "lighthouseVersion": "13.8.0",
+    "formFactor": "mobile",
+    "throttlingMethod": "simulate",
+    "scores": {
+      "performance": 1,
+      "accessibility": 1,
+      "best-practices": 1,
+      "seo": 1
+    },
+    "metrics_ms": {
+      "first-contentful-paint": 905.3,
+      "largest-contentful-paint": 905.3,
+      "total-blocking-time": 0,
+      "speed-index": 905.3
+    },
+    "cls": 0,
+    "transfer_kib": 144.6
+  },
+  {
+    "path": "/404.html",
+    "fetchTime": "2026-12-17T11:52:15.475Z",
+    "lighthouseVersion": "13.8.0",
+    "formFactor": "mobile",
+    "throttlingMethod": "simulate",
+    "scores": {
+      "performance": 1,
+      "accessibility": 1,
+      "best-practices": 1,
+      "seo": 0.66
+    },
+    "metrics_ms": {
+      "first-contentful-paint": 754.6,
+      "largest-contentful-paint": 754.6,
+      "total-blocking-time": 0,
+      "speed-index": 754.6
+    },
+    "cls": 0,
+    "transfer_kib": 141.6
+  },
+  {
+    "path": "/404.html",
+    "fetchTime": "2026-12-17T11:52:26.668Z",
+    "lighthouseVersion": "13.8.0",
+    "formFactor": "mobile",
+    "throttlingMethod": "simulate",
+    "scores": {
+      "performance": 1,
+      "accessibility": 1,
+      "best-practices": 1,
+      "seo": 0.66
+    },
+    "metrics_ms": {
+      "first-contentful-paint": 757.0,
+      "largest-contentful-paint": 757.0,
+      "total-blocking-time": 0,
+      "speed-index": 757.0
+    },
+    "cls": 0,
+    "transfer_kib": 141.6
+  },
+  {
+    "path": "/404.html",
+    "fetchTime": "2026-12-17T11:52:38.651Z",
+    "lighthouseVersion": "13.8.0",
+    "formFactor": "mobile",
+    "throttlingMethod": "simulate",
+    "scores": {
+      "performance": 1,
+      "accessibility": 1,
+      "best-practices": 1,
+      "seo": 0.66
+    },
+    "metrics_ms": {
+      "first-contentful-paint": 754.7,
+      "largest-contentful-paint": 754.7,
+      "total-blocking-time": 0,
+      "speed-index": 754.7
+    },
+    "cls": 0,
+    "transfer_kib": 141.6
+  },
+  {
+    "path": "/app/",
+    "fetchTime": "2026-12-17T11:52:49.315Z",
+    "lighthouseVersion": "13.8.0",
+    "formFactor": "mobile",
+    "throttlingMethod": "simulate",
+    "scores": {
+      "performance": 0.99,
+      "accessibility": 1,
+      "best-practices": 1,
+      "seo": 1
+    },
+    "metrics_ms": {
+      "first-contentful-paint": 758.5,
+      "largest-contentful-paint": 758.5,
+      "total-blocking-time": 135,
+      "speed-index": 1033.1
+    },
+    "cls": 0.0169,
+    "transfer_kib": 311.8
+  },
+  {
+    "path": "/app/",
+    "fetchTime": "2026-12-17T11:53:01.067Z",
+    "lighthouseVersion": "13.8.0",
+    "formFactor": "mobile",
+    "throttlingMethod": "simulate",
+    "scores": {
+      "performance": 0.98,
+      "accessibility": 1,
+      "best-practices": 1,
+      "seo": 1
+    },
+    "metrics_ms": {
+      "first-contentful-paint": 756.0,
+      "largest-contentful-paint": 756.0,
+      "total-blocking-time": 165,
+      "speed-index": 1065.9
+    },
+    "cls": 0.0169,
+    "transfer_kib": 311.8
+  },
+  {
+    "path": "/app/",
+    "fetchTime": "2026-12-17T11:53:12.879Z",
+    "lighthouseVersion": "13.8.0",
+    "formFactor": "mobile",
+    "throttlingMethod": "simulate",
+    "scores": {
+      "performance": 0.97,
+      "accessibility": 1,
+      "best-practices": 1,
+      "seo": 1
+    },
+    "metrics_ms": {
+      "first-contentful-paint": 762.8,
+      "largest-contentful-paint": 762.8,
+      "total-blocking-time": 183.5,
+      "speed-index": 968.0
+    },
+    "cls": 0.0126,
+    "transfer_kib": 311.8
+  }
+]

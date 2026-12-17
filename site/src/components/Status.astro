@@ -1,0 +1,183 @@
+---
+import Icon from "./Icon.astro";
+import { DEMO_URL, REPO } from "../lib/site";
+
+const columns = [
+  {
+    state: "shipped",
+    title: "Works today",
+    items: [
+      "Session scoring for JavaScript, TypeScript and Python projects",
+      "skry run and skry watch to wrap or follow an agent session",
+      "Local dashboard with regressions, diffs and score history",
+      "skry ci: pull request scoring, sticky comment, score gate",
+      "skry bisect across a session's commits",
+      "Content-addressed check cache",
+    ],
+  },
+  {
+    state: "progress",
+    title: "In progress",
+    items: [
+      "Agent hook capture, so sessions start and end on their own",
+      "OpenTelemetry capture of token usage",
+      "Optional cloud sync of summaries (never code or prompts)",
+    ],
+  },
+  {
+    state: "pending",
+    title: "Not yet",
+    items: [
+      "Release on npm. Until then, build from source with the quickstart.",
+      "skry ci init, which pins a released version, follows the npm release.",
+    ],
+  },
+];
+---
+<section class="section" id="status" aria-labelledby="status-title">
+  <div class="wrap">
+    <div class="section__head">
+      <h2 id="status-title" class="heading">What ships, and what doesn’t yet</h2>
+    </div>
+    <div class="status">
+      {
+        columns.map((c) => (
+          <div class={`status__col status__col--${c.state}`}>
+            <h3 class="label">{c.title}</h3>
+            <ul>
+              {c.items.map((i) => (
+                <li>{i}</li>
+              ))}
+            </ul>
+          </div>
+        ))
+      }
+    </div>
+  </div>
+</section>
+
+<section class="close" aria-labelledby="close-title">
+  <div class="wrap close__inner">
+    <h2 id="close-title" class="display close__title">See a session scored.</h2>
+    <p class="lede">
+      The live demo runs the real dashboard on 36 synthetic sessions, each scored by the same engine described above.
+    </p>
+    <div class="close__actions">
+      <a class="btn btn--primary" href={DEMO_URL}>
+        <Icon name="target" />
+        Open the live demo
+      </a>
+      <a class="btn" href="/docs/quickstart/">
+        <Icon name="book" />
+        Read the quickstart
+      </a>
+      <a class="btn" href={REPO}>
+        <Icon name="source" />
+        View source
+      </a>
+    </div>
+  </div>
+</section>
+
+<style>
+  .status {
+    display: grid;
+    grid-template-columns: 1.4fr 1fr 0.8fr;
+    border-top: 1px solid var(--rule);
+  }
+
+  .status__col {
+    padding: 1.5rem 1.75rem 0 0;
+  }
+
+  .status__col + .status__col {
+    padding-left: 1.75rem;
+    border-left: 1px solid var(--rule);
+  }
+
+  .status__col h3 {
+    display: flex;
+    align-items: center;
+    gap: 0.6rem;
+    margin: 0 0 1rem;
+  }
+
+  .status__col h3::before {
+    content: "";
+    width: 0.55rem;
+    height: 0.55rem;
+    border: 1px solid currentColor;
+    transform: rotate(45deg);
+  }
+
+  .status__col--shipped h3 {
+    color: var(--gold);
+  }
+
+  .status__col--shipped h3::before {
+    background: currentColor;
+  }
+
+  .status__col--progress h3 {
+    color: var(--copper);
+  }
+
+  .status__col--pending h3 {
+    color: var(--text-3);
+  }
+
+  .status__col ul {
+    display: grid;
+    gap: 0.7rem;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .status__col li {
+    color: var(--text-2);
+    font-size: 0.9375rem;
+  }
+
+  .close {
+    padding-block: clamp(6rem, 12vw, 10rem);
+    border-top: 1px solid var(--rule);
+    background:
+      radial-gradient(circle at 85% 50%, transparent 0 9rem, rgb(226 179 60 / 0.07) 9rem calc(9rem + 1px), transparent calc(9rem + 1px)),
+      radial-gradient(circle at 85% 50%, transparent 0 15rem, rgb(226 179 60 / 0.06) 15rem calc(15rem + 1px), transparent calc(15rem + 1px)),
+      radial-gradient(circle at 85% 50%, transparent 0 22rem, rgb(226 179 60 / 0.05) 22rem calc(22rem + 1px), transparent calc(22rem + 1px));
+  }
+
+  .close__inner {
+    display: grid;
+    gap: 1.5rem;
+  }
+
+  .close__title {
+    font-size: clamp(2.4rem, 1.5rem + 3vw, 4rem);
+  }
+
+  .close .lede {
+    max-width: 52ch;
+  }
+
+  .close__actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.75rem;
+    margin-top: 0.5rem;
+  }
+
+  @media (max-width: 56rem) {
+    .status {
+      grid-template-columns: minmax(0, 1fr);
+    }
+
+    .status__col,
+    .status__col + .status__col {
+      padding: 1.5rem 0;
+      border-left: 0;
+      border-bottom: 1px solid var(--rule);
+    }
+  }
+</style>

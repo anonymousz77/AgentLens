@@ -1,307 +1,214 @@
-import { useState, useEffect, useRef } from "react";
-import { useParams, useNavigate } from "react-router-dom";
-import { motion } from "framer-motion";
-import { ArrowLeft } from "lucide-react";
+import { useEffect } from "react";
+import { Link, useParams } from "react-router-dom";
 import { useAppStore } from "../store/app";
-import { scoreColor } from "../components/ScoreBadge";
+import { scoreBand, scoreColor } from "../components/ScoreBadge";
 import RegressionCard from "../components/RegressionCard";
 import CheckDeltaRow from "../components/CheckDeltaRow";
 import DiffViewer from "../components/DiffViewer";
+import EventPanel from "../components/EventPanel";
 import LoadingSpinner from "../components/LoadingSpinner";
+import Icon from "../components/Icon";
+import { formatDuration, formatShortDate, signed } from "../lib/format";
 
-function useAnimatedValue(target: number, duration = 1100): number {
-  const [value, setValue] = useState(0);
-  const rafRef = useRef<number>(0);
-
-  useEffect(() => {
-    const start = performance.now();
-    cancelAnimationFrame(rafRef.current);
-
-    const step = (now: number) => {
-      const t = Math.min((now - start) / duration, 1);
-      const ease = 1 - Math.pow(1 - t, 3);
-      setValue(Math.round(ease * target));
-      if (t < 1) rafRef.current = requestAnimationFrame(step);
-    };
-
-    rafRef.current = requestAnimationFrame(step);
-    return () => cancelAnimationFrame(rafRef.current);
-  }, [target, duration]);
-
-  return value;
-}
-
-function AnimatedScore({ score }: { score: number }) {
-  const displayed = useAnimatedValue(score);
-  const color = scoreColor(score);
+function BackLink() {
   return (
-    <span
-      style={{
-        color,
-        fontVariantNumeric: "tabular-nums",
-        textShadow: `0 0 64px ${color}cc, 0 0 110px ${color}66`,
-      }}
-    >
-      {displayed}
-    </span>
+    <Link to="/app/sessions" className="inline-flex items-center gap-2 text-sm no-underline" style={{ color: "var(--text-muted)" }}>
+      <Icon name="back" size={14} />
+      All sessions
+    </Link>
   );
 }
 
-function formatDate(iso: string) {
-  return new Date(iso).toLocaleString(undefined, {
-    year: "numeric", month: "short", day: "numeric",
-    hour: "2-digit", minute: "2-digit",
-  });
-}
-
-const pageVariants = {
-  initial: { opacity: 0, y: 10 },
-  animate: { opacity: 1, y: 0, transition: { duration: 0.3, ease: [0.22, 1, 0.36, 1] } },
-  exit: { opacity: 0, y: -4, transition: { duration: 0.18 } },
-};
-
 export default function SessionDetail() {
   const { id } = useParams<{ id: string }>();
-  const navigate = useNavigate();
   const fetchDetail = useAppStore((s) => s.fetchDetail);
-  const detail    = useAppStore((s) => s.detail);
-  const detailId  = useAppStore((s) => s.detailId);
-  const loading   = useAppStore((s) => s.loading);
-  const error     = useAppStore((s) => s.error);
+  const detail = useAppStore((s) => s.detail);
+  const detailId = useAppStore((s) => s.detailId);
+  const loading = useAppStore((s) => s.loading);
+  const error = useAppStore((s) => s.error);
 
   useEffect(() => {
     if (id) void fetchDetail(id);
   }, [id, fetchDetail]);
 
-  const isLoading = loading.detail || (id !== undefined && detailId !== id);
+  useEffect(() => {
+    document.title = id ? `${id} · Skry` : "Session · Skry";
+    return () => {
+      document.title = "Skry dashboard";
+    };
+  }, [id]);
+
+  const isLoading = loading.detail || (id !== undefined && detailId !== id && !error);
 
   if (isLoading) {
     return (
       <div className="flex items-center justify-center" style={{ height: "60vh" }}>
-        <LoadingSpinner size={28} />
+        <LoadingSpinner size={28} label="Loading session" />
       </div>
     );
   }
 
   if (error || !detail) {
     return (
-      <div className="flex flex-col items-center justify-center gap-4" style={{ height: "60vh" }}>
-        <p style={{ color: "var(--score-lo)", fontSize: "14px" }}>
-          {error ?? "Session not found"}
+      <div className="wrap py-16 space-y-4">
+        <BackLink />
+        <h1 className="page-title">Session not found</h1>
+        <p role="alert" style={{ color: "var(--text-muted)" }}>
+          {error ?? `No session with id ${id ?? ""} is recorded here.`}
         </p>
-        <button
-          onClick={() => navigate("/sessions")}
-          className="text-sm"
-          style={{ color: "var(--text-muted)", textDecoration: "underline", cursor: "pointer" }}
-        >
-          Back to sessions
-        </button>
       </div>
     );
   }
 
   const { session, diff, deltas, regressions, score_breakdown, score } = detail;
-  const heroColor = scoreColor(score);
+  const tone = scoreColor(score);
+
+  const meta: Array<{ label: string; value: string; mono?: boolean }> = [
+    { label: "Agent", value: session.agent_name ?? "unknown" },
+    { label: "Started", value: formatShortDate(session.started_at) },
+    { label: "Duration", value: formatDuration(session.started_at, session.ended_at) },
+    { label: "Base", value: session.git_base_sha?.slice(0, 12) ?? "—", mono: true },
+    { label: "Head", value: session.git_head_sha?.slice(0, 12) ?? "—", mono: true },
+    ...(session.tokens !== null ? [{ label: "Tokens", value: session.tokens.toLocaleString(), mono: true }] : []),
+    ...(session.cost_usd !== null ? [{ label: "Cost", value: `$${session.cost_usd.toFixed(4)}`, mono: true }] : []),
+  ];
 
   return (
-    <motion.div
-      variants={pageVariants}
-      initial="initial"
-      animate="animate"
-      exit="exit"
-      className="p-6 space-y-6 max-w-screen-xl mx-auto"
-    >
-      {/* Back nav */}
-      <button
-        onClick={() => navigate("/sessions")}
-        className="flex items-center gap-1.5 text-sm transition-opacity hover:opacity-70"
-        style={{ color: "var(--text-muted)", cursor: "pointer", background: "none", border: "none" }}
-        aria-label="Back to sessions"
-      >
-        <ArrowLeft size={14} />
-        Sessions
-      </button>
+    <div className="wrap py-8 pb-24 space-y-8">
+      <BackLink />
 
-      {/* Two-column hero */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-
-        {/* ── Left: score hero + breakdown + regressions ── */}
-        <div className="space-y-4">
-
-          {/* Score hero */}
-          <motion.div
-            className="surface p-8 text-center relative overflow-hidden"
-            initial={{ opacity: 0, scale: 0.97 }}
-            animate={{ opacity: 1, scale: 1 }}
-            transition={{ duration: 0.3 }}
-            style={{
-              border: `1px solid ${heroColor}30`,
-              background: "linear-gradient(145deg, var(--bg-surface) 0%, var(--bg-overlay) 100%)",
-            }}
-          >
-            {/* Score glow blob behind the number */}
-            <div
-              style={{
-                position: "absolute",
-                inset: 0,
-                background: `radial-gradient(ellipse 60% 50% at 50% 50%, ${heroColor}2a, transparent 72%)`,
-                pointerEvents: "none",
-              }}
-              aria-hidden="true"
-            />
-
-            <p className="label mb-3 relative">Session score</p>
-            <div
-              className="font-semibold leading-none relative"
-              style={{
-                fontFamily: "Archivo, sans-serif",
-                fontStretch: "expanded",
-                fontWeight: 900,
-                fontSize: "clamp(80px, 12vw, 112px)",
-              }}
-            >
-              <AnimatedScore score={score} />
-            </div>
-            <p className="text-sm mt-3 relative" style={{ color: "var(--text-muted)" }}>
-              out of 100
+      <header className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_auto] items-end border-b pb-6" style={{ borderColor: "var(--border)" }}>
+        <div className="space-y-3 min-w-0">
+          <h1 className="page-title figure" style={{ fontFamily: "var(--font-mono)", textTransform: "none", letterSpacing: 0 }}>
+            {session.id}
+          </h1>
+          <p className="m-0 max-w-[70ch]" style={{ color: session.task ? "var(--text-primary)" : "var(--text-dim)" }}>
+            {session.task ?? "No task description recorded."}
+          </p>
+        </div>
+        <div className="flex items-end gap-4">
+          <div className="text-right">
+            <p className="label m-0">Score</p>
+            <p className="m-0 text-sm" style={{ color: tone }}>
+              {scoreBand(score)}
             </p>
-          </motion.div>
-
-          {/* Score breakdown */}
-          {score_breakdown.length > 0 && (
-            <div className="surface overflow-hidden">
-              <div className="px-4 py-2.5 border-b" style={{ borderColor: "var(--border)" }}>
-                <p className="label">Score breakdown</p>
-              </div>
-              <div>
-                {score_breakdown.map((item, i) => (
-                  <motion.div
-                    key={i}
-                    className="flex items-center justify-between px-4 py-2.5 border-b"
-                    style={{ borderColor: "var(--border-muted)" }}
-                    initial={{ opacity: 0, x: -6 }}
-                    animate={{ opacity: 1, x: 0 }}
-                    transition={{ delay: 0.1 + i * 0.04 }}
-                  >
-                    <span className="text-sm" style={{ color: "var(--text-muted)" }}>
-                      {item.reason}
-                    </span>
-                    <span
-                      className="mono-sm font-semibold"
-                      style={{
-                        color: item.delta >= 0 ? "var(--score-hi)" : "var(--score-lo)",
-                        fontFamily: "JetBrains Mono, monospace",
-                      }}
-                    >
-                      {item.delta > 0 ? "+" : ""}{item.delta}
-                    </span>
-                  </motion.div>
-                ))}
-              </div>
-            </div>
-          )}
-
-          {/* Regressions */}
-          {regressions.length > 0 && (
-            <div className="surface overflow-hidden">
-              <div className="px-4 py-2.5 border-b" style={{ borderColor: "var(--border)" }}>
-                <p className="label">
-                  Regressions{" "}
-                  <span style={{ color: "var(--score-lo)" }}>({regressions.length})</span>
-                </p>
-              </div>
-              <div className="p-3 space-y-2">
-                {regressions.map((r) => (
-                  <RegressionCard key={r.id} regression={r} />
-                ))}
-              </div>
-            </div>
-          )}
-
-          {regressions.length === 0 && (
-            <div
-              className="surface px-4 py-3 text-sm"
-              style={{
-                color: "var(--score-hi)",
-                borderLeft: "3px solid var(--score-hi)",
-                borderColor: `var(--border-muted)`,
-                borderLeftColor: "var(--score-hi)",
-              }}
-            >
-              No regressions detected
-            </div>
-          )}
-        </div>
-
-        {/* ── Right: metadata + deltas + diff ── */}
-        <div className="space-y-4">
-
-          {/* Metadata */}
-          <div className="surface p-4 space-y-3">
-            <p className="label">Session metadata</p>
-            <dl className="space-y-2 text-sm">
-              {([
-                { label: "Agent",   value: session.agent_name ?? "unknown", mono: false },
-                { label: "Started", value: formatDate(session.started_at), mono: false },
-                { label: "Ended",   value: session.ended_at ? formatDate(session.ended_at) : "ongoing", mono: false },
-                { label: "Base SHA", value: session.git_base_sha ?? "—", mono: true },
-                { label: "Head SHA", value: session.git_head_sha ?? "—", mono: true },
-                ...(session.cost_usd !== null ? [{ label: "Cost", value: `$${session.cost_usd.toFixed(4)}`, mono: false }] : []),
-                ...(session.tokens !== null ? [{ label: "Tokens", value: session.tokens.toLocaleString(), mono: false }] : []),
-                ...(diff !== null ? [{ label: "Files changed", value: String(diff.files_changed), mono: false }] : []),
-              ] as Array<{ label: string; value: string; mono: boolean }>).map(({ label, value, mono }) => (
-                <div key={label} className="flex gap-3">
-                  <dt
-                    className="w-24 shrink-0 label"
-                    style={{ color: "var(--text-dim)", paddingTop: "1px" }}
-                  >
-                    {label}
-                  </dt>
-                  <dd
-                    className={mono ? "mono-sm break-all" : ""}
-                    style={{ color: "var(--text-primary)", margin: 0 }}
-                  >
-                    {value}
-                  </dd>
-                </div>
-              ))}
-            </dl>
           </div>
+          <p className="figure m-0 leading-none" style={{ color: tone, fontSize: "clamp(3.5rem, 2.5rem + 3vw, 5rem)", fontWeight: 500 }}>
+            {score ?? "—"}
+          </p>
+        </div>
+      </header>
 
-          {/* Check deltas */}
-          {deltas.length > 0 && (
-            <div className="surface overflow-hidden">
-              <div className="px-4 py-2.5 border-b" style={{ borderColor: "var(--border)" }}>
-                <p className="label">Check deltas</p>
-              </div>
-              <div className="p-3 space-y-2">
-                {deltas.map((d) => (
-                  <CheckDeltaRow key={d.kind} delta={d} />
-                ))}
-              </div>
+      {/* Rules come from each cell's right and bottom edge, so a part-filled last row leaves no empty tile. */}
+      <dl className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 m-0 overflow-hidden" style={{ background: "var(--bg-surface)", border: "1px solid var(--border)" }}>
+        {meta.map((m) => (
+          <div key={m.label} className="px-4 py-3 min-w-0" style={{ boxShadow: "1px 0 0 var(--border), 0 1px 0 var(--border)" }}>
+            <dt className="label">{m.label}</dt>
+            <dd className={`m-0 mt-1 truncate ${m.mono ? "mono-sm" : "text-sm"}`} style={{ color: "var(--text-primary)" }} title={m.value}>
+              {m.value}
+            </dd>
+          </div>
+        ))}
+      </dl>
+
+      <EventPanel detail={detail}>
+        <section className="border-t" style={{ borderColor: "var(--border)" }} aria-labelledby="checks-heading">
+          <h2 id="checks-heading" className="label px-4 pt-3 pb-2 m-0">
+            Checks, before and after
+          </h2>
+          {deltas.length === 0 ? (
+            <p className="px-4 pb-4 m-0 text-sm" style={{ color: "var(--text-muted)" }}>
+              No checks ran for this session.
+            </p>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="data-table">
+                <thead>
+                  <tr>
+                    <th className="label">Check</th>
+                    <th className="label">Before</th>
+                    <th className="label">After</th>
+                    <th className="label text-right">Change</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {deltas.map((d) => (
+                    <CheckDeltaRow key={d.kind} delta={d} />
+                  ))}
+                </tbody>
+              </table>
             </div>
           )}
+        </section>
+      </EventPanel>
 
-          {/* Diff */}
-          <div className="surface overflow-hidden">
-            <div className="px-4 py-2.5 border-b" style={{ borderColor: "var(--border)" }}>
-              <p className="label">
-                Diff
-                {diff !== null && (
-                  <span style={{ fontWeight: 400, marginLeft: "8px" }}>
-                    <span style={{ color: "var(--score-hi)" }}>+{diff.lines_added}</span>
-                    {" "}
-                    <span style={{ color: "var(--score-lo)" }}>−{diff.lines_removed}</span>
-                  </span>
-                )}
+      <section className="panel" aria-labelledby="breakdown-heading">
+        <div className="panel-head">
+          <h2 id="breakdown-heading" className="label" style={{ color: "var(--text-muted)" }}>
+            Score breakdown
+          </h2>
+          <span className="mono-sm" style={{ color: "var(--text-dim)" }}>
+            {score_breakdown.length === 0 ? "no deductions" : `${score_breakdown.length} ${score_breakdown.length === 1 ? "adjustment" : "adjustments"}`}
+          </span>
+        </div>
+        {/* Read left to right as the arithmetic: start, each adjustment, result. */}
+        <ol className="grid grid-cols-2 sm:grid-cols-[repeat(auto-fit,minmax(9.5rem,1fr))] m-0 p-0 list-none overflow-hidden">
+          {[{ reason: "Start", delta: 100, start: true }, ...score_breakdown.map((b) => ({ ...b, start: false }))].map((item, i) => (
+            <li key={i} className="px-4 py-3 min-w-0" style={{ boxShadow: "1px 0 0 var(--border), 0 1px 0 var(--border)" }}>
+              <p className="m-0 text-xs" style={{ color: "var(--text-muted)" }}>{item.reason}</p>
+              <p className="figure m-0 mt-1 text-lg" style={{ color: item.start ? "var(--text-primary)" : item.delta < 0 ? "var(--text-primary)" : "var(--gold-bright)" }}>
+                {item.start ? "100" : signed(item.delta)}
               </p>
-            </div>
-            <div className="p-3">
-              <DiffViewer patch={diff?.patch ?? null} />
-            </div>
-          </div>
+            </li>
+          ))}
+          <li className="px-4 py-3 min-w-0" style={{ boxShadow: "1px 0 0 var(--border), 0 1px 0 var(--border)", background: "var(--bg-overlay)" }}>
+            <p className="m-0 text-xs" style={{ color: "var(--text-primary)", fontWeight: 600 }}>Score</p>
+            <p className="figure m-0 mt-1 text-lg" style={{ color: tone, fontWeight: 600 }}>
+              {score ?? "—"}
+            </p>
+          </li>
+        </ol>
+      </section>
+
+      <section className="panel" aria-labelledby="regressions-heading">
+        <div className="panel-head">
+          <h2 id="regressions-heading" className="label" style={{ color: "var(--text-muted)" }}>
+            Regressions
+          </h2>
+          <span className="figure text-sm" style={{ color: regressions.length ? "var(--text-primary)" : "var(--text-dim)" }}>
+            {regressions.length}
+          </span>
         </div>
-      </div>
-    </motion.div>
+        {regressions.length === 0 ? (
+          <p className="px-4 py-4 m-0 text-sm" style={{ color: "var(--text-muted)" }}>
+            None detected. No check got worse in this session.
+          </p>
+        ) : (
+          <ul className="m-0 p-0 list-none">
+            {regressions.map((r) => (
+              <RegressionCard key={r.id} regression={r} />
+            ))}
+          </ul>
+        )}
+      </section>
+
+      <section className="panel" aria-labelledby="diff-heading">
+        <div className="panel-head">
+          <h2 id="diff-heading" className="label" style={{ color: "var(--text-muted)" }}>
+            Diff
+          </h2>
+          {diff !== null && (
+            <span className="mono-sm">
+              <span style={{ color: "var(--text-dim)" }}>{diff.files_changed} files </span>
+              <span style={{ color: "var(--gold-bright)" }}>+{diff.lines_added}</span>{" "}
+              <span style={{ color: "var(--text-dim)" }}>−{diff.lines_removed}</span>
+            </span>
+          )}
+        </div>
+        <div className="p-3">
+          <DiffViewer patch={diff?.patch ?? null} />
+        </div>
+      </section>
+    </div>
   );
 }

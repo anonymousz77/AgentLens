@@ -64,7 +64,7 @@ export function selectTargetCheck(
     if (!b && f && f.failed > 0) {
       return {
         kind,
-        reason: `${kind} check absent at baseline but has ${f.failed} failure(s) at final`,
+        reason: `${kind} check absent at baseline but has ${f.failed} ${f.failed === 1 ? "failure" : "failures"} at final`,
       };
     }
     if (b && f && f.failed > b.failed) {

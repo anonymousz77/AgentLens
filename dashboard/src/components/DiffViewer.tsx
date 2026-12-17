@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { ChevronDown, ChevronRight } from "lucide-react";
+import Icon from "./Icon";
 
 interface DiffLine {
   type: "+" | "-" | " " | "@@" | "header";
@@ -68,49 +68,48 @@ function DiffFileSection({ file }: { file: DiffFile }) {
 
   return (
     <div
-      className="rounded overflow-hidden"
+      className="overflow-hidden"
       style={{ border: "1px solid var(--border)" }}
     >
       {/* File header */}
       <button
         onClick={() => setOpen((o) => !o)}
-        className="flex items-center gap-2 w-full px-3 py-2 text-left hover:opacity-80 transition-opacity"
-        style={{ background: "var(--bg-raised)", cursor: "pointer" }}
+        className="flex items-center gap-2 w-full px-3 py-2 text-left"
+        style={{ background: "var(--bg-overlay)", cursor: "pointer", border: 0, color: "inherit", font: "inherit" }}
         aria-expanded={open}
       >
-        {open ? (
-          <ChevronDown size={13} style={{ color: "var(--text-dim)" }} />
-        ) : (
-          <ChevronRight size={13} style={{ color: "var(--text-dim)" }} />
-        )}
+        <span style={{ color: "var(--text-dim)", display: "inline-flex" }}>
+          <Icon name={open ? "down" : "right"} size={13} />
+        </span>
         <span
-          className="mono-sm"
-          style={{ color: "var(--text-primary)", fontFamily: "JetBrains Mono, monospace" }}
+          className="mono-sm truncate min-w-0"
+          style={{ color: "var(--text-primary)" }}
+          title={file.filename}
         >
           {file.filename}
         </span>
-        <span className="ml-auto mono-sm" style={{ color: "var(--text-dim)" }}>
-          {file.lines.filter((l) => l.type === "+").length}+{" "}
-          {file.lines.filter((l) => l.type === "-").length}−
+        <span className="ml-auto mono-sm whitespace-nowrap shrink-0" style={{ color: "var(--text-dim)" }}>
+          <span style={{ color: "var(--gold-bright)" }}>+{file.lines.filter((l) => l.type === "+").length}</span>{" "}
+          <span style={{ color: "var(--text-dim)" }}>−{file.lines.filter((l) => l.type === "-").length}</span>
         </span>
       </button>
 
       {open && (
         <div className="overflow-x-auto">
-          <table className="w-full border-collapse text-xs" style={{ fontFamily: "JetBrains Mono, monospace" }}>
+          <table className="w-full border-collapse text-xs" style={{ fontFamily: "var(--font-mono)" }}>
             <tbody>
               {lines.map((line, i) => {
                 let bg = "transparent";
                 let color = "var(--text-muted)";
 
                 if (line.type === "+") {
-                  bg = "rgba(34,197,94,0.07)";
+                  bg = "var(--gold-wash)";
                   color = "var(--text-primary)";
                 } else if (line.type === "-") {
-                  bg = "rgba(239,68,68,0.07)";
+                  bg = "var(--red-wash)";
                   color = "var(--text-primary)";
                 } else if (line.type === "@@") {
-                  bg = "var(--bg-raised)";
+                  bg = "var(--bg-overlay)";
                   color = "var(--text-dim)";
                 }
 

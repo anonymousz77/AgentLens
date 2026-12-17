@@ -1,0 +1,14 @@
+---
+// The Skry mark: three detector rings and one track leaving the vertex.
+interface Props {
+  size?: number;
+}
+const { size = 28 } = Astro.props;
+---
+<svg width={size} height={size} viewBox="0 0 32 32" fill="none" aria-hidden="true">
+  <circle cx="16" cy="16" r="14.25" stroke="#e2b33c" stroke-width="1.5" />
+  <circle cx="16" cy="16" r="9.25" stroke="#9a7520" stroke-width="1.5" stroke-dasharray="2.4 1.6" />
+  <circle cx="16" cy="16" r="4.5" stroke="#e2b33c" stroke-width="1.5" />
+  <path d="M16 16c3.4-1.2 7.6-5.4 10.4-10.6" stroke="#f0533e" stroke-width="1.75" stroke-linecap="round" />
+  <circle cx="16" cy="16" r="1.6" fill="#ede6d6" />
+</svg>

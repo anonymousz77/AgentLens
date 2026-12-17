@@ -1,6 +1,10 @@
 import { create } from "zustand";
 import type { AgentStats, SessionDetail, SessionSummary } from "../api/types";
 import * as client from "../api/client";
+import { DEFAULT_SESSION_QUERY } from "../api/paging";
+
+/** Most recent sessions kept for the overview (recent list and constellation). */
+export const RECENT_SESSIONS = 200;
 
 interface LoadingState {
   sessions: boolean;
@@ -9,7 +13,12 @@ interface LoadingState {
 }
 
 interface AppState {
+  /** The most recent sessions (at most RECENT_SESSIONS), newest first. */
   sessions: SessionSummary[];
+  /** Sessions recorded in the repository. */
+  sessionsTotal: number;
+  /** Counts successful session fetches, so views that page on their own know when to reload. */
+  sessionsVersion: number;
   stats: AgentStats | null;
   detail: SessionDetail | null;
   detailId: string | null;
@@ -23,6 +32,8 @@ interface AppState {
 
 export const useAppStore = create<AppState>((set, get) => ({
   sessions: [],
+  sessionsTotal: 0,
+  sessionsVersion: 0,
   stats: null,
   detail: null,
   detailId: null,
@@ -33,8 +44,13 @@ export const useAppStore = create<AppState>((set, get) => ({
     if (get().loading.sessions) return;
     set((s) => ({ loading: { ...s.loading, sessions: true }, error: null }));
     try {
-      const sessions = await client.fetchSessions();
-      set((s) => ({ sessions, loading: { ...s.loading, sessions: false } }));
+      const page = await client.fetchSessionPage({ ...DEFAULT_SESSION_QUERY, limit: RECENT_SESSIONS });
+      set((s) => ({
+        sessions: page.sessions,
+        sessionsTotal: page.total,
+        sessionsVersion: s.sessionsVersion + 1,
+        loading: { ...s.loading, sessions: false },
+      }));
     } catch (err) {
       set((s) => ({
         loading: { ...s.loading, sessions: false },

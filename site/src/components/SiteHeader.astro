@@ -1,0 +1,223 @@
+---
+import Icon from "./Icon.astro";
+import Mark from "./Mark.astro";
+import { DEMO_URL, REPO } from "../lib/site";
+
+const path = Astro.url.pathname;
+const links = [
+  { href: "/#pipeline", label: "How it works" },
+  { href: "/#scoring", label: "Scoring" },
+  { href: "/#bisect", label: "Bisect" },
+  { href: "/#benchmarks", label: "Benchmarks" },
+  { href: "/docs/", label: "Docs", current: path.startsWith("/docs") },
+];
+---
+<header class="site-header">
+  <div class="wrap site-header__bar">
+    <a class="brand" href="/" aria-label="Skry home">
+      <Mark size={28} />
+      <span class="brand__name">Skry</span>
+    </a>
+
+    <button class="menu-toggle" type="button" aria-expanded="false" aria-controls="site-nav">
+      <Icon name="menu" class="menu-toggle__open" />
+      <Icon name="close" class="menu-toggle__close" />
+      <span class="visually-hidden">Menu</span>
+    </button>
+
+    <nav id="site-nav" class="site-nav" aria-label="Main">
+      <ul>
+        {
+          links.map((l) => (
+            <li>
+              <a href={l.href} aria-current={l.current ? "page" : undefined}>
+                {l.label}
+              </a>
+            </li>
+          ))
+        }
+        <li>
+          <a href={REPO} class="site-nav__source">
+            <Icon name="source" />
+            Source
+          </a>
+        </li>
+      </ul>
+      <a class="btn btn--primary site-nav__cta" href={DEMO_URL}>
+        <Icon name="target" />
+        Live demo
+      </a>
+    </nav>
+  </div>
+</header>
+
+<script>
+  const toggle = document.querySelector<HTMLButtonElement>(".menu-toggle");
+  const nav = document.getElementById("site-nav");
+  if (toggle && nav) {
+    const setOpen = (open: boolean) => {
+      toggle.setAttribute("aria-expanded", String(open));
+      nav.dataset.open = String(open);
+    };
+    toggle.addEventListener("click", () => setOpen(toggle.getAttribute("aria-expanded") !== "true"));
+    nav.addEventListener("click", (e) => {
+      if ((e.target as HTMLElement).closest("a")) setOpen(false);
+    });
+    document.addEventListener("keydown", (e) => {
+      if (e.key === "Escape" && toggle.getAttribute("aria-expanded") === "true") {
+        setOpen(false);
+        toggle.focus();
+      }
+    });
+  }
+</script>
+
+<style>
+  .site-header {
+    position: sticky;
+    top: 0;
+    z-index: 50;
+    background: rgb(11 10 9 / 0.94);
+    border-bottom: 1px solid var(--rule);
+  }
+
+  .site-header__bar {
+    display: flex;
+    align-items: center;
+    gap: 2rem;
+    height: var(--header-h);
+  }
+
+  .brand {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.7rem;
+    color: var(--ivory);
+    text-decoration: none;
+  }
+
+  .brand__name {
+    font-variation-settings: "wdth" 125;
+    font-weight: 650;
+    font-size: 1.125rem;
+    letter-spacing: 0.22em;
+    text-transform: uppercase;
+  }
+
+  .site-nav {
+    display: flex;
+    align-items: center;
+    gap: 2rem;
+    margin-left: auto;
+  }
+
+  .site-nav ul {
+    display: flex;
+    align-items: center;
+    gap: 1.75rem;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .site-nav ul a {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.45rem;
+    padding-block: 0.4rem;
+    color: var(--text-2);
+    font-variation-settings: "wdth" 112;
+    font-size: 0.8125rem;
+    font-weight: 560;
+    letter-spacing: 0.13em;
+    text-transform: uppercase;
+    text-decoration: none;
+  }
+
+  .site-nav ul a svg {
+    width: 1rem;
+    height: 1rem;
+  }
+
+  .site-nav ul a:hover,
+  .site-nav ul a[aria-current="page"] {
+    color: var(--gold-bright);
+  }
+
+  .site-nav ul a[aria-current="page"] {
+    text-decoration: underline;
+    text-decoration-color: var(--gold);
+    text-underline-offset: 0.5em;
+  }
+
+  .site-nav__cta {
+    min-height: 2.5rem;
+    padding: 0.45rem 1rem;
+    font-size: 0.75rem;
+  }
+
+  .menu-toggle {
+    display: none;
+  }
+
+  @media (max-width: 64rem) {
+    .menu-toggle {
+      display: inline-grid;
+      place-items: center;
+      width: 2.75rem;
+      height: 2.75rem;
+      margin-left: auto;
+      border: 1px solid var(--rule-strong);
+      border-radius: 2px;
+      background: transparent;
+      color: var(--ivory);
+      cursor: pointer;
+    }
+
+    .menu-toggle svg {
+      grid-area: 1 / 1;
+      width: 1.35rem;
+      height: 1.35rem;
+    }
+
+    /* The icons are rendered by Icon.astro, outside this component's scope. */
+    .menu-toggle[aria-expanded="false"] :global(.menu-toggle__close),
+    .menu-toggle[aria-expanded="true"] :global(.menu-toggle__open) {
+      display: none;
+    }
+
+    .site-nav {
+      position: absolute;
+      inset: var(--header-h) 0 auto 0;
+      display: none;
+      flex-direction: column;
+      align-items: stretch;
+      gap: 1.5rem;
+      padding: 1.5rem var(--page-pad) 2rem;
+      background: var(--vacuum);
+      border-bottom: 1px solid var(--rule);
+    }
+
+    .site-nav[data-open="true"] {
+      display: flex;
+    }
+
+    .site-nav ul {
+      flex-direction: column;
+      align-items: stretch;
+      gap: 0;
+    }
+
+    .site-nav ul a {
+      width: 100%;
+      padding-block: 0.9rem;
+      border-bottom: 1px solid var(--rule);
+      font-size: 0.875rem;
+    }
+
+    .site-nav__cta {
+      justify-content: center;
+      min-height: 3rem;
+    }
+  }
+</style>

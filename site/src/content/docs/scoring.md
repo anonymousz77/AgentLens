@@ -1,0 +1,82 @@
+---
+title: How scoring works
+description: The rules, default weights and regression attribution behind every Skry score.
+order: 2
+---
+
+A score compares two sets of check results from the same session: the **baseline** (before the agent worked) and
+the **final** state. It starts at a base of 100, applies one adjustment per rule below, and is clamped to the range
+0 to 100 and rounded. The function is pure: the same two sets of results always give the same score, and the
+breakdown lists every adjustment that was applied. The [score calculator](/#scoring) on the home page runs this
+exact function in your browser.
+
+## Rules and default weights
+
+| Rule | Default | When it applies |
+|---|---|---|
+| Base score | 100 | Always |
+| Test regression | −15 each | Tests that passed in the baseline and fail now |
+| New test failure | −8 each | Additional failures beyond the regressed tests |
+| Build break | −40 | The baseline suite ran cleanly and the final suite produced no results at all |
+| Type errors | −3 per error added, +3 per error removed | Both phases ran a type checker |
+| Lint errors | −1 per error added, +1 per error removed | Both phases ran a linter |
+| Coverage | ±0.5 per percentage point | Both phases reported coverage |
+
+Each weight is set in `.skry/config.json` under `scoring`:
+
+```json
+{
+  "version": 1,
+  "scoring": {
+    "base_score": 100,
+    "test_regression_penalty": 15,
+    "new_failure_penalty": 8,
+    "build_break_penalty": 40,
+    "coverage_delta_weight": 0.5,
+    "type_error_delta_weight": 3,
+    "lint_error_delta_weight": 1
+  }
+}
+```
+
+## How tests are compared
+
+Test runners report totals, not stable per-test identities, so Skry infers regressions from the counts and errs on
+the side of not accusing the agent:
+
+- **Regressed tests** are the drop in passing tests, counted only when the total did not shrink. A smaller total
+  usually means tests were removed on purpose, which is not scored as a regression.
+- **New failures** are any increase in failing tests beyond the regressed ones.
+- A **build break** replaces both: the suite had tests and no failures before, and could not run at all after.
+- **Missing data is never penalised.** If the baseline had no test, type or lint result, that rule is skipped, and
+  coverage is compared only when both phases reported it.
+
+The aggregate approach has a known blind spot: if an agent adds new passing tests while breaking old ones, the
+passing count can stay level and hide the regression. The score is a signal to look closer, not a proof.
+
+## Regressions and severity
+
+Alongside the score, every session gets a list of regressions:
+
+| Severity | Raised for |
+|---|---|
+| critical | Build break: the test suite failed to run |
+| high | Regressed tests, and new test failures |
+| medium | Type errors introduced |
+| low | Lint errors introduced |
+
+Each regression is attributed to one file from the session's diff, with its first hunk: test regressions and new
+failures go to the first changed test file, everything else to the first changed non-test file, falling back to the
+first file of any kind. This is a pointer for review, not a proof of cause. When a session spans several commits,
+`skry bisect` runs the check on each candidate commit to name the one that introduced the failure.
+
+## Scores in the dashboard
+
+The dashboard groups scores into three bands: 80 and above, 50 to 79, and below 50. The bands are presentation only;
+the CI gate uses its own threshold (70 by default, see [CI](/docs/ci/)).
+
+## Optional judge
+
+`skry judge` asks a language model for qualitative scores on a session's diff. It is off by default, stored
+separately, and never changes the deterministic score. `skry judge calibrate` measures the judge against
+hand-labelled fixtures before you rely on it.
