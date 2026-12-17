@@ -8,7 +8,7 @@ const navItems = [
 ];
 
 export default function NavBar() {
-  const count = useAppStore((s) => s.sessions.length);
+  const count = useAppStore((s) => s.sessionsTotal);
 
   return (
     <aside

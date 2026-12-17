@@ -1,5 +1,6 @@
-import type { AgentStats, SessionDetail, SessionSummary } from "./types";
+import type { AgentStats, SessionDetail } from "./types";
 import { getDemoSessions, getDemoSession, getDemoStats } from "./demoData";
+import { pageSessions, sessionPageSearch, type SessionPage, type SessionPageQuery } from "./paging";
 
 // In demo builds (VITE_DEMO=1, e.g. the public Vercel deployment) there is no
 // backend — every call resolves from the client-side synthetic generator. Vite
@@ -16,10 +17,11 @@ async function get<T>(path: string): Promise<T> {
   return res.json() as Promise<T>;
 }
 
-export const fetchSessions = (): Promise<SessionSummary[]> =>
+/** One page of sessions, sorted and filtered by the server (or the demo data). */
+export const fetchSessionPage = (query: SessionPageQuery): Promise<SessionPage> =>
   DEMO
-    ? Promise.resolve(getDemoSessions())
-    : get<SessionSummary[]>("/api/sessions");
+    ? Promise.resolve(pageSessions(getDemoSessions(), query))
+    : get<SessionPage>(`/api/sessions?${sessionPageSearch(query)}`);
 
 export const fetchStats = (): Promise<AgentStats> =>
   DEMO ? Promise.resolve(getDemoStats()) : get<AgentStats>("/api/stats");

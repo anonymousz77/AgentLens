@@ -1,0 +1,49 @@
+name: Benchmarks
+
+# Runs the committed benchmarks (DESIGN §9) on a GitHub-hosted runner and keeps
+# the raw results as an artifact. Not a merge gate: shared runners are noisy,
+# so budgets are tracked here and in bench/README.md, not enforced per PR.
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "17 4 * * 1"
+  push:
+    branches: [main]
+    paths:
+      - "bench/**"
+      - "src/scoring/**"
+      - "src/bisect/**"
+      - "src/api/**"
+      - "src/db/**"
+      - "src/server/**"
+      - ".github/workflows/bench.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: bench-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  bench:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Run benchmarks
+        env:
+          SKRY_BENCH_LABEL: linux-ci
+        run: npm run bench
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: bench-results-${{ github.sha }}
+          path: bench/results/linux-ci/
+          include-hidden-files: true
+          if-no-files-found: error

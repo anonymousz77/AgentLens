@@ -433,7 +433,7 @@ as such, not silently relaxed.
 | Transcript ingest throughput | ≥ 20 MB/s single core | `bench/ingest.bench.ts` on a generated 50 MB transcript |
 | `computeScore` + `detectRegressions` | p95 ≤ 2 ms per session (1 MiB patch) | `bench/scoring.bench.ts`, 10k iterations |
 | Bisection on a 1,000-commit repo | ≤ 11 probes; wall time reported | `bench/bisect.bench.ts` with a generated repo |
-| Dashboard `/api/sessions` with 10k sessions | p95 ≤ 50 ms | `bench/api.bench.ts` |
+| Dashboard `/api/sessions` with 10k sessions, any page the API accepts (default 100 rows, at most 500) | p95 ≤ 50 ms | `bench/api.bench.ts`, three list shapes |
 | Cloud ingest, 50-session batch | p95 ≤ 800 ms at 10 req/s sustained | k6 (`cloud/load/ingest.k6.js`), results committed |
 
 ## 10. Security and threat model
