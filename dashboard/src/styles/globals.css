@@ -2,159 +2,291 @@
 @tailwind components;
 @tailwind utilities;
 
+/* Same black-and-gold system as the public site (site/src/styles/global.css). */
 @layer base {
   :root {
-    --bg-base:      #07080a;
-    --bg-surface:   #0e1014;
-    --bg-overlay:   #14171c;
-    --bg-raised:    #1b1f26;
-    --border:       #262b34;
-    --border-muted: #181c22;
-    --text-primary: #dde2ea;
-    --text-muted:   #7a8394;
-    --text-dim:     #40454f;
+    --bg-base: #0b0a09;
+    --bg-surface: #12110f;
+    --bg-overlay: #1c1a17;
+    --bg-raised: #2a2722;
+    --border: #2e2b26;
+    --border-muted: #221f1b;
+    --border-strong: #4a453c;
+    --text-primary: #ede6d6;
+    --text-muted: #bdb4a2;
+    --text-dim: #958c7b;
 
-    /* Score is the only chromatic color — green → amber → red */
-    --score-hi:  #22c55e;
-    --score-mid: #f59e0b;
-    --score-lo:  #ef4444;
+    --gold: #e2b33c;
+    --gold-bright: #f5d27a;
+    --gold-deep: #9a7520;
+    --gold-wash: rgb(226 179 60 / 0.09);
+    --copper: #c8743a;
+    --red: #f0533e;
+    --red-wash: rgb(240 83 62 / 0.1);
 
-    /* Score glow variants for box-shadows */
-    --glow-hi:  rgba(34,197,94,0.18);
-    --glow-mid: rgba(245,158,11,0.18);
-    --glow-lo:  rgba(239,68,68,0.18);
+    /* Score bands: 80+ gold, 50–79 copper, below 50 red. */
+    --score-hi: var(--gold-bright);
+    --score-mid: var(--copper);
+    --score-lo: var(--red);
+
+    --font-sans: "Saira Variable", "Saira", system-ui, sans-serif;
+    --font-mono: "Martian Mono Variable", "Martian Mono", ui-monospace, "Cascadia Mono", monospace;
+    --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
   }
 
   * {
     box-sizing: border-box;
   }
 
-  html, body, #root {
-    height: 100%;
+  html,
+  body,
+  #root {
+    min-height: 100%;
     margin: 0;
   }
 
-  /* Stacking context for controlled z-index layering */
-  #root {
-    isolation: isolate;
-  }
-
   body {
-    font-family: "Hanken Grotesk", sans-serif;
+    font-family: var(--font-sans);
+    font-variation-settings: "wdth" 100;
     background-color: var(--bg-base);
     color: var(--text-primary);
-    font-size: 14px;
-    line-height: 1.5;
+    font-size: 15px;
+    line-height: 1.55;
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
   }
 
-  /* Hide OS cursor when custom cursor is active */
-  body.custom-cursor,
-  body.custom-cursor * {
-    cursor: none !important;
+  h1,
+  h2,
+  h3 {
+    margin: 0;
+    font-variation-settings: "wdth" 115;
+    font-weight: 620;
+    letter-spacing: 0.01em;
   }
 
-  h1, h2, h3, h4, h5, h6 {
-    font-family: "Archivo", sans-serif;
-    font-weight: 600;
-    letter-spacing: -0.02em;
+  code,
+  pre {
+    font-family: var(--font-mono);
   }
 
-  code, pre, .mono {
-    font-family: "JetBrains Mono", monospace;
+  a {
+    color: inherit;
   }
 
-  /* Refined scrollbar */
-  ::-webkit-scrollbar {
-    width: 5px;
-    height: 5px;
-  }
-  ::-webkit-scrollbar-track {
-    background: transparent;
-  }
-  ::-webkit-scrollbar-thumb {
-    background: var(--border);
-    border-radius: 3px;
-    transition: background 0.15s ease;
-  }
-  ::-webkit-scrollbar-thumb:hover {
-    background: var(--score-hi);
+  ::selection {
+    background: var(--gold);
+    color: var(--bg-base);
   }
 
-  /* Focus ring with pulse */
   :focus-visible {
-    outline: 1px solid var(--score-hi);
+    outline: 2px solid var(--gold);
     outline-offset: 2px;
-    border-radius: 2px;
-    animation: focus-ring-pulse 2s ease-in-out infinite;
+  }
+
+  ::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
+  }
+
+  ::-webkit-scrollbar-thumb {
+    background: var(--bg-raised);
+  }
+
+  ::-webkit-scrollbar-thumb:hover {
+    background: var(--gold-deep);
   }
 }
 
 @layer components {
-  .surface {
-    background-color: var(--bg-surface);
-    border: 1px solid var(--border);
-    border-radius: 6px;
-    transition: box-shadow 0.2s ease, border-color 0.2s ease;
+  .wrap {
+    width: 100%;
+    max-width: 90rem;
+    margin-inline: auto;
+    padding-inline: clamp(1rem, 3vw, 2.5rem);
   }
 
-  .surface-overlay {
-    background-color: var(--bg-overlay);
+  .panel {
+    background: var(--bg-surface);
     border: 1px solid var(--border);
-    border-radius: 6px;
+  }
+
+  .panel-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+    padding: 0.75rem 1rem;
+    border-bottom: 1px solid var(--border);
   }
 
   .label {
-    font-family: "Archivo", sans-serif;
+    font-family: var(--font-sans);
+    font-variation-settings: "wdth" 112;
     font-size: 11px;
-    font-weight: 500;
-    letter-spacing: 0.06em;
+    font-weight: 600;
+    letter-spacing: 0.14em;
     text-transform: uppercase;
     color: var(--text-dim);
   }
 
+  .figure,
   .mono-sm {
-    font-family: "JetBrains Mono", monospace;
-    font-size: 11px;
+    font-family: var(--font-mono);
+    font-variant-numeric: tabular-nums slashed-zero;
   }
 
-  .score-text-hi  { color: var(--score-hi); }
-  .score-text-mid { color: var(--score-mid); }
-  .score-text-lo  { color: var(--score-lo); }
+  .mono-sm {
+    font-size: 12px;
+  }
 
-  /* Glowing hairline divider */
-  .glow-divider {
-    border: none;
-    height: 1px;
-    background: linear-gradient(90deg, transparent, rgba(34,197,94,0.2), transparent);
-    margin: 0;
+  .page-title {
+    font-variation-settings: "wdth" 120;
+    font-size: clamp(1.5rem, 1.1rem + 1.2vw, 2rem);
+    font-weight: 650;
+    letter-spacing: 0.02em;
+    text-transform: uppercase;
+    line-height: 1.1;
+  }
+
+  .data-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 14px;
+  }
+
+  .data-table th {
+    padding: 0.6rem 1rem;
+    text-align: left;
+    white-space: nowrap;
+    border-bottom: 1px solid var(--border);
+  }
+
+  .data-table td {
+    padding: 0.65rem 1rem;
+    border-bottom: 1px solid var(--border-muted);
+    vertical-align: middle;
+  }
+
+  .data-table tbody tr:last-child td {
+    border-bottom: 0;
+  }
+
+  .row-link {
+    cursor: pointer;
+    transition: background-color 120ms var(--ease-out);
+  }
+
+  .row-link:hover {
+    background: var(--bg-overlay);
+  }
+
+  .row-link:focus-visible {
+    background: var(--bg-overlay);
+    outline: 2px solid var(--gold);
+    outline-offset: -2px;
+  }
+
+  .btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.5rem;
+    min-height: 2.25rem;
+    padding: 0.35rem 0.9rem;
+    border: 1px solid var(--border-strong);
+    background: transparent;
+    color: var(--text-primary);
+    font: inherit;
+    font-size: 13px;
+    font-weight: 560;
+    text-decoration: none;
+    cursor: pointer;
+    transition: border-color 140ms var(--ease-out), background-color 140ms var(--ease-out);
+  }
+
+  .btn:hover {
+    border-color: var(--gold-deep);
+    background: var(--bg-overlay);
+  }
+
+  .btn:disabled {
+    cursor: progress;
+    opacity: 0.6;
+  }
+
+  .input {
+    min-height: 2.25rem;
+    padding: 0.35rem 0.75rem;
+    border: 1px solid var(--border-strong);
+    background: var(--bg-base);
+    color: var(--text-primary);
+    font: inherit;
+    font-size: 14px;
+  }
+
+  .input::placeholder {
+    color: var(--text-dim);
+  }
+
+  .input:hover {
+    border-color: var(--gold-deep);
+  }
+
+  .score-text-hi {
+    color: var(--score-hi);
+  }
+
+  .score-text-mid {
+    color: var(--score-mid);
+  }
+
+  .score-text-lo {
+    color: var(--score-lo);
   }
 }
 
-/* Keyframes — outside layers to avoid purge/ordering issues */
-@keyframes focus-ring-pulse {
-  0%, 100% { outline-color: var(--score-hi); }
-  50%       { outline-color: rgba(34,197,94,0.35); }
-}
-
-/* Atmospheric background orb drift animations */
-@keyframes atm-drift-1 {
-  from { transform: translate(0px, 0px) scale(1); }
-  to   { transform: translate(22px, -16px) scale(1.08); }
-}
-
-@keyframes atm-drift-2 {
-  from { transform: translate(0px, 0px) scale(1.06); }
-  to   { transform: translate(-18px, 14px) scale(1); }
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .atm-drift-1,
-  .atm-drift-2 {
-    animation: none !important;
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
   }
-  :focus-visible {
-    animation: none;
+}
+
+@layer components {
+  .brand {
+    font-variation-settings: "wdth" 125;
+    font-weight: 650;
+    font-size: 15px;
+    letter-spacing: 0.22em;
+    text-transform: uppercase;
+    color: var(--text-primary);
+  }
+
+  .nav-link {
+    padding: 0.4rem 0.75rem;
+    color: var(--text-muted);
+    font-variation-settings: "wdth" 112;
+    font-size: 12px;
+    font-weight: 600;
+    letter-spacing: 0.13em;
+    text-transform: uppercase;
+    text-decoration: none;
+  }
+
+  .nav-link:hover {
+    color: var(--text-primary);
+  }
+
+  .nav-link.active {
+    color: var(--gold-bright);
+    box-shadow: inset 0 -2px 0 var(--gold);
   }
 }

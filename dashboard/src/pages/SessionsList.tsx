@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { useNavigate, useSearchParams } from "react-router-dom";
-import { motion } from "framer-motion";
-import { ChevronUp, ChevronDown, Search } from "lucide-react";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { useAppStore } from "../store/app";
 import ScoreBadge from "../components/ScoreBadge";
 import EmptyState from "../components/EmptyState";
+import Icon from "../components/Icon";
+import { formatDuration, formatShortDate } from "../lib/format";
 import { fetchSessionPage } from "../api/client";
 import { SESSION_SORT_KEYS, appendPage, refreshPlan, type SessionPageQuery, type SessionSortKey } from "../api/paging";
 import type { SessionSummary } from "../api/types";
@@ -104,41 +104,25 @@ function usePagedSessions(sort: SortKey, dir: "asc" | "desc", q: string, refresh
   return { rows, matched, loading, error, loadMore: () => void loadPage(rows.length) };
 }
 
-function formatDate(iso: string) {
-  return new Date(iso).toLocaleString(undefined, {
-    month: "short", day: "numeric", hour: "2-digit", minute: "2-digit",
-  });
+function SortIcon({ active, dir }: { active: boolean; dir: "asc" | "desc" }) {
+  return (
+    <span aria-hidden="true" style={{ color: active ? "var(--gold-bright)" : "var(--text-dim)", opacity: active ? 1 : 0.5, display: "inline-flex" }}>
+      <Icon name={active && dir === "asc" ? "up" : "down"} size={12} />
+    </span>
+  );
 }
 
-function formatDuration(start: string, end: string | null) {
-  if (!end) return "ongoing";
-  const ms = new Date(end).getTime() - new Date(start).getTime();
-  const mins = Math.floor(ms / 60000);
-  if (mins < 1) return "<1m";
-  if (mins < 60) return `${mins}m`;
-  return `${Math.floor(mins / 60)}h ${mins % 60}m`;
-}
-
-function SortIcon({ col, sortKey, dir }: { col: SortKey; sortKey: SortKey; dir: "asc" | "desc" }) {
-  if (col !== sortKey) return <ChevronDown size={11} style={{ color: "var(--text-dim)", opacity: 0.4 }} />;
-  return dir === "asc"
-    ? <ChevronUp size={11} style={{ color: "var(--text-muted)" }} />
-    : <ChevronDown size={11} style={{ color: "var(--text-muted)" }} />;
-}
-
-const columns: { key: SortKey; label: string }[] = [
-  { key: "score",             label: "Score" },
-  { key: "started_at",        label: "Started" },
-  { key: "files_changed",     label: "Files" },
-  { key: "lines_added",       label: "+Lines" },
-  { key: "regressions_count", label: "Regressions" },
+/** Table columns in display order; `sort` marks the ones the server can sort by. */
+const columns: { id: string; label: string; sort?: SortKey; numeric?: boolean }[] = [
+  { id: "score", label: "Score", sort: "score" },
+  { id: "session", label: "Session" },
+  { id: "agent", label: "Agent" },
+  { id: "started", label: "Started", sort: "started_at" },
+  { id: "files", label: "Files", sort: "files_changed", numeric: true },
+  { id: "lines", label: "Lines", sort: "lines_added", numeric: true },
+  { id: "regressions", label: "Regressions", sort: "regressions_count", numeric: true },
+  { id: "duration", label: "Duration" },
 ];
-
-const pageVariants = {
-  initial: { opacity: 0, y: 10 },
-  animate: { opacity: 1, y: 0, transition: { duration: 0.3, ease: [0.22, 1, 0.36, 1] } },
-  exit: { opacity: 0, y: -4, transition: { duration: 0.18 } },
-};
 
 export default function SessionsList() {
   const total = useAppStore((s) => s.sessionsTotal);
@@ -161,174 +145,133 @@ export default function SessionsList() {
     setParams({ sort: key, dir: newDir, q: filter });
   }
 
-  const isEmpty = !loading.sessions && total === 0;
+  useEffect(() => {
+    document.title = "Sessions · Skry";
+    return () => {
+      document.title = "Skry dashboard";
+    };
+  }, []);
 
-  if (isEmpty) return <EmptyState />;
+  if (!loading.sessions && total === 0) return <EmptyState />;
+
+  const open = (id: string) => navigate(`/app/sessions/${id}`);
 
   return (
-    <motion.div
-      variants={pageVariants}
-      initial="initial"
-      animate="animate"
-      exit="exit"
-      className="p-6 space-y-4 max-w-screen-xl mx-auto"
-    >
-      <div className="flex items-center justify-between gap-4">
-        <div>
-          <h1 className="text-base font-semibold" style={{ color: "var(--text-primary)" }}>
-            Sessions
-          </h1>
-          <p className="text-sm" style={{ color: "var(--text-muted)" }} aria-live="polite">
+    <div className="wrap py-8 pb-24 space-y-6">
+      <header className="flex flex-wrap items-end justify-between gap-4">
+        <div className="space-y-2">
+          <h1 className="page-title">Sessions</h1>
+          <p className="m-0" style={{ color: "var(--text-muted)" }} aria-live="polite">
             {page.matched} session{page.matched !== 1 ? "s" : ""}
-            {query.trim() ? ` matching "${query.trim()}"` : ""}
+            {query.trim() ? ` matching “${query.trim()}”` : " recorded"}
           </p>
         </div>
-
-        {/* Filter */}
-        <div className="relative">
-          <Search
-            size={13}
-            className="absolute left-2.5 top-1/2 -translate-y-1/2"
-            style={{ color: "var(--text-dim)" }}
-          />
+        <label className="relative block w-full sm:w-72">
+          <span className="sr-only">Filter sessions by agent or session id</span>
+          <span className="absolute left-3 top-1/2 -translate-y-1/2 inline-flex" style={{ color: "var(--text-dim)" }} aria-hidden="true">
+            <Icon name="search" size={14} />
+          </span>
           <input
             type="search"
-            placeholder="Filter by agent or ID…"
+            placeholder="Filter by agent or session id"
             value={filter}
             onChange={(e) => {
               setFilter(e.target.value);
               setParams({ sort: sortKey, dir: sortDir, q: e.target.value });
             }}
-            className="pl-8 pr-3 py-1.5 text-sm rounded"
-            style={{
-              background: "var(--bg-surface)",
-              border: "1px solid var(--border)",
-              color: "var(--text-primary)",
-              outline: "none",
-              width: "220px",
-              fontFamily: "Hanken Grotesk, sans-serif",
-            }}
-            aria-label="Filter sessions"
+            className="input w-full pl-9"
           />
-        </div>
-      </div>
+        </label>
+      </header>
 
-      <div className="surface overflow-hidden">
-        <table className="w-full text-sm" aria-label="Sessions table">
+      <div className="panel overflow-x-auto">
+        <table className="data-table" aria-label="Sessions" aria-busy={page.loading}>
           <thead>
-            <tr style={{ borderBottom: "1px solid var(--border)" }}>
-              {columns.map(({ key, label }) => (
-                <th
-                  key={key}
-                  className="px-4 py-2.5 text-left"
-                  style={{ whiteSpace: "nowrap" }}
-                >
-                  <button
-                    onClick={() => setSort(key)}
-                    className="flex items-center gap-1 label hover:opacity-80 transition-opacity"
-                    style={{ cursor: "pointer" }}
-                    aria-label={`Sort by ${label}`}
+            <tr>
+              {columns.map(({ id, label, sort, numeric }) =>
+                sort ? (
+                  <th
+                    key={id}
+                    aria-sort={sortKey === sort ? (sortDir === "asc" ? "ascending" : "descending") : "none"}
+                    className={numeric ? "text-right" : undefined}
                   >
+                    <button
+                      type="button"
+                      onClick={() => setSort(sort)}
+                      className="label inline-flex items-center gap-1"
+                      style={{ background: "none", border: 0, padding: 0, cursor: "pointer", color: sortKey === sort ? "var(--text-primary)" : undefined }}
+                    >
+                      {label}
+                      <SortIcon active={sortKey === sort} dir={sortDir} />
+                    </button>
+                  </th>
+                ) : (
+                  <th key={id} className="label">
                     {label}
-                    <SortIcon col={key} sortKey={sortKey} dir={sortDir} />
-                  </button>
-                </th>
-              ))}
-              <th className="px-4 py-2.5 text-left label">Agent</th>
-              <th className="px-4 py-2.5 text-left label">Duration</th>
-              <th className="px-4 py-2.5 text-left label">−Lines</th>
+                  </th>
+                ),
+              )}
             </tr>
           </thead>
           <tbody>
-            {page.rows.map((s, i) => (
-              <motion.tr
-                key={s.id}
-                data-magnetic
-                className="cursor-pointer"
-                style={{ borderBottom: "1px solid var(--border-muted)" }}
-                initial={{ opacity: 0 }}
-                animate={{ opacity: 1 }}
-                transition={{ delay: Math.min(i * 0.025, 0.3) }}
-                onClick={() => navigate(`/sessions/${s.id}`)}
-                onMouseEnter={(e) => {
-                  e.currentTarget.style.background = "var(--bg-raised)";
-                  e.currentTarget.style.boxShadow  = "inset 3px 0 0 var(--score-hi)";
-                }}
-                onMouseLeave={(e) => {
-                  e.currentTarget.style.background = "";
-                  e.currentTarget.style.boxShadow  = "";
-                }}
-                tabIndex={0}
-                onKeyDown={(e) => e.key === "Enter" && navigate(`/sessions/${s.id}`)}
-                aria-label={`Session ${s.id}`}
-              >
-                <td className="px-4 py-2.5">
+            {page.rows.map((s) => (
+              <tr key={s.id} className="row-link" tabIndex={0} onClick={() => open(s.id)} onKeyDown={(e) => e.key === "Enter" && open(s.id)}>
+                <td>
                   <ScoreBadge score={s.score} size="sm" />
                 </td>
-                <td className="px-4 py-2.5 mono-sm" style={{ color: "var(--text-muted)" }}>
-                  {formatDate(s.started_at)}
+                <td className="mono-sm whitespace-nowrap">
+                  <Link to={`/app/sessions/${s.id}`} tabIndex={-1} className="no-underline" style={{ color: "var(--text-primary)" }}>
+                    {s.id}
+                  </Link>
                 </td>
-                <td className="px-4 py-2.5 mono-sm tabular-nums" style={{ color: "var(--text-primary)" }}>
+                <td className="whitespace-nowrap" style={{ color: "var(--text-muted)" }}>
+                  {s.agent_name ?? "unknown"}
+                </td>
+                <td className="mono-sm whitespace-nowrap" style={{ color: "var(--text-muted)" }}>
+                  {formatShortDate(s.started_at)}
+                </td>
+                <td className="figure text-right" style={{ color: "var(--text-primary)" }}>
                   {s.files_changed}
                 </td>
-                <td className="px-4 py-2.5 mono-sm tabular-nums" style={{ color: "var(--score-hi)" }}>
-                  +{s.lines_added}
+                <td className="mono-sm text-right whitespace-nowrap">
+                  <span style={{ color: "var(--gold-bright)" }}>+{s.lines_added}</span>{" "}
+                  <span style={{ color: "var(--text-dim)" }}>−{s.lines_removed}</span>
                 </td>
-                <td
-                  className="px-4 py-2.5 mono-sm tabular-nums"
-                  style={{ color: s.regressions_count > 0 ? "var(--score-lo)" : "var(--text-dim)" }}
-                >
+                <td className="figure text-right" style={{ color: s.regressions_count > 0 ? "var(--text-primary)" : "var(--text-dim)" }}>
                   {s.regressions_count}
                 </td>
-                <td className="px-4 py-2.5 text-sm" style={{ color: "var(--text-muted)" }}>
-                  {s.agent_name ?? <span style={{ color: "var(--text-dim)" }}>unknown</span>}
-                </td>
-                <td className="px-4 py-2.5 mono-sm" style={{ color: "var(--text-dim)" }}>
+                <td className="mono-sm whitespace-nowrap" style={{ color: "var(--text-dim)" }}>
                   {formatDuration(s.started_at, s.ended_at)}
                 </td>
-                <td className="px-4 py-2.5 mono-sm tabular-nums" style={{ color: "var(--score-lo)" }}>
-                  −{s.lines_removed}
-                </td>
-              </motion.tr>
+              </tr>
             ))}
           </tbody>
         </table>
 
         {page.rows.length === 0 && !page.loading && query.trim() && !page.error && (
-          <div className="py-12 text-center text-sm" style={{ color: "var(--text-dim)" }}>
-            No sessions match "{query.trim()}"
-          </div>
+          <p className="py-12 text-center m-0" style={{ color: "var(--text-muted)" }}>
+            No sessions match “{query.trim()}”.
+          </p>
         )}
         {page.error && (
-          <div className="py-6 text-center text-sm" role="alert" style={{ color: "var(--score-lo)" }}>
+          <p className="py-6 text-center m-0" role="alert" style={{ color: "var(--red)" }}>
             {page.error}
-          </div>
+          </p>
         )}
       </div>
 
       {page.rows.length > 0 && (
         <div className="flex items-center justify-between gap-4 text-sm" style={{ color: "var(--text-muted)" }}>
-          <span className="mono-sm tabular-nums">
+          <span className="mono-sm">
             Showing {page.rows.length} of {page.matched}
           </span>
           {page.rows.length < page.matched && (
-            <button
-              type="button"
-              onClick={page.loadMore}
-              disabled={page.loading}
-              className="px-3 py-1.5 rounded mono-sm"
-              style={{
-                background: "var(--bg-surface)",
-                border: "1px solid var(--border)",
-                color: "var(--text-primary)",
-                cursor: page.loading ? "progress" : "pointer",
-              }}
-            >
+            <button type="button" onClick={page.loadMore} disabled={page.loading} className="btn">
               {page.loading ? "Loading…" : `Load ${Math.min(PAGE_SIZE, page.matched - page.rows.length)} more`}
             </button>
           )}
         </div>
       )}
-    </motion.div>
+    </div>
   );
 }

@@ -24,13 +24,11 @@ function CustomTooltip({ active, payload, label }: any) {
   const score = payload[0]?.value as number | null;
   return (
     <div
-      className="rounded px-3 py-2 text-sm"
+      className="px-3 py-2 text-sm"
       style={{
-        background: "rgba(14,16,20,0.85)",
-        backdropFilter: "blur(12px)",
-        border: "1px solid rgba(255,255,255,0.06)",
-        boxShadow: "0 4px 24px rgba(0,0,0,0.55)",
-        fontFamily: "JetBrains Mono, monospace",
+        background: "var(--bg-surface)",
+        border: "1px solid var(--border-strong)",
+        fontFamily: "var(--font-mono)",
         fontSize: "12px",
       }}
     >
@@ -52,23 +50,19 @@ export default function ScoreChart({ data }: Props) {
   return (
     <ResponsiveContainer width="100%" height="100%">
       <AreaChart data={data} margin={{ top: 8, right: 8, bottom: 0, left: -16 }}>
-        <defs>
-          <linearGradient id="scoreGrad" x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%"   stopColor="var(--score-hi)" stopOpacity={0.28} />
-            <stop offset="100%" stopColor="var(--score-hi)" stopOpacity={0} />
-          </linearGradient>
-        </defs>
-        <CartesianGrid stroke="var(--border-muted)" strokeDasharray="4 2" vertical={false} />
+        <CartesianGrid stroke="var(--border)" strokeDasharray="2 4" vertical={false} />
         <XAxis
           dataKey="started_at"
           tickFormatter={formatDate}
-          tick={{ fill: "var(--text-dim)", fontSize: 11, fontFamily: "JetBrains Mono, monospace" }}
+          minTickGap={28}
+          interval="preserveStartEnd"
+          tick={{ fill: "var(--text-dim)", fontSize: 11, fontFamily: "var(--font-mono)" }}
           axisLine={false}
           tickLine={false}
         />
         <YAxis
           domain={[0, 100]}
-          tick={{ fill: "var(--text-dim)", fontSize: 11, fontFamily: "JetBrains Mono, monospace" }}
+          tick={{ fill: "var(--text-dim)", fontSize: 11, fontFamily: "var(--font-mono)" }}
           axisLine={false}
           tickLine={false}
         />
@@ -76,11 +70,20 @@ export default function ScoreChart({ data }: Props) {
         <Area
           type="monotone"
           dataKey="score"
-          stroke="var(--score-hi)"
-          strokeWidth={2}
-          fill="url(#scoreGrad)"
-          dot={{ r: 3, fill: "var(--score-hi)", strokeWidth: 0 }}
-          activeDot={{ r: 5, fill: "var(--score-hi)", strokeWidth: 0 }}
+          stroke="var(--gold-deep)"
+          strokeWidth={1.5}
+          fill="var(--gold-wash)"
+          dot={(props: { cx?: number; cy?: number; index?: number; payload?: ScoreOverTimePoint }) => (
+            <circle
+              key={props.index}
+              cx={props.cx}
+              cy={props.cy}
+              r={3}
+              style={{ fill: scoreColor(props.payload?.score ?? null) }}
+              stroke="none"
+            />
+          )}
+          activeDot={{ r: 5, fill: "var(--gold-bright)", strokeWidth: 0 }}
           connectNulls
           isAnimationActive={false}
         />
