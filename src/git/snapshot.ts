@@ -23,7 +23,12 @@ export function assertGitRepo(repoRoot: string): void {
   }
 }
 
-export function takeSnapshot(repoRoot: string): string {
+export interface SnapshotOptions {
+  /** Top-level paths to leave out (e.g. dependency directories linked into a worktree). */
+  exclude?: readonly string[];
+}
+
+export function takeSnapshot(repoRoot: string, opts: SnapshotOptions = {}): string {
   const tmpIdx = path.join(
     os.tmpdir(),
     `skry-idx-${crypto.randomBytes(8).toString("hex")}`
@@ -41,6 +46,10 @@ export function takeSnapshot(repoRoot: string): string {
 
   try {
     git(["add", "-A"], gitEnv);
+    // Dropped from the temporary index after the fact: an exclude pathspec
+    // makes `git add` fail when the path is also gitignored.
+    const excludes = (opts.exclude ?? []).map((p) => `:(top,literal)${p}`);
+    if (excludes.length > 0) git(["rm", "-r", "-q", "--cached", "--ignore-unmatch", "--", ...excludes], gitEnv);
     const treeSha = git(["write-tree"], gitEnv);
     const headSha = git(["rev-parse", "HEAD"]);
     const commitSha = git([

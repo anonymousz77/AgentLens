@@ -25,6 +25,7 @@ export function runInit(cwd: string, opts: InitOptions = {}): void {
   const alreadyInitialized = isInitialized(repoRoot);
 
   if (alreadyInitialized && !opts.force) {
+    ensureSkryGitignore(dir);
     console.log(
       pc.yellow("Skry is already initialized here.") +
         `\n  ${pc.dim("db:")}     ${pc.cyan(path.join(dir, "skry.db"))}` +
@@ -38,11 +39,7 @@ export function runInit(cwd: string, opts: InitOptions = {}): void {
   const db = openDatabase(repoRoot);
   db.close();
 
-  // Exclude .skry/ from git so DB writes don't pollute session diffs.
-  const gitignorePath = path.join(dir, ".gitignore");
-  if (!fs.existsSync(gitignorePath)) {
-    fs.writeFileSync(gitignorePath, "*\n");
-  }
+  ensureSkryGitignore(dir);
 
   // Write default config if missing or forced.
   if (!fs.existsSync(configPath) || opts.force) {
@@ -57,4 +54,21 @@ export function runInit(cwd: string, opts: InitOptions = {}): void {
       `\n\nNext: ${pc.bold("skry run --agent <name> -- <agent command>")} to score one agent run,` +
       `\n      or ${pc.bold("skry watch")} to record sessions automatically.`
   );
+}
+
+/**
+ * Keeps the database out of git, so its writes never pollute session diffs,
+ * but lets config.json be committed: CI trusts only committed config. A
+ * `.gitignore` the user wrote is left alone; the bare "*" earlier versions
+ * wrote is upgraded.
+ */
+export function ensureSkryGitignore(dir: string): void {
+  const file = path.join(dir, ".gitignore");
+  let current: string | null = null;
+  try {
+    current = fs.readFileSync(file, "utf8");
+  } catch {
+    // missing
+  }
+  if (current === null || current === "*\n") fs.writeFileSync(file, "*\n!.gitignore\n!config.json\n");
 }

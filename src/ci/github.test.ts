@@ -84,6 +84,7 @@ function makeResult(overrides: Partial<CIPRResult> = {}): CIPRResult {
     regressions: [],
     finalChecks: [],
     baselineMode: "clean",
+    configSource: {},
     ...overrides,
   };
 }

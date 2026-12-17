@@ -33,6 +33,15 @@ function CoverageDelta({ value }: { value: number }) {
   );
 }
 
+function CachedTag({ cached }: { cached: number | undefined }) {
+  if (cached !== 1) return null;
+  return (
+    <span className="label ml-1.5" title="Reused from the check cache: this exact tree was already checked">
+      cached
+    </span>
+  );
+}
+
 interface Props {
   delta: CheckDelta;
 }
@@ -61,6 +70,7 @@ export default function CheckDeltaRow({ delta }: Props) {
           <p className="mono-sm" style={{ color: "var(--text-primary)", fontFamily: "JetBrains Mono, monospace" }}>
             {b ? `${b.passed}/${b.total}` : "—"}
             {b?.coverage_pct !== null && b?.coverage_pct !== undefined ? ` · ${b.coverage_pct.toFixed(1)}%` : ""}
+            <CachedTag cached={b?.cached} />
           </p>
         </div>
 
@@ -70,6 +80,7 @@ export default function CheckDeltaRow({ delta }: Props) {
           <p className="mono-sm" style={{ color: "var(--text-primary)", fontFamily: "JetBrains Mono, monospace" }}>
             {f ? `${f.passed}/${f.total}` : "—"}
             {f?.coverage_pct !== null && f?.coverage_pct !== undefined ? ` · ${f.coverage_pct.toFixed(1)}%` : ""}
+            <CachedTag cached={f?.cached} />
           </p>
         </div>
 

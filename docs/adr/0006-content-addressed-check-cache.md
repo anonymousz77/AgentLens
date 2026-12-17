@@ -1,6 +1,6 @@
 # ADR-0006: Content-addressed check cache and incremental lint
 
-- Status: Accepted
+- Status: Accepted (cache location and incremental lint amended by [ADR-0014](0014-caches-outside-the-checkout.md))
 - Date: 2026-12-11
 
 ## Context

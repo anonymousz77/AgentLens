@@ -9,6 +9,19 @@ export interface RunResult extends ExecResult {
   withheldEnv: string[];
 }
 
+/** The environment a check runs with, and the names withheld from it. */
+export function checkEnv(
+  cfg: Pick<ChecksConfig, "env_allow">,
+  extra: { pythonPath?: readonly string[] } = {}
+): { env: NodeJS.ProcessEnv; stripped: string[] } {
+  const { env, stripped } = buildCheckEnv(process.env, { trusted: trustedAllowFromEnv(), repo: cfg.env_allow });
+  if (extra.pythonPath && extra.pythonPath.length > 0) {
+    // Worktree runs: the commit's own code shadows editable installs of the checkout.
+    env["PYTHONPATH"] = [...extra.pythonPath, env["PYTHONPATH"]].filter((p) => p).join(path.delimiter);
+  }
+  return { env, stripped };
+}
+
 /**
  * Runs one detected check under Skry's execution policy (ADR-0005): no shell,
  * credentials withheld, timeout, cancellation and process-tree cleanup.
@@ -21,11 +34,7 @@ export async function runCommand(
   deferReap?: (leader: Leader) => void,
   extra: { pythonPath?: readonly string[] } = {}
 ): Promise<RunResult> {
-  const { env, stripped } = buildCheckEnv(process.env, { trusted: trustedAllowFromEnv(), repo: cfg.env_allow });
-  if (extra.pythonPath && extra.pythonPath.length > 0) {
-    // Worktree runs: the commit's own code shadows editable installs of the checkout.
-    env["PYTHONPATH"] = [...extra.pythonPath, env["PYTHONPATH"]].filter((p) => p).join(path.delimiter);
-  }
+  const { env, stripped } = checkEnv(cfg, extra);
   const res = await execCheck(spec, { cwd, env, timeoutMs: cfg.timeout_ms, signal, deferReap });
   let output = res.output;
   if (res.exitCode !== 0 && stripped.length > 0) {

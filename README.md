@@ -27,6 +27,7 @@ skry dashboard --demo  # explore with synthetic data — no setup required
 - **Regression Attribution** — `O(log n)` git bisection pinpoints the exact commit that introduced a check regression.
 - **Calibrated LLM-as-Judge** — an opt-in qualitative judge, measured against hand-labeled fixtures for reliability.
 - **CI Mode** — score a PR/commit and gate the build, with optional sticky PR comments.
+- **Check Cache** — results are reused when the exact tree was already checked (keyed by content, toolchain and environment), so chained sessions and bisect revisits are free. The cache lives in your user cache directory, never in the repository, and is off in CI. Gitignored inputs such as generated code are not part of the key: after regenerating them, `--no-cache` re-runs everything.
 
 ## How it works
 
@@ -43,7 +44,7 @@ skry ci --base main --comment       # delta vs base ref, post a sticky PR commen
 skry ci --min-score 80 --no-fail    # report-only: always exit 0
 ```
 
-The gate exits `0` when the score is at or above `--min-score` (default `70`) and there are no critical regressions, otherwise `1`. Pass `--no-fail` to always exit `0` (report-only). Run `skry ci init` to scaffold a starter `.github/workflows/skry.yml`.
+The gate exits `0` when the score is at or above `--min-score` (default `70`) and there are no critical regressions, otherwise `1`. Pass `--no-fail` to always exit `0` (report-only). Run `skry ci init` to scaffold a starter `.github/workflows/skry.yml`. Scoring weights and the gate's `min_score` come from the committed `.skry/config.json` of the base commit, so a pull request cannot lower the bar by editing that file (commit the file; `skry init` lets git track it). To try uncommitted settings locally, pass `--working-tree-config`. Flags such as `--min-score` and `--no-fail` live in the workflow file, which a `pull_request` build runs from the PR itself: protect the workflow with code review (see [SECURITY.md](SECURITY.md#ci-trust-model-skry-ci-on-a-pull-request)).
 
 ## Architecture
 

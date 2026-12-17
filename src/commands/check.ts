@@ -1,5 +1,6 @@
 import pc from "picocolors";
 import { detectChecks } from "../checks/detect";
+import { takeSnapshot } from "../git/snapshot";
 import { runChecks } from "../pipeline";
 import type { PreCheckResult } from "../pipeline";
 
@@ -21,13 +22,20 @@ export async function runCheck(cwd: string, signal?: AbortSignal): Promise<void>
   }
   console.log(pc.dim("  running in parallel…"));
 
-  const results = await runChecks(cwd, { signal });
+  // A snapshot of the working tree lets an unchanged tree reuse cached results.
+  let cacheAt: string | undefined;
+  try {
+    cacheAt = takeSnapshot(cwd);
+  } catch {
+    cacheAt = undefined; // not a git repository: run without the cache
+  }
+  const results = await runChecks(cwd, { signal, ...(cacheAt ? { cacheAt } : {}) });
   for (const r of results) console.log("  " + formatResult(r));
 }
 
-function formatResult(r: PreCheckResult): string {
+export function formatResult(r: PreCheckResult): string {
   const label = pc.bold(r.kind.padEnd(5));
-  const time = pc.dim(` (${r.runtime_ms}ms)`);
+  const time = pc.dim(r.cached ? ` (cached, ran in ${r.runtime_ms}ms)` : ` (${r.runtime_ms}ms)`);
   if (r.kind === "test") {
     const body =
       r.failed === 0

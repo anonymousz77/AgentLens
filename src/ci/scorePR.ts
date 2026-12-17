@@ -1,9 +1,11 @@
 import { execFileSync } from "node:child_process";
+import fs from "node:fs";
 import pc from "picocolors";
 import { runChecks } from "../pipeline";
 import { computeScore } from "../scoring/score";
 import { detectRegressions } from "../scoring/regressions";
-import { loadScoringConfig } from "../config";
+import { loadScoringConfig, type ConfigSource } from "../config";
+import { isCiEnvironment } from "../checks/cache";
 import { createWorktree, removeWorktree } from "./worktree";
 import type { Check, CheckPhase } from "../types";
 import type { PreCheckResult } from "../pipeline";
@@ -19,6 +21,16 @@ export interface CIPRResult {
   finalChecks: PreCheckResult[];
   baselineMode: BaselineMode;
   baselineNote?: string;
+  /** Base commit the pull request was compared against (delta mode). */
+  baseSha?: string;
+  /**
+   * Commit whose committed `.skry/config.json` applied in CI: the base commit
+   * for a pull request, HEAD for a build of pushed commits. Absent in CI: the
+   * defaults applied.
+   */
+  configSha?: string;
+  /** Where the config came from; pass it on to read the gate settings the same way. */
+  configSource: NonNullable<ConfigSource["ci"]>;
 }
 
 // Converts PreCheckResult[] to Check[] with synthetic ids for use with the scoring engine.
@@ -103,20 +115,35 @@ function getLastCommitDiff(repoRoot: string): string {
 
 export interface ScorePROptions {
   baseRef?: string;
+  /**
+   * Use the working tree's `.skry/config.json` (`--working-tree-config`): for
+   * a developer scoring their own uncommitted settings. Never in CI, where the
+   * working tree is the change being judged.
+   */
+  workingTreeConfig?: boolean;
   // Injectable for testing: replaces the real runChecks call
   runChecksOverride?: (repoRoot: string) => PreCheckResult[] | Promise<PreCheckResult[]>;
 }
 
 export async function scorePR(repoRoot: string, opts: ScorePROptions = {}): Promise<CIPRResult> {
-  // CI: the working tree is the untrusted PR, so its check policy (credential
-  // allow-list) is ignored; the base commit's committed config is used instead.
+  // CI: the working tree is the untrusted PR, so its config (check policy,
+  // credential allow-list, scoring, gate) is ignored; the base commit's
+  // committed config is used instead. A build without a base (a push) uses
+  // the config committed at HEAD, never uncommitted edits.
   let ciBaseSha: string | undefined;
+  let configSha: string | undefined;
+  // Only an explicit opt-in trusts the working tree: an unrecognised CI
+  // system looks exactly like a developer's machine.
+  const local = opts.workingTreeConfig === true;
+  if (local && isCiEnvironment()) {
+    throw new Error("--working-tree-config is refused in CI: there the working tree is the change being scored");
+  }
+  const configSource = (): NonNullable<ConfigSource["ci"]> => (local ? { workingTree: true } : { baseSha: configSha });
   const runner = (root: string) =>
     opts.runChecksOverride
       ? opts.runChecksOverride(root)
-      : runChecks(root, { configRoot: repoRoot, ci: { baseSha: ciBaseSha } });
-  const effectiveBase =
-    opts.baseRef ?? process.env["GITHUB_BASE_REF"] ?? undefined;
+      : runChecks(root, { configRoot: repoRoot, ci: configSource() });
+  const effectiveBase = opts.baseRef ?? defaultBaseRef();
 
   let baselineChecks: Check[];
   let finalChecks: PreCheckResult[];
@@ -144,6 +171,7 @@ export async function scorePR(repoRoot: string, opts: ScorePROptions = {}): Prom
 
     if (baseSha) {
       ciBaseSha = baseSha;
+      configSha = baseSha;
       let wtPath: string | null = null;
       let baselinePreChecks: PreCheckResult[] = [];
       try {
@@ -177,15 +205,34 @@ export async function scorePR(repoRoot: string, opts: ScorePROptions = {}): Prom
         baselineNote = `delta mode degraded — base checks produced no results for ${effectiveBase}`;
       }
     } else {
-      // baseSha resolution failed
+      // baseSha resolution failed: in CI the PR's own config is not trusted,
+      // and there is no base config to use instead.
+      if (!local) {
+        console.warn(
+          pc.yellow(
+            `skry ci: repository config ignored (base "${effectiveBase}" not found); scoring and gate use the defaults. Fetch the base branch (e.g. actions/checkout with fetch-depth: 0).`
+          )
+        );
+      }
       finalChecks = await runner(repoRoot);
       baselineChecks = synthesizeBaseline(finalChecks);
       patch = getLastCommitDiff(repoRoot);
       baselineMode = "clean";
-      baselineNote = `delta mode degraded — could not resolve ${effectiveBase}`;
+      baselineNote = `delta mode degraded — could not resolve ${effectiveBase}${local ? "" : "; default config applied"}`;
     }
   } else {
     // ── CLEAN MODE ─────────────────────────────────────────────────────────
+    if (local) {
+      // working-tree config (see configSource)
+    } else if (trustsHeadConfig()) {
+      configSha = headCommit(repoRoot);
+    } else {
+      console.warn(
+        pc.yellow(
+          "skry ci: no base ref, and this build is not of a protected branch: repository config ignored, scoring and gate use the defaults. Pass --base <ref> to score against the base commit's config."
+        )
+      );
+    }
     finalChecks = await runner(repoRoot);
     baselineChecks = synthesizeBaseline(finalChecks);
     patch = getLastCommitDiff(repoRoot);
@@ -193,7 +240,8 @@ export async function scorePR(repoRoot: string, opts: ScorePROptions = {}): Prom
   }
 
   const finalCheckObjs = toChecks(finalChecks, "final");
-  const scoringConfig = loadScoringConfig(repoRoot);
+  // The PR cannot tune its own scoring: weights come from the base commit.
+  const scoringConfig = loadScoringConfig(repoRoot, { ci: configSource() });
   const scoreResult = computeScore({ baseline: baselineChecks, final: finalCheckObjs }, scoringConfig);
   const regressions = detectRegressions(baselineChecks, finalCheckObjs, patch);
 
@@ -204,5 +252,63 @@ export async function scorePR(repoRoot: string, opts: ScorePROptions = {}): Prom
     finalChecks,
     baselineMode,
     ...(baselineNote !== undefined ? { baselineNote } : {}),
+    ...(ciBaseSha !== undefined ? { baseSha: ciBaseSha } : {}),
+    ...(configSha !== undefined ? { configSha } : {}),
+    configSource: configSource(),
   };
+}
+
+/**
+ * Whether HEAD's committed config may be used when there is no base: on the
+ * developer's own machine, and in CI only for builds of a protected branch
+ * (a scheduled GitHub build runs the default branch). Never for a build that
+ * may be running a pull request or an unprotected branch, whose author could
+ * lower their own bar.
+ */
+export function trustsHeadConfig(env: NodeJS.ProcessEnv = process.env): boolean {
+  if (!isCiEnvironment(env)) return true;
+  const github = env["GITHUB_EVENT_NAME"];
+  if (github !== undefined) {
+    if (github === "schedule") return true;
+    return ["push", "workflow_dispatch"].includes(github) && env["GITHUB_REF_PROTECTED"] === "true";
+  }
+  const gitlab = env["CI_PIPELINE_SOURCE"];
+  if (gitlab !== undefined) {
+    return ["push", "schedule", "web"].includes(gitlab) && env["CI_COMMIT_REF_PROTECTED"] === "true";
+  }
+  return false;
+}
+
+/**
+ * The base CI provides when none is passed: a pull request's base branch, or
+ * for a GitHub merge queue run the queue's base commit (merge_group events
+ * set no GITHUB_BASE_REF).
+ */
+export function defaultBaseRef(env: NodeJS.ProcessEnv = process.env): string | undefined {
+  const base = env["GITHUB_BASE_REF"];
+  if (base) return base;
+  if (env["GITHUB_EVENT_NAME"] === "merge_group" && env["GITHUB_EVENT_PATH"]) {
+    try {
+      const event = JSON.parse(fs.readFileSync(env["GITHUB_EVENT_PATH"], "utf8")) as {
+        merge_group?: { base_sha?: unknown };
+      };
+      const sha = event.merge_group?.base_sha;
+      if (typeof sha === "string" && /^[0-9a-f]{40,64}$/i.test(sha)) return sha;
+    } catch {
+      // unreadable event file: no base
+    }
+  }
+  return undefined;
+}
+
+function headCommit(repoRoot: string): string | undefined {
+  try {
+    return execFileSync("git", ["rev-parse", "HEAD"], {
+      cwd: repoRoot,
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "ignore"],
+    }).trim();
+  } catch {
+    return undefined;
+  }
 }

@@ -72,6 +72,11 @@ function applySchema(db: Db): void {
     db.exec("ALTER TABLE sessions ADD COLUMN cost_estimated INTEGER NOT NULL DEFAULT 1");
   }
 
+  // v4: checks.cached (result served by the check cache, ADR-0006)
+  if (!hasColumn(db, "checks", "cached")) {
+    db.exec("ALTER TABLE checks ADD COLUMN cached INTEGER NOT NULL DEFAULT 0");
+  }
+
   db.prepare(
     "INSERT INTO meta (key, value) VALUES ('schema_version', ?) " +
       "ON CONFLICT(key) DO UPDATE SET value = excluded.value"
