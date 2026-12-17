@@ -42,5 +42,6 @@ describe("computeDiff", () => {
     expect(diff.patch).not.toContain("\u001b[");
     expect(diff.patch).toContain("\n--- old index");
     expect(diff).toMatchObject({ filesChanged: 1, linesAdded: 0, linesRemoved: 1 });
-  });
+    // Twelve git processes: seconds on a loaded Windows runner.
+  }, 60_000);
 });
