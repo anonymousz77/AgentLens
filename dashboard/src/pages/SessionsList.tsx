@@ -6,7 +6,7 @@ import { useAppStore } from "../store/app";
 import ScoreBadge from "../components/ScoreBadge";
 import EmptyState from "../components/EmptyState";
 import { fetchSessionPage } from "../api/client";
-import { SESSION_SORT_KEYS, type SessionSortKey } from "../api/paging";
+import { SESSION_SORT_KEYS, appendPage, refreshPlan, type SessionPageQuery, type SessionSortKey } from "../api/paging";
 import type { SessionSummary } from "../api/types";
 
 type SortKey = SessionSortKey;
@@ -26,9 +26,10 @@ function useDebounced<T>(value: T, ms: number): T {
 }
 
 /**
- * Sessions sorted and filtered by the server, one page at a time. Any change
- * of sort, filter or `refreshKey` starts again from the first page; a
- * response to an older request is ignored.
+ * Sessions sorted and filtered by the server, one page at a time. A change of
+ * sort or filter starts again from the first page; a change of `refreshKey`
+ * reloads every row on screen in place. A response to an older request is
+ * ignored.
  */
 function usePagedSessions(sort: SortKey, dir: "asc" | "desc", q: string, refreshKey: number) {
   const [rows, setRows] = useState<SessionSummary[]>([]);
@@ -36,17 +37,20 @@ function usePagedSessions(sort: SortKey, dir: "asc" | "desc", q: string, refresh
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const latest = useRef(0);
+  const shown = useRef(0);
+  shown.current = rows.length;
 
-  const load = useCallback(
-    async (offset: number) => {
+  /** Runs one request sequence; a newer sequence makes an older one's results void. */
+  const run = useCallback(
+    async (fetchRows: (query: Omit<SessionPageQuery, "offset" | "limit">) => Promise<{ rows: SessionSummary[]; matched: number }>, merge: boolean) => {
       const request = ++latest.current;
       setLoading(true);
       setError(null);
       try {
-        const page = await fetchSessionPage({ limit: PAGE_SIZE, offset, sort, dir, q: q.trim() });
+        const out = await fetchRows({ sort, dir, q: q.trim() });
         if (request !== latest.current) return;
-        setRows((prev) => (offset === 0 ? page.sessions : [...prev, ...page.sessions]));
-        setMatched(page.matched);
+        setRows((prev) => (merge ? appendPage(prev, out.rows) : out.rows));
+        setMatched(out.matched);
       } catch (err) {
         if (request !== latest.current) return;
         setError(err instanceof Error ? err.message : "Failed to load sessions");
@@ -57,11 +61,47 @@ function usePagedSessions(sort: SortKey, dir: "asc" | "desc", q: string, refresh
     [sort, dir, q]
   );
 
-  useEffect(() => {
-    void load(0);
-  }, [load, refreshKey]);
+  const loadPage = useCallback(
+    (offset: number) =>
+      run(async (query) => {
+        const page = await fetchSessionPage({ ...query, limit: PAGE_SIZE, offset });
+        return { rows: page.sessions, matched: page.matched };
+      }, offset > 0),
+    [run]
+  );
 
-  return { rows, matched, loading, error, loadMore: () => void load(rows.length) };
+  // Every row already on screen is reloaded, so a refresh shows updated
+  // scores without collapsing what "Load more" added.
+  const reload = useCallback(
+    () =>
+      run(async (query) => {
+        let all: SessionSummary[] = [];
+        let matchedNow = 0;
+        for (const part of refreshPlan(shown.current)) {
+          const page = await fetchSessionPage({ ...query, ...part });
+          all = appendPage(all, page.sessions);
+          matchedNow = page.matched;
+          if (page.sessions.length < part.limit) break;
+        }
+        return { rows: all, matched: matchedNow };
+      }, false),
+    [run]
+  );
+
+  // A new sort or filter starts again from the first page.
+  useEffect(() => {
+    void loadPage(0);
+  }, [loadPage]);
+
+  // The store fetched sessions again (window focus, new data): reload in place.
+  const firstKey = useRef(refreshKey);
+  useEffect(() => {
+    if (refreshKey === firstKey.current) return;
+    firstKey.current = refreshKey;
+    void reload();
+  }, [refreshKey, reload]);
+
+  return { rows, matched, loading, error, loadMore: () => void loadPage(rows.length) };
 }
 
 function formatDate(iso: string) {
@@ -113,7 +153,8 @@ export default function SessionsList() {
   const sortDir = params.get("dir") === "asc" ? "asc" : "desc";
   const [filter, setFilter] = useState(params.get("q") ?? "");
   const query = useDebounced(filter, FILTER_DEBOUNCE_MS);
-  const page = usePagedSessions(sortKey, sortDir, query, total);
+  const sessionsVersion = useAppStore((s) => s.sessionsVersion);
+  const page = usePagedSessions(sortKey, sortDir, query, sessionsVersion);
 
   function setSort(key: SortKey) {
     const newDir = sortKey === key && sortDir === "desc" ? "asc" : "desc";

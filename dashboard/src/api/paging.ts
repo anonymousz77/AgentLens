@@ -95,3 +95,23 @@ export function pageSessions(all: readonly SessionSummary[], query: SessionPageQ
     limit: query.limit,
   };
 }
+
+/**
+ * Adds a fetched page to the rows already on screen. Offsets move when a
+ * session is recorded between two requests, so the page can start with a
+ * row already shown; those are skipped.
+ */
+export function appendPage(shown: readonly SessionSummary[], page: readonly SessionSummary[]): SessionSummary[] {
+  const seen = new Set(shown.map((s) => s.id));
+  return [...shown, ...page.filter((s) => !seen.has(s.id))];
+}
+
+/** Requests that reload the first `shown` rows (at least one page), each within the API's page limit. */
+export function refreshPlan(shown: number): Array<{ offset: number; limit: number }> {
+  const want = Math.max(shown, DEFAULT_PAGE_SIZE);
+  const plan: Array<{ offset: number; limit: number }> = [];
+  for (let offset = 0; offset < want; offset += MAX_PAGE_SIZE) {
+    plan.push({ offset, limit: Math.min(MAX_PAGE_SIZE, want - offset) });
+  }
+  return plan;
+}

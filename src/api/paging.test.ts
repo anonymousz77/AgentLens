@@ -161,3 +161,24 @@ describe("GET /api/sessions", () => {
     expect(page.matched).toBe(page.total);
   });
 });
+
+describe("dashboard list paging", () => {
+  const row = (id: string) => ({ id }) as SessionSummary;
+
+  it("appending a page skips sessions already shown (a new session shifts offsets by one)", () => {
+    const shown = [row("a"), row("b"), row("c")];
+    expect(dashboard.appendPage(shown, [row("c"), row("d")]).map((s) => s.id)).toEqual(["a", "b", "c", "d"]);
+    expect(dashboard.appendPage(shown, []).map((s) => s.id)).toEqual(["a", "b", "c"]);
+  });
+
+  it("a refresh reloads every row already shown, in pages the API accepts", () => {
+    expect(dashboard.refreshPlan(0)).toEqual([{ offset: 0, limit: dashboard.DEFAULT_PAGE_SIZE }]);
+    expect(dashboard.refreshPlan(100)).toEqual([{ offset: 0, limit: 100 }]);
+    expect(dashboard.refreshPlan(250)).toEqual([{ offset: 0, limit: 250 }]);
+    expect(dashboard.refreshPlan(1200)).toEqual([
+      { offset: 0, limit: 500 },
+      { offset: 500, limit: 500 },
+      { offset: 1000, limit: 200 },
+    ]);
+  });
+});

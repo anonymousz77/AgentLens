@@ -17,6 +17,8 @@ interface AppState {
   sessions: SessionSummary[];
   /** Sessions recorded in the repository. */
   sessionsTotal: number;
+  /** Counts successful session fetches, so views that page on their own know when to reload. */
+  sessionsVersion: number;
   stats: AgentStats | null;
   detail: SessionDetail | null;
   detailId: string | null;
@@ -31,6 +33,7 @@ interface AppState {
 export const useAppStore = create<AppState>((set, get) => ({
   sessions: [],
   sessionsTotal: 0,
+  sessionsVersion: 0,
   stats: null,
   detail: null,
   detailId: null,
@@ -42,7 +45,12 @@ export const useAppStore = create<AppState>((set, get) => ({
     set((s) => ({ loading: { ...s.loading, sessions: true }, error: null }));
     try {
       const page = await client.fetchSessionPage({ ...DEFAULT_SESSION_QUERY, limit: RECENT_SESSIONS });
-      set((s) => ({ sessions: page.sessions, sessionsTotal: page.total, loading: { ...s.loading, sessions: false } }));
+      set((s) => ({
+        sessions: page.sessions,
+        sessionsTotal: page.total,
+        sessionsVersion: s.sessionsVersion + 1,
+        loading: { ...s.loading, sessions: false },
+      }));
     } catch (err) {
       set((s) => ({
         loading: { ...s.loading, sessions: false },
