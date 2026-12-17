@@ -487,8 +487,12 @@ export function buildPatch(files: readonly DemoFileChange[]): string {
 export function countPatchLines(patch: string): { added: number; removed: number } {
   let added = 0;
   let removed = 0;
+  let inHunk = false;
   for (const line of patch.split("\n")) {
-    if (line.startsWith("+++") || line.startsWith("---")) continue;
+    // Count only hunk lines: a removed "-- comment" line reads "--- comment".
+    if (line.startsWith("diff --git ")) inHunk = false;
+    else if (line.startsWith("@@")) inHunk = true;
+    if (!inHunk || line.startsWith("@@")) continue;
     if (line.startsWith("+")) added += 1;
     else if (line.startsWith("-")) removed += 1;
   }

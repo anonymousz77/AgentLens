@@ -55,18 +55,46 @@ export interface SessionEvent {
   linesRemoved: number;
 }
 
-/** Splits a unified diff into per-file added/removed line counts, in diff order. */
+/** Path named by a `diff --git` line, with or without the a/ b/ prefixes. */
+function headerPath(rest: string): { path: string; prefixed: boolean } {
+  const prefixed = /^a\/(.+) b\/(.+)$/.exec(rest);
+  if (prefixed) return { path: prefixed[2]!, prefixed: true };
+  // diff.noprefix: "path path". Unambiguous when both halves match.
+  const half = (rest.length - 1) / 2;
+  if (Number.isInteger(half) && rest[half] === " " && rest.slice(0, half) === rest.slice(half + 1)) {
+    return { path: rest.slice(half + 1), prefixed: false };
+  }
+  return { path: rest, prefixed: false };
+}
+
+/**
+ * Splits a unified diff into per-file added/removed line counts, in diff
+ * order. Only lines inside hunks count, so a removed line that itself starts
+ * with "--" (a SQL comment, say) is still a removal. Headers written with
+ * diff.noprefix or diff.mnemonicPrefix are read from the ---/+++ lines.
+ */
 export function parsePatchFiles(patch: string): Array<{ path: string; added: number; removed: number }> {
   const files: Array<{ path: string; added: number; removed: number }> = [];
   let current: { path: string; added: number; removed: number } | null = null;
+  let inHunk = false;
+  let prefixed = true;
   for (const line of patch.split("\n")) {
-    const header = /^diff --git a\/.+ b\/(.+)$/.exec(line);
-    if (header) {
-      current = { path: header[1]!, added: 0, removed: 0 };
+    if (line.startsWith("diff --git ")) {
+      const parsed = headerPath(line.slice("diff --git ".length));
+      current = { path: parsed.path, added: 0, removed: 0 };
+      prefixed = parsed.prefixed;
       files.push(current);
+      inHunk = false;
       continue;
     }
-    if (current === null || line.startsWith("+++") || line.startsWith("---")) continue;
+    if (current === null) continue;
+    if (!inHunk) {
+      if (line.startsWith("@@")) inHunk = true;
+      else if (!prefixed && line.startsWith("+++ ") && line !== "+++ /dev/null") {
+        current.path = line.slice(4).replace(/^[a-z]\//, "");
+      }
+      continue;
+    }
     if (line.startsWith("+")) current.added += 1;
     else if (line.startsWith("-")) current.removed += 1;
   }

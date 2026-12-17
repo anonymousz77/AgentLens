@@ -30,6 +30,29 @@ describe("event model", () => {
     ]);
   });
 
+  it("counts hunk lines that look like headers, and reads unprefixed headers", () => {
+    const patch = [
+      "diff --git db/schema.sql db/schema.sql",
+      "index 1111111..2222222 100644",
+      "--- db/schema.sql",
+      "+++ db/schema.sql",
+      "@@ -1,2 +1,2 @@",
+      "-- old index",
+      "+++ counter",
+      " select 1;",
+      "diff --git w/src/b.ts i/src/b.ts",
+      "--- w/src/b.ts",
+      "+++ i/src/b.ts",
+      "@@ -1 +1 @@",
+      "-a",
+      "+b",
+    ].join("\n");
+    expect(parsePatchFiles(patch)).toEqual([
+      { path: "db/schema.sql", added: 1, removed: 1 },
+      { path: "src/b.ts", added: 1, removed: 1 },
+    ]);
+  });
+
   it("classifies files the way the regression detector does for tests", () => {
     expect(fileRole("src/auth/session.test.ts")).toBe("test");
     expect(fileRole("tests/integration/test_api.py")).toBe("test");
