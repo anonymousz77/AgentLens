@@ -39,6 +39,9 @@ function usePagedSessions(sort: SortKey, dir: "asc" | "desc", q: string, refresh
   const latest = useRef(0);
   const shown = useRef(0);
   shown.current = rows.length;
+  // Rows the user has asked for, including a "Load more" still in flight, so
+  // a reload that supersedes that request fetches its page too.
+  const wanted = useRef(0);
 
   /** Runs one request sequence; a newer sequence makes an older one's results void. */
   const run = useCallback(
@@ -62,11 +65,13 @@ function usePagedSessions(sort: SortKey, dir: "asc" | "desc", q: string, refresh
   );
 
   const loadPage = useCallback(
-    (offset: number) =>
-      run(async (query) => {
+    (offset: number) => {
+      wanted.current = offset + PAGE_SIZE;
+      return run(async (query) => {
         const page = await fetchSessionPage({ ...query, limit: PAGE_SIZE, offset });
         return { rows: page.sessions, matched: page.matched };
-      }, offset > 0),
+      }, offset > 0);
+    },
     [run]
   );
 
@@ -77,7 +82,7 @@ function usePagedSessions(sort: SortKey, dir: "asc" | "desc", q: string, refresh
       run(async (query) => {
         let all: SessionSummary[] = [];
         let matchedNow = 0;
-        for (const part of refreshPlan(shown.current)) {
+        for (const part of refreshPlan(Math.max(shown.current, wanted.current))) {
           const page = await fetchSessionPage({ ...query, ...part });
           all = appendPage(all, page.sessions);
           matchedNow = page.matched;

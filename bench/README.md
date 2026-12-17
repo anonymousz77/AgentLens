@@ -75,6 +75,12 @@ fetches the next page when you press "Load more". A page is p95 6.9 ms; the slow
 `/api/stats` has no budget. It still returns every session's score and cost for the dashboard's charts (1.2 MiB at
 10,000 sessions), p95 77 ms.
 
+The filter later moved from SQLite `LIKE`, which folds case for ASCII only, to a Unicode case fold registered
+as a SQL function, so the server matches names the way the demo does. Re-measured on the same machine with Node
+24.24.0 and the "Balanced" power plan, the slowest shape is p50 18.6 ms, p95 20.2 ms
+([`api.unicode-filter.json`](results/win32-local/api.unicode-filter.json)). The table above keeps the earlier run,
+so every row comes from one set of conditions.
+
 ## Not yet measured
 
 The hook wall time (`skry hook`, p95 ≤ 250 ms) and transcript ingest throughput (≥ 20 MB/s) budgets cover code

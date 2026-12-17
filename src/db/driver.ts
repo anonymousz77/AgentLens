@@ -72,6 +72,11 @@ export function openSqlite(file: string, opts: OpenOptions = {}): Db {
   });
   db.exec("PRAGMA busy_timeout = 5000");
   if (!opts.readOnly) db.exec("PRAGMA journal_mode = WAL");
+  // Unicode case folding for searches. SQLite's LIKE and lower() fold ASCII
+  // only; this matches String#toLowerCase, which the demo's in-memory list uses.
+  db.function("skry_fold", { deterministic: true, directOnly: true }, (value) =>
+    typeof value === "string" ? value.toLowerCase() : value
+  );
   return db;
 }
 
