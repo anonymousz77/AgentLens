@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { getDemoSession, getDemoSessions } from "../../../src/server/demo";
 import { eventFromDetail, fileRole, parsePatchFiles } from "./model";
 import { DETECTOR, crossingAngle, helix, layoutEvent, radiusOf, segmentAt } from "./layout";
+import { eventSvg } from "./svg";
 
 const events = getDemoSessions().map((s) => eventFromDetail(getDemoSession(s.id)!));
 
@@ -110,5 +111,21 @@ describe("event layout", () => {
     expect(radiusOf(stiff[stiff.length - 1]!)).toBeGreaterThanOrEqual(3);
     expect(crossingAngle(stiff, 2)).not.toBeNull();
     expect(segmentAt(Math.PI * 2 - 1e-9, 60)).toBe(59);
+  });
+});
+
+describe("event svg", () => {
+  it("never puts repository text into the markup unescaped", () => {
+    const base = events[0]!;
+    const hostile = {
+      ...base,
+      id: `x"><img src=x onerror=alert(1)>`,
+      task: `<script>alert(1)</script>`,
+      files: base.files.map((f) => ({ ...f, path: `"><script>alert(1)</script>.ts` })),
+    };
+    const svg = eventSvg(hostile, layoutEvent(hostile), { title: `Session ${hostile.id} <b>` });
+    expect(svg).not.toMatch(/<script|<img|<b>|onerror=alert\(1\)"/);
+    // The only attribute carrying text is the escaped label.
+    expect(svg).toContain("aria-label=\"Session x&#34;&#62;&#60;img");
   });
 });
