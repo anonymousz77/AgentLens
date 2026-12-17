@@ -49,21 +49,18 @@ function el<K extends keyof HTMLElementTagNameMap>(tag: K, className?: string, t
 }
 
 /**
- * The detector's place on the stage: as large as the height allows, and when
- * the callout column is showing, kept clear of it with room for leader lines.
- * `clearRight` is the x (in stage pixels) the detector must stay left of.
+ * The detector's place on the stage. Wide screens: as tall as the stage and
+ * pushed right so the outer chambers run off the viewport edge, with the
+ * callout column on the left. Legend mode: a centred square. Both match the
+ * box CSS gives the flat picture before this script runs (Hero.astro), so
+ * nothing shifts when it takes over.
  */
-function heroFrame(width: number, height: number, clearRight: number | null): DisplayFrame {
-  // Legend mode: exactly the box CSS gives the flat picture before this script
-  // runs (a centred square, outer chamber at 4.75 of ±5), so nothing shifts.
-  if (clearRight === null) {
+function heroFrame(width: number, height: number, legend: boolean): DisplayFrame {
+  if (legend) {
     return { centerX: width / 2, centerY: height / 2, radius: (Math.min(width, height) / 2) * 0.95 };
   }
-  const right = clearRight - 40;
-  // At the resting tilt the outer chambers reach ~1.06 radii from centre on screen.
-  const radius = Math.min(height * 0.47, (right / 2) * 0.92);
-  const centerX = right - radius * 1.06;
-  return { centerX, centerY: height / 2, radius };
+  const radius = height * 0.48;
+  return { centerX: width - radius * 0.9, centerY: height / 2, radius };
 }
 
 /** Below 75rem the callouts are a numbered legend under the stage (see Hero.astro). */
@@ -266,29 +263,23 @@ export function mountHero(): void {
       if (!item) return;
       const y = ys[i]!;
       item.style.setProperty("--y", `${y}px`);
-      const labelX = item.offsetLeft - 14;
+      // Labels sit left of the detector; leaders run from their right edge.
+      const labelX = item.offsetLeft + item.offsetWidth + 14;
       const severe = severeKey(a.key);
       const stroke = severe ? "#f0533e" : "#9a7520";
       lines.push(
-        `<polyline points="${a.x},${a.y} ${labelX - 24},${y + 11} ${labelX},${y + 11}" fill="none" stroke="${stroke}" stroke-width="1"/>`,
+        `<polyline points="${a.x},${a.y} ${labelX + 24},${y + 11} ${labelX},${y + 11}" fill="none" stroke="${stroke}" stroke-width="1"/>`,
         `<circle cx="${a.x}" cy="${a.y}" r="2.5" fill="${severe ? "#f0533e" : "#e2b33c"}"/>`,
       );
     });
     calloutLines.innerHTML = lines.join("");
   }
 
-  /** Left edge of the callout column in stage pixels, or null in legend mode. */
-  const calloutEdge = (): number | null => {
-    if (legendQuery.matches) return null;
-    const first = calloutList.querySelector<HTMLElement>("[data-callout]");
-    return first ? first.offsetLeft : null;
-  };
-
   /** Sizes the flat picture to the same frame the 3D scene uses. */
   function placeSvg(): DisplayFrame {
     const w = glHost.clientWidth;
     const h = glHost.clientHeight;
-    const f = heroFrame(w, h, calloutEdge());
+    const f = heroFrame(w, h, legendQuery.matches);
     // The SVG's viewBox is ±5 units; the outer chamber sits at 4.75.
     const half = (f.radius * 5) / 4.75;
     Object.assign(svgHost.style, {
@@ -309,14 +300,16 @@ export function mountHero(): void {
     const cy = f.centerY;
     const scale = f.radius / 4.75;
     const anchors: ScreenAnchor[] = [
-      { key: "test", r: 1.3, a: 0.3 },
-      { key: "type", r: 1.95, a: 0.18 },
-      { key: "lint", r: 2.58, a: 0.06 },
-      { key: "calorimeter", r: 3.85, a: -0.06 },
-      { key: "muon", r: 4.75, a: -0.2 },
+      // Same anchors as ANCHORS in dashboard/src/event/scene.ts.
+      { key: "test", r: 1.3, a: 0.374 },
+      { key: "type", r: 1.95, a: 0.1 },
+      { key: "lint", r: 2.58, a: 0 },
+      { key: "calorimeter", r: 3.85, a: -0.067 },
+      { key: "muon", r: 4.75, a: -0.124 },
     ].map(({ key, r, a }) => ({
       key: key as ScreenAnchor["key"],
-      x: cx + r * Math.cos(a * Math.PI) * scale,
+      // Mirrored to the left half, like the 3D scene's calloutSide: "left".
+      x: cx - r * Math.cos(a * Math.PI) * scale,
       y: cy - r * Math.sin(a * Math.PI) * scale,
     }));
     placeCallouts(anchors);
@@ -338,7 +331,8 @@ export function mountHero(): void {
     const { EventDisplay } = await import("@event/scene");
     display = new EventDisplay(glHost, {
       reducedMotion,
-      frame: (w, h) => heroFrame(w, h, calloutEdge()),
+      frame: (w, h) => heroFrame(w, h, legendQuery.matches),
+      calloutSide: "left",
       onHover: (file) => markActive(file),
       onSelect: (file) => setPinned(file),
       onFrame: (anchors) => placeCallouts(anchors),

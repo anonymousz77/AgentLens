@@ -42,6 +42,8 @@ export interface EventDisplayOptions {
   onSelect?: (file: number | null) => void;
   /** Called after every rendered frame with callout anchor positions in CSS pixels. */
   onFrame?: (anchors: ScreenAnchor[]) => void;
+  /** Which side of the rings the callout anchors sit on (default right). */
+  calloutSide?: "left" | "right";
   /** Called if the WebGL context is lost; the caller should show the static picture. */
   onContextLost?: () => void;
 }
@@ -53,12 +55,14 @@ interface TrackMesh {
   delay: number;
 }
 
+// Inner layers sit higher, outer ones lower, so leaders drawn to a column of
+// labels in this order never cross. Keep in step with site/src/scripts/hero.ts.
 const ANCHORS: Array<{ key: AnchorKey; radius: number; angle: number }> = [
-  { key: "test", radius: DETECTOR.layers[0].outer, angle: 0.3 * Math.PI },
-  { key: "type", radius: DETECTOR.layers[1].outer, angle: 0.18 * Math.PI },
-  { key: "lint", radius: DETECTOR.layers[2].outer, angle: 0.06 * Math.PI },
-  { key: "calorimeter", radius: DETECTOR.calorimeter.outer, angle: -0.06 * Math.PI },
-  { key: "muon", radius: DETECTOR.muon.outer, angle: -0.2 * Math.PI },
+  { key: "test", radius: DETECTOR.layers[0].outer, angle: 0.374 * Math.PI },
+  { key: "type", radius: DETECTOR.layers[1].outer, angle: 0.1 * Math.PI },
+  { key: "lint", radius: DETECTOR.layers[2].outer, angle: 0 },
+  { key: "calorimeter", radius: DETECTOR.calorimeter.outer, angle: -0.067 * Math.PI },
+  { key: "muon", radius: DETECTOR.muon.outer, angle: -0.124 * Math.PI },
 ];
 
 function color(hex: string): THREE.Color {
@@ -504,8 +508,10 @@ export class EventDisplay {
   private anchors(): ScreenAnchor[] {
     const rect = this.renderer.domElement.getBoundingClientRect();
     this.root.updateMatrixWorld();
+    const mirror = this.options.calloutSide === "left";
     return ANCHORS.map(({ key, radius, angle }) => {
-      const v = new THREE.Vector3(radius * Math.cos(angle), radius * Math.sin(angle), 0)
+      const a = mirror ? Math.PI - angle : angle;
+      const v = new THREE.Vector3(radius * Math.cos(a), radius * Math.sin(a), 0)
         .applyMatrix4(this.root.matrixWorld)
         .project(this.camera);
       return { key, x: ((v.x + 1) / 2) * rect.width, y: ((1 - v.y) / 2) * rect.height };

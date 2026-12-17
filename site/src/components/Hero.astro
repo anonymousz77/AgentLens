@@ -204,7 +204,6 @@ const tabLabel = (e: SessionEvent) =>
     grid-template-columns: minmax(0, 4.9fr) minmax(0, 8fr);
     grid-template-areas:
       "copy display"
-      "readout display"
       "readout tracks";
     column-gap: clamp(2rem, 4vw, 4.5rem);
     row-gap: 2rem;
@@ -268,6 +267,10 @@ const tabLabel = (e: SessionEvent) =>
     max-height: calc(100vh - var(--header-h) - 3rem);
     margin-inline: auto;
     cursor: grab;
+    /* The detector runs off the right edge; clip it there. */
+    overflow: clip;
+    /* Lets the flat picture be placed in stage units (cqw, cqh) below. */
+    container-type: size;
   }
 
   .display-frame__svg,
@@ -276,9 +279,16 @@ const tabLabel = (e: SessionEvent) =>
     inset: 0;
   }
 
-  /* Before the script sizes it, keep the flat picture left of the callouts. */
+  /* Same box the script computes (heroFrame in scripts/hero.ts): radius
+     0.48 of the stage height, centre 0.9 radii in from the right edge (the
+     outer chambers run off it; the muon chambers there stay in view), and
+     the SVG's ±5 viewBox around an outer chamber at 4.75. */
   .display-frame__svg {
-    right: calc(var(--page-pad) + 9rem);
+    inset: auto;
+    left: calc(100cqw - 93.7263cqh);
+    top: -0.5263cqh;
+    width: 101.0526cqh;
+    height: 101.0526cqh;
   }
 
   .display-frame__svg :global(svg) {
@@ -374,12 +384,12 @@ const tabLabel = (e: SessionEvent) =>
 
   .callout {
     position: absolute;
-    right: var(--page-pad);
+    left: 0;
     top: 0;
     display: grid;
     gap: 0.15rem;
     width: 10.75rem;
-    text-align: left;
+    text-align: right;
     transform: translateY(var(--y, -999px));
     transition: opacity 300ms var(--ease-out);
   }
@@ -587,12 +597,6 @@ const tabLabel = (e: SessionEvent) =>
   /* Narrower screens: no room for a label column, so the labels become a
      numbered legend under the stage and the rings carry matching numerals. */
   @media (max-width: 75rem) {
-    .hero__grid {
-      grid-template-areas:
-        "copy display"
-        "readout tracks";
-    }
-
     .event-tabs {
       grid-template-columns: repeat(2, minmax(0, 1fr));
     }
@@ -606,7 +610,9 @@ const tabLabel = (e: SessionEvent) =>
     }
 
     .display-frame__svg {
-      right: 0;
+      inset: 0;
+      width: auto;
+      height: auto;
     }
 
     .callouts {
@@ -623,6 +629,7 @@ const tabLabel = (e: SessionEvent) =>
       position: static;
       grid-template-columns: 1.25rem minmax(0, 1fr);
       width: auto;
+      text-align: left;
       transform: none;
     }
 
