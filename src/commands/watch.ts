@@ -136,7 +136,7 @@ export async function runWatch(cwd: string, opts: WatchOptions = {}): Promise<vo
               finalChecks: (s1Sha) => checksFor(s1Sha, mark),
             });
             const costStr = `${result.cost_estimated ? "est. " : ""}$${result.cost_usd.toFixed(4)}`;
-            const diffStr = `${result.filesChanged} file(s) changed`;
+            const diffStr = `${result.filesChanged} ${result.filesChanged === 1 ? "file" : "files"} changed`;
             console.log(
               pc.green("◼") + ` scored ${pc.bold(String(result.score))}/100` + pc.dim(` · ${diffStr} · ${costStr}`)
             );

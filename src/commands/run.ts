@@ -66,7 +66,7 @@ export async function runAgentRun(cwd: string, command: string[], opts: RunOptio
             sid +
             " ended. " +
             pc.bold(String(result.filesChanged)) +
-            " file(s) changed, " +
+            (result.filesChanged === 1 ? " file changed, " : " files changed, ") +
             pc.green("+" + String(result.linesAdded)) +
             " / " +
             pc.red("-" + String(result.linesRemoved))

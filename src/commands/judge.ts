@@ -127,7 +127,7 @@ export async function runJudge(
   const existingScores = getJudgeScoresBySession(db, session.id);
   const priorCount = existingScores.length - results.length;
   if (priorCount > 0) {
-    console.log(pc.dim(`(${priorCount} prior judge score(s) also stored for this session)`));
+    console.log(pc.dim(`(${priorCount} prior judge ${priorCount === 1 ? "score" : "scores"} also stored for this session)`));
   }
 
   db.close();

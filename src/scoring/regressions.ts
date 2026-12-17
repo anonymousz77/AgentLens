@@ -7,6 +7,11 @@ export interface DetectedRegression {
   severity: RegressionSeverity;
 }
 
+/** "1 test", "3 tests": descriptions are shown verbatim in the CLI, dashboard and PR comment. */
+function count(n: number, noun: string): string {
+  return `${n} ${noun}${n === 1 ? "" : "s"}`;
+}
+
 interface DiffFile {
   path: string;
   section: string;
@@ -117,7 +122,7 @@ export function detectRegressions(
       if (regressionCount > 0) {
         const { file, hunk } = attributeFile(diffFiles, true);
         results.push({
-          description: `${regressionCount} test(s) regressed (were passing, now failing)`,
+          description: `${count(regressionCount, "test")} regressed (were passing, now failing)`,
           file,
           hunk,
           severity: "high",
@@ -132,7 +137,7 @@ export function detectRegressions(
       if (newFailureCount > 0) {
         const { file, hunk } = attributeFile(diffFiles, true);
         results.push({
-          description: `${newFailureCount} new test failure(s) introduced`,
+          description: `${count(newFailureCount, "new test failure")} introduced`,
           file,
           hunk,
           severity: "high",
@@ -149,7 +154,7 @@ export function detectRegressions(
     const added = fType.failed - bType.failed;
     const { file, hunk } = attributeFile(diffFiles, false);
     results.push({
-      description: `${added} type error(s) introduced`,
+      description: `${count(added, "type error")} introduced`,
       file,
       hunk,
       severity: "medium",
@@ -164,7 +169,7 @@ export function detectRegressions(
     const added = fLint.failed - bLint.failed;
     const { file, hunk } = attributeFile(diffFiles, false);
     results.push({
-      description: `${added} lint error(s) introduced`,
+      description: `${count(added, "lint error")} introduced`,
       file,
       hunk,
       severity: "low",
