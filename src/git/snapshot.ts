@@ -27,6 +27,12 @@ export function assertGitRepo(repoRoot: string): void {
 export interface SnapshotOptions {
   /** Top-level paths to leave out (e.g. dependency directories linked into a worktree). */
   exclude?: readonly string[];
+  /**
+   * Start from a copy of the user's index (default true). False starts from
+   * an empty index and hashes every file; the snapshot benchmark uses it to
+   * measure what seeding saves.
+   */
+  seed?: boolean;
 }
 
 /**
@@ -67,7 +73,7 @@ export function takeSnapshot(repoRoot: string, opts: SnapshotOptions = {}): stri
 
   try {
     const { indexPath, head } = locate(repoRoot);
-    const seeded = indexPath !== null && seedIndex(indexPath, tmpIdx);
+    const seeded = opts.seed !== false && indexPath !== null && seedIndex(indexPath, tmpIdx);
     try {
       if (seeded) unassumeUnchanged(git, gitEnv, seeded);
       add();

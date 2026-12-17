@@ -46,10 +46,11 @@
     "typecheck:all": "tsc --noEmit && cd dashboard && npx tsc --noEmit",
     "start": "node dist/cli/index.js",
     "test": "vitest run",
-    "bench": "npm run bench:scoring && npm run bench:api && npm run bench:bisect",
+    "bench": "npm run bench:scoring && npm run bench:api && npm run bench:bisect && npm run bench:snapshot",
     "bench:scoring": "tsx bench/scoring.bench.ts",
     "bench:api": "tsx bench/api.bench.ts",
-    "bench:bisect": "tsx bench/bisect.bench.ts"
+    "bench:bisect": "tsx bench/bisect.bench.ts",
+    "bench:snapshot": "tsx bench/snapshot.bench.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.20.0",

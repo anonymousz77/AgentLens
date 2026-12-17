@@ -13,6 +13,7 @@ on:
       - "bench/**"
       - "src/scoring/**"
       - "src/bisect/**"
+      - "src/git/**"
       - "src/api/**"
       - "src/db/**"
       - "src/server/**"

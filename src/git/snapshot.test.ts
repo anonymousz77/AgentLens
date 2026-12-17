@@ -81,6 +81,7 @@ describe("takeSnapshot", () => {
     git("add", "-A");
     const fromFresh = treeOf(takeSnapshot(repo));
     expect(fromStale).toBe(fromFresh);
+    expect(treeOf(takeSnapshot(repo, { seed: false }))).toBe(fromFresh);
     fs.rmSync(path.join(repo, ".git", "index"));
     expect(treeOf(takeSnapshot(repo))).toBe(fromFresh);
   });
