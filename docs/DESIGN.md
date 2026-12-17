@@ -121,7 +121,9 @@ A thin `commander` front-end. Every command is a function taking `(cwd, options)
 and returning data; printing is separate so commands are testable and callable
 from the library API. Heavy subsystems (dashboard server, OTLP receiver, judge,
 cloud client) are loaded with dynamic `import()` so `skry hook` and
-`skry --version` pay only for what they use (§9).
+`skry --version` pay only for what they use (§9). `skry hook` and the
+`skry internal` worker commands are dispatched before the other commands are
+even registered.
 
 Public surface (`skry --help`):
 
@@ -131,10 +133,10 @@ Public surface (`skry --help`):
 | `session start/end` | Manual session boundaries |
 | `run --agent X -- cmd` | Wrap any CLI agent: baseline → run → finalize |
 | `watch` | File-activity boundaries with a quiet period |
-| `hooks install/uninstall/status` | Install Claude Code (and Cursor) hooks |
-| `hook <event>` | Hook entry point (reads event JSON on stdin) |
-| `ingest <source>` | Import sessions from Claude Code, Codex, Gemini, Aider records |
-| `otel serve` | Local OTLP/HTTP receiver for Claude Code metrics + events |
+| `hooks install/uninstall/status/unenrol` | Install Claude Code (and Cursor) hooks per scope ([capture design](designs/capture.md) §4) |
+| `hook <agent> <event> --scope S` | Hook entry point (reads event JSON on stdin) |
+| `ingest <agent> --session <id>` | Attach an agent log to a session not run through `skry run` |
+| `otel serve` | Local OTLP/HTTP (JSON) receiver for Claude Code events and metrics |
 | `check`, `score`, `sessions`, `stats`, `compare` | Inspect |
 | `bisect <session>` | Find the first commit that introduced a check regression |
 | `ci`, `ci init` | Score a PR and gate the build |
@@ -159,42 +161,52 @@ reclaimed by `git gc`. Boundary sources, in priority order:
 
 | Source | Start | End | Agent identity |
 |---|---|---|---|
-| Claude Code hooks | `SessionStart` | `Stop` (turn end) / `SessionEnd` | `session_id` from hook input |
-| Cursor hooks | `sessionStart` | `stop` / `sessionEnd` | `conversation_id` |
+| Claude Code hooks | `SessionStart` (`turn`: `UserPromptSubmit`) | `SessionEnd` (`turn`: `Stop`, `StopFailure`, next prompt) | `session_id` from hook input |
+| Cursor hooks | `sessionStart` | `sessionEnd` | `conversation_id` |
 | `skry run` | before spawn | child exit | `--agent` |
 | `skry session start/end` | manual | manual | `--agent` |
 | `skry watch` | first file event | quiet period (default 45 s) | `--agent` or `watch` |
 
 A Claude Code session spans many turns. `hooks.granularity` chooses what a
-Skry session is: `session` (default — baseline at `SessionStart`, finalize at
-`SessionEnd`) or `turn` (baseline at `UserPromptSubmit`, finalize at `Stop`,
-giving one score per task at the cost of a check run per turn). A session that
-never ended (agent crash) is finalised when the next one starts in the same
-repository.
+Skry session is: `session` (default: `SessionStart` to `SessionEnd`) or `turn`
+(`UserPromptSubmit` to `Stop`/`StopFailure`, or the next prompt when the user
+interrupted; one score per task at the cost of a check run per turn).
 
-Baselines are checked on the **live tree**, the same environment the final
-checks use. (Checking a detached worktree of `s0` was considered and rejected:
-a worktree lacks gitignored inputs such as `.env`, generated code and nested
-`node_modules`, so baseline and final would run in different environments and
-report bogus deltas.) To keep baselines cheap and uncontaminated:
+**Hook sessions** follow the [capture design](designs/capture.md) (§5): the
+hook writes the snapshot and a `sessions` row and exits; a detached worker,
+one per repository and holding a heartbeat lock row, checks `s0` and `s1` in
+**detached worktrees**. With hooks the agent edits within seconds of
+`SessionStart`, so a live-tree baseline would race the agent; both sides run in
+the same kind of environment instead. Consecutive sessions still chain: a
+tree already checked in a worktree with the same toolchain is answered by the
+check cache (§5.4, [ADR-0014](adr/0014-caches-outside-the-checkout.md)).
+Checks that cannot run in a worktree (they need a gitignored `.env` or
+generated code) give `score = NULL` with `score_status = 'checks-unrunnable'`,
+never a clean 100, and `skry doctor` points to `skry watch`. An agent session
+that never ended is closed as `abandoned` after two idle hours; a late event
+for it opens a continuation session.
+
+**Live-tree sessions** (`skry watch`, `skry run`, `skry session start/end`)
+check the live tree, the same environment the final checks use. To keep
+their baselines cheap and uncontaminated:
 - consecutive sessions chain — a session's final state (snapshot + results) is
   the next session's baseline, so `skry watch` never re-checks between
   sessions, and a session that starts while the previous one is still
   finalizing waits for that final state instead of reusing a stale baseline;
 - the content-addressed cache (§5.4) answers any baseline whose tree was
-  already checked, which is the common case for hooks (the state at
-  `SessionStart` is usually the state the previous session ended in);
+  already checked;
 - a session's end state is snapshotted the moment it ends, even when its
   finalization has to queue behind the previous one, and every snapshot
   records the file-event count it was taken at. If files changed while its
   checks ran on the live tree (the next session already editing), those
   results may describe the newer edits, so the snapshot is re-checked in a
   detached worktree and only those results are scored and chained.
-Hooks do only the cheap synchronous part — write the snapshot commit `s0`
-(tens of milliseconds) — and hand the checks to a detached worker.
 
-Snapshots seed the temporary index from the real `.git/index`, so `git add -A`
-re-hashes only files whose stat data changed instead of the whole tree.
+Snapshots seed the temporary index from the real index (`git rev-parse
+--git-path index`, keeping its modification time and dropping
+assume-unchanged marks), so `git add -A` re-hashes only files whose stat data
+changed instead of the whole tree. Snapshot commits use a fixed `skry`
+identity, so they work on machines with no git identity configured.
 
 ### 5.3 Effort capture: transcripts, OTLP, adapters (`src/capture`)
 All sources normalise into one model ([ADR-0004](adr/0004-layered-session-capture.md)):
@@ -217,16 +229,22 @@ interface AgentUsage {
 | Source | Location / transport | What it yields | Notes |
 |---|---|---|---|
 | Claude Code transcript | `~/.claude/projects/<cwd-slug>/<session_id>.jsonl` (+ `<id>/subagents/*.jsonl`) | per-request usage, model, tool_use / tool_result, timestamps | One API response is split across several lines that **repeat the same `message.id` and `usage`** — usage is de-duplicated by `message.id` or it is double-counted. Subagent transcripts are included. |
-| Claude Code OTLP | `POST /v1/metrics`, `/v1/logs` on `127.0.0.1:4318`, `http/json` or `http/protobuf` | `claude_code.cost.usage`, `claude_code.token.usage` (type = input/output/cacheRead/cacheCreation), `api_request` / `tool_result` events with `session.id` | Cost is Claude Code's own `cost_usd` (`costSource: "reported"`). |
+| Claude Code OTLP | `POST /v1/logs`, `/v1/metrics` on `127.0.0.1:14318`, `http/json` only; a per-user store keyed by `session.id` | `api_request` (`cost_usd`, tokens, `request_id`) and `tool_result` events; `claude_code.cost.usage` / `token.usage` sums | Cost is Claude Code's own `cost_usd` (`costSource: "reported"`), used when the events cover every request of the window ([capture design](designs/capture.md) §7.1). |
 | Codex CLI | `~/.codex/sessions/YYYY/MM/DD/rollout-*.jsonl` | `token_count` events (`last_token_usage` deltas; `total_token_usage` is cumulative), `token_usage_record`, `function_call` / `custom_tool_call` / `local_shell_call` items, `turn_context.model` | Totals summed from per-response usage, never from repeated cumulative snapshots. |
 | Gemini CLI | `~/.gemini/tmp/<project_hash>/chats/session-*.jsonl` (legacy `.json`) | per-message `tokens {input, output, cached, thoughts, tool, total}`, `toolCalls[]`, `model` | JSONL is append-only: first line = metadata, later lines with the same message `id` replace earlier ones, `{"$set":…}` updates metadata, `{"$rewindTo": id}` truncates. |
-| Cursor | `.cursor/hooks.json` → `skry hook --source cursor` | session boundaries, `postToolUse` tool name + duration, `afterFileEdit` | Cursor does not expose token usage locally; tokens/cost stay `null` (not estimated) and the UI says so. |
+| Cursor | `.cursor/hooks.json` → `skry hook cursor <event>` | `sessionStart`/`sessionEnd` boundaries, `postToolUse`/`postToolUseFailure` tool name + duration | Cursor does not expose token usage locally; tokens/cost stay `null` (not estimated) and the UI says so. |
 | Aider | `<repo>/.aider.chat.history.md` | per-message `Tokens: N sent, M received. Cost: $a message, $b session.`, sessions delimited by `# aider chat started at …` | Handles `1,234` and `1.2k` forms. |
 
-Precedence when several sources describe the same session: OTLP-reported cost
-> transcript-priced cost > manual tokens > diff estimate. Token counts prefer
-the transcript (complete) over OTLP (sampled on an export interval). The
-`costSource` column makes the provenance visible in every view.
+Cost for a session, in order: reported (complete OTLP for the window, else
+Aider's own session cost) > priced (transcript tokens × the pricing table) >
+manual tokens > `null` for a session an agent reader identified > a diff
+estimate only for sessions no agent reader identified. Token counts prefer the
+transcript (complete) over OTLP. The `cost_source` column makes the provenance
+visible in every view ([capture design](designs/capture.md) §9).
+
+Codex, Gemini and Aider usage is attached by `skry run --agent <name>`, which
+records the agent's session files and offsets before the run and reads what
+the run added; nothing is attached by time overlap.
 
 Pricing (`src/capture/pricing.ts`) is a versioned table per model id with
 input / output / cache-read / cache-write rates; unknown models yield
@@ -279,8 +297,12 @@ with retries to absorb flaky tests. Probes ≤ ⌈log₂ n⌉ + 1.
 ### 5.6 Storage (`src/db`)
 SQLite (WAL, foreign keys) in `.skry/skry.db` via Node's built-in `node:sqlite`
 ([ADR-0003](adr/0003-local-storage-sqlite.md), driver per
-[ADR-0013](adr/0013-node-sqlite-driver.md)) — no native dependency to compile. Schema v4 adds
-`agent_usage`, `tool_calls`, `capture_events`, `check_cache`, `sync_state`.
+[ADR-0013](adr/0013-node-sqlite-driver.md)) — no native dependency to compile. Schema v4 is
+the base tables plus `checks.cached` (the check cache itself is a separate
+database in the user cache directory, ADR-0014). Schema v5 adds the capture
+tables `agent_usage`, `tool_calls`, `capture_events`, `capture_worker` and the
+hook and provenance columns on `sessions` ([capture design](designs/capture.md)
+§8); `sync_state` arrives with Skry Cloud (§5.10).
 Migrations are forward-only, run inside one transaction on open, and test the
 actual table shape (`PRAGMA table_info`) rather than trusting the stored
 `meta.schema_version`, so they are idempotent even on databases whose version
@@ -362,20 +384,21 @@ runs of this repository.
 
 ## 6. Data model
 
-### 6.1 Local (SQLite, schema v4)
+### 6.1 Local (SQLite, schema v5)
 
 | Table | Key columns | Notes |
 |---|---|---|
-| `sessions` | id, repo_path, agent_name, agent_session_id, started_at, ended_at, git_base_sha, git_head_sha, score, tokens, cost_usd, cost_estimated, cost_source, task | `agent_session_id` unique per source |
+| `sessions` | id, repo_path, agent_name, started_at, ended_at, git_base_sha, git_head_sha, score, tokens, cost_usd, cost_estimated, notes, task; v5: score_status, cost_source, agent_session_id, capture_source, capture_state, capture_attempts, transcript_path, s0_sha, s1_sha, turn_index, ended_reason, overlapped | `agent_session_id` repeats across turns and resumes; at most one open hook session per (source, agent session) |
 | `diffs` | session_id, files_changed, lines_added, lines_removed, patch | patch stays local forever |
-| `checks` | session_id, kind, phase, passed, failed, total, coverage_pct, runtime_ms, raw_output, cached | |
+| `checks` | session_id, kind, phase, passed, failed, total, coverage_pct, runtime_ms, raw_output, cached (v4) | |
 | `regressions` | session_id, description, file, hunk, severity | |
 | `judge_scores` | session_id, dimension, score, confidence, rationale | |
-| `agent_usage` | session_id, source, model, input/output/cache tokens, cost_usd, cost_source, active_ms | one row per source |
-| `tool_calls` | session_id, tool_name, calls, errors, total_ms | aggregated, no arguments |
-| `capture_events` | id, source, agent_session_id, event, received_at, payload_digest | hook/OTLP audit trail, bounded |
+| `agent_usage` | session_id, source, agent_session_id, model, input/output/cache tokens, cost_usd, cost_source, started/ended, active_ms, parse statistics | v5; one row per source and agent session |
+| `tool_calls` | session_id, source, tool_name, calls, errors, total_ms | v5; aggregated, no arguments |
+| `capture_events` | id, source, agent_session_id, event, received_at | v5; hook audit trail and activity signal, newest 10,000 kept |
+| `capture_worker` | owner, pid, heartbeat_at | v5; the single per-repository worker lock row |
 | `check_cache` | key, kind, result_json, created_at, last_used_at | separate file in the user cache directory, not `.skry/` ([ADR-0014](adr/0014-caches-outside-the-checkout.md)); LRU-pruned at 500 |
-| `sync_state` | session_id, content_hash, pushed_at | |
+| `sync_state` | session_id, content_hash, pushed_at | with Skry Cloud |
 
 ### 6.2 Cloud (Postgres)
 `cloud_sessions(org_id, id, agent_name, model, started_at, ended_at, score,
@@ -387,14 +410,16 @@ grouped by repository without storing its name.
 
 ## 7. Key flows
 
-**Claude Code session with hooks**
-1. `SessionStart` → `skry hook session-start` reads stdin JSON, records the
-   event, spawns a *detached* `skry internal baseline --agent-session <id>`
-   and exits (< budget). The detached process snapshots + runs checks.
-2. Turns proceed; `Stop` hooks append a `capture_events` row (async hook).
-3. `SessionEnd` → detached `skry internal finalize`: waits for any baseline
-   still running (lock file), snapshots, runs checks, scores, then parses the
-   transcript at `transcript_path` for usage/tool calls and stores both.
+**Claude Code session with hooks** ([capture design](designs/capture.md) §5)
+1. `SessionStart` → `skry hook claude-code SessionStart --scope S` copies an
+   allow-list of input fields, writes `s0`, inserts the session row in one
+   `BEGIN IMMEDIATE` transaction, starts `skry internal drain` detached and
+   exits. It never waits for a lock or a check run.
+2. The worker (one per repository, heartbeat lock row) checks `s0` in a
+   detached worktree, or takes it from the check cache.
+3. `SessionEnd` → the hook writes `s1`, marks the row `pending`, starts the
+   worker and exits. The worker checks `s1`, scores, reads the transcript (and
+   OTLP rows, when present) for usage and tool calls, and resolves cost.
 
 **Push**: `skry push` → select changed sessions → redact → batch → POST with
 Idempotency-Key → on 2xx mark `sync_state`; on 429/5xx back off; on 4xx
@@ -406,10 +431,12 @@ report the rejected ids and stop (never loop on a client error).
 |---|---|---|
 | Test command hangs | Session never finalises | Per-check timeout (default 5 min) → process-tree kill → check recorded as timed-out failure |
 | User hits Ctrl+C mid-check | Orphaned children | AbortSignal → kill tree → partial session marked `aborted`, no score |
-| Agent crashes, no `SessionEnd` | Dangling baseline | Next `SessionStart` for the repo finalises the stale session first |
-| Transcript missing or still being written | No usage | Retry read on finalize; fall back to OTLP or estimate; `cost_source` says which |
-| Transcript format drift | Wrong numbers | Strict per-line schema; unknown line types skipped and counted; contract tests on recorded fixtures fail loudly in CI |
-| Two Skry processes write the DB | `SQLITE_BUSY` | WAL + `busy_timeout`; finalize/baseline serialised by a per-repo lock file |
+| Agent crashes, no `SessionEnd` | Dangling hook session | Closed as `abandoned` when another agent session starts after two idle hours, or by `skry doctor --repair`; a late event opens a continuation session |
+| Transcript missing or still being written | No usage | Worker waits for the file to stop growing; falls back to OTLP, else cost `null`; `cost_source` says which |
+| Transcript format drift | Wrong numbers | Strict per-line shapes; unknown line types skipped and counted; parse statistics in `skry doctor`; contract tests on generated fixtures |
+| Two Skry processes write the DB | `SQLITE_BUSY` | WAL + `busy_timeout`; hook sessions drained by one worker per repository (heartbeat lock row) |
+| Capture worker dies mid-session | Session never scored | Row left as it was and resumed by the next worker; after 3 attempts `capture-failed`, listed by `skry doctor` |
+| Checks cannot run in a worktree (need gitignored inputs) | A misleading score | `score = NULL`, `checks-unrunnable`; a kind whose baseline timed out is left out (`partial`) |
 | Worktree cleanup follows a linked `node_modules` and deletes the real one | Data loss in the user's checkout | Links are removed with `unlink` before the worktree is deleted; integration test asserts the source directory survives on all three OSes |
 | Linked dependencies point back into the checkout (workspace packages in `node_modules`, `pip install -e .`) | Worktree baselines and bisect probes test the checkout's current code, hiding regressions | Workspace links are re-pointed at the worktree's own packages; editable-install import roots inside the repository are mapped to the worktree and put first on `PYTHONPATH`. Non-editable installs of the project itself still shadow `src/` layouts: documented limitation |
 | Ctrl+C in `skry watch` | Open session lost, or checks cancelled under a graceful shutdown | First Ctrl+C finishes and scores the open session; a second one cancels running checks and exits. Cancellation is per run, never sticky |
@@ -452,7 +479,8 @@ session summaries (local; cloud when pushed), API keys, org membership.
 | T3 | TB2 | Shell injection via detected command strings (T) | No shell; argv arrays; config commands parsed into argv, not passed to a shell |
 | T4 | TB3 | Any website reads `localhost:4319/api/*` (I) | No CORS headers; `Host` must be `localhost`/`127.0.0.1:<port>` (DNS-rebinding guard); bound to 127.0.0.1 |
 | T5 | TB3 | Path traversal from static server (I) | Decoded path, NUL rejected, `path.relative` containment |
-| T6 | TB1 | Forged hook/OTLP input (S/T) | Local-only listener; inputs schema-validated; transcript paths must resolve under the Claude config directory (`$CLAUDE_CONFIG_DIR` or `~/.claude`) |
+| T6 | TB1 | Forged hook/OTLP input (S/T) | Local-only listener (`Host` check, JSON content type only, 4 MiB); hook input reduced to an allow-list of fields before logging or storage, so prompts and emails never persist; transcript paths must resolve under the Claude config directory (`$CLAUDE_CONFIG_DIR` or `~/.claude`) |
+| T6b | TB1 | A cloned repository makes a user-scope hook run its checks (E) | The hook command carries its scope; user-scope hooks act only in repositories on an enrolment list outside the checkout ([capture design](designs/capture.md) §4.1) |
 | T7 | TB4 | Source code leaves the machine (I) | Summaries-only schema enforced by the server (unknown keys rejected) and the client; redaction; `--dry-run` shows exactly what would be sent |
 | T8 | TB4 | API key theft from DB dump (I) | Only `sha256(secret)` + public prefix stored; constant-time compare |
 | T9 | TB4 | Ingest flooding (D) | Per-key token bucket, body limit, batch cap, Vercel platform DDoS protection |
@@ -477,7 +505,7 @@ session summaries (local; cloud when pushed), API keys, org membership.
 |---|---|---|
 | Unit | Vitest | every PR |
 | Property | fast-check: score bounds/monotonicity/determinism, parsers total on arbitrary input, migration idempotence | every PR |
-| Contract | Recorded, anonymised fixtures for each capture source; schema snapshots | every PR |
+| Contract | Generated fixtures (seeded generator, expected `AgentUsage` alongside) for each capture source; no real transcripts are committed | every PR |
 | Integration | Real git repos in temp dirs; real child processes (timeouts, kill, env scrub) | every PR, 3 OS |
 | E2E | Playwright against the built dashboard (demo + local server) | every PR |
 | Mutation | Stryker on `src/scoring`, `src/checks/parsers`, `src/capture` | weekly + on demand; score in README |
@@ -521,6 +549,10 @@ Each is detailed in its ADR.
 - Agent record formats are undocumented or change often (Claude Code
   transcripts, Gemini JSONL). Mitigation: tolerant parsers, contract fixtures,
   `skry doctor` surfaces unknown-line counts.
+- OTLP sees only requests made while `skry otel serve` ran; reported cost is
+  used only when its events cover every request in the window, else the
+  transcript is priced. Whether the transcript itself carries Claude Code's
+  cost is checked when its reader is built.
 - Pricing tables go stale. Mitigation: dated table, `cost_source` shown, OTLP
   reported cost preferred.
 - Windows process-tree kill and `.cmd` shim resolution are subtle; covered by
