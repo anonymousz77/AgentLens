@@ -20,7 +20,7 @@ afterEach(() => {
 function seededRepo(): string {
   const repo = mkdtempSync(join(tmpdir(), "skry-paging-"));
   dirs.push(repo);
-  const agents = ["claude-code", "codex", "gemini", null, "100%_agent", "back\\slash"];
+  const agents = ["claude-code", "codex", "gemini", null, "100%_agent", "back\\slash", "Ümit-agent"];
   const db = openDatabase(repo);
   transaction(db, () => {
     for (let i = 0; i < 37; i++) {
@@ -42,7 +42,7 @@ const queries = (): server.SessionPageQuery[] => {
   const out: server.SessionPageQuery[] = [];
   for (const sort of server.SESSION_SORT_KEYS) {
     for (const dir of ["asc", "desc"] as const) {
-      for (const q of ["", "co", "CODE", "%", "_", "\\", "no-such-agent"]) {
+      for (const q of ["", "co", "CODE", "%", "_", "\\", "ümit", "ÜMIT-A", "no-such-agent"]) {
         for (const [offset, limit] of [[0, 5], [3, 10], [30, 100], [0, 500]] as const) {
           out.push({ sort, dir, q, offset, limit });
         }
@@ -79,7 +79,7 @@ describe("session paging", () => {
     const repo = seededRepo();
     const base = { ...server.DEFAULT_SESSION_QUERY, limit: 500 };
     expect(getSessionPage(repo, { ...base, q: "%" }).sessions.every((s) => s.agent_name === "100%_agent")).toBe(true);
-    expect(getSessionPage(repo, { ...base, q: "%" }).matched).toBe(6);
+    expect(getSessionPage(repo, { ...base, q: "%" }).matched).toBe(5);
     expect(getSessionPage(repo, { ...base, q: "\\" }).sessions.every((s) => s.agent_name === "back\\slash")).toBe(true);
   });
 
@@ -145,7 +145,7 @@ describe("GET /api/sessions", () => {
     expect(status).toBe(200);
     const page = body as server.SessionPage;
     expect(page.total).toBe(37);
-    expect(page.matched).toBe(6);
+    expect(page.matched).toBe(5);
     expect(page.sessions).toHaveLength(4);
     expect(page.sessions.every((s: SessionSummary) => s.agent_name === "gemini")).toBe(true);
     const added = page.sessions.map((s) => s.lines_added);

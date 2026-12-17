@@ -296,7 +296,8 @@ const PAGE_ORDER: Record<SessionPageQuery["sort"], string> = {
 };
 
 /**
- * Sessions matching `query.q` (agent name or id, case-insensitive), ordered by
+ * Sessions matching `query.q` (agent name or id, case-insensitive across
+ * Unicode, the same rule as the demo's `pageSessions`), ordered by
  * `query.sort` then id in the same direction; missing values sort lowest.
  *
  * Two steps keep deep pages cheap: the ordering runs over ids and the sort
@@ -305,9 +306,10 @@ const PAGE_ORDER: Record<SessionPageQuery["sort"], string> = {
  */
 export function listSessionPage(db: Db, query: SessionPageQuery): SessionPageRows {
   const dir = query.dir === "asc" ? "ASC" : "DESC";
-  const pattern = `%${query.q.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
-  const where = query.q === "" ? "" : "WHERE (COALESCE(s.agent_name, '') LIKE ? ESCAPE '\\' OR s.id LIKE ? ESCAPE '\\')";
-  const whereParams = query.q === "" ? [] : [pattern, pattern];
+  const needle = query.q.toLowerCase();
+  const where =
+    query.q === "" ? "" : "WHERE (instr(skry_fold(COALESCE(s.agent_name, '')), ?) > 0 OR instr(skry_fold(s.id), ?) > 0)";
+  const whereParams = query.q === "" ? [] : [needle, needle];
   const joins = PAGE_JOINS[query.sort];
   // No window count here: it would make SQLite read every row even for the
   // first page, which the started_at index otherwise serves directly.
