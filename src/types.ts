@@ -45,6 +45,10 @@ export interface Check {
   raw_output: string | null;
   /** 1 when the result came from the check cache (ADR-0006); absent on synthetic checks. */
   cached?: number;
+  /** 1 when the run timed out (capture design §5.4). */
+  timed_out?: number;
+  /** 1 when the check's program could not be started. */
+  start_failed?: number;
 }
 
 export interface Regression {
