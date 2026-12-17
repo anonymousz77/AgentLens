@@ -1,5 +1,6 @@
 import type http from "http";
-import { listSessionsSummary, getSessionDetail, getStats } from "../api/read";
+import { getSessionPage, getSessionDetail, getStats } from "../api/read";
+import { pageSessions, parseSessionPageQuery } from "../api/paging";
 import { getDemoSessions, getDemoSession, getDemoStats } from "./demo";
 
 function sendJson(res: http.ServerResponse, status: number, data: unknown): void {
@@ -22,9 +23,10 @@ export function handleApi(
   pathname: string,
   repoRoot: string,
   res: http.ServerResponse,
-  opts: { demo?: boolean; autoDemo?: boolean } = {}
+  opts: { demo?: boolean; autoDemo?: boolean; query?: URLSearchParams } = {}
 ): boolean {
   const { demo = false, autoDemo = false } = opts;
+  const query = opts.query ?? new URLSearchParams();
 
   // /api/meta — always served; lets the frontend know whether to show the banner.
   if (pathname === "/api/meta") {
@@ -34,7 +36,7 @@ export function handleApi(
 
   if (demo) {
     if (pathname === "/api/sessions") {
-      sendJson(res, 200, getDemoSessions());
+      sendJson(res, 200, pageSessions(getDemoSessions(), parseSessionPageQuery(query)));
       return true;
     }
 
@@ -61,8 +63,7 @@ export function handleApi(
   // ── Real DB paths ─────────────────────────────────────────────────────────────
 
   if (pathname === "/api/sessions") {
-    const sessions = listSessionsSummary(repoRoot);
-    sendJson(res, 200, sessions);
+    sendJson(res, 200, getSessionPage(repoRoot, parseSessionPageQuery(query)));
     return true;
   }
 

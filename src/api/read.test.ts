@@ -395,3 +395,49 @@ describe("getStats", () => {
     expect(JSON.parse(JSON.stringify(stats))).toEqual(stats);
   });
 });
+
+// ── Final coverage selection (one query for the whole list) ──────────────────
+
+describe("getStats coverage_over_time", () => {
+  function sessionWithChecks(
+    repo: string,
+    checks: Array<{ kind: "test" | "coverage" | "type"; phase: "baseline" | "final"; coverage_pct: number | null }>
+  ): void {
+    const db = openDatabase(repo);
+    const id = insertSession(db, { repo_path: repo, agent_name: "x", git_base_sha: null, notes: null });
+    for (const c of checks) {
+      insertCheck(db, {
+        session_id: id, kind: c.kind, phase: c.phase, passed: 1, failed: 0, total: 1,
+        coverage_pct: c.coverage_pct, runtime_ms: 1, raw_output: "",
+      });
+    }
+    db.close();
+  }
+
+  it("prefers the final coverage check over the final test check", () => {
+    const repo = tempRepo();
+    sessionWithChecks(repo, [
+      { kind: "test", phase: "final", coverage_pct: 40 },
+      { kind: "coverage", phase: "final", coverage_pct: 75 },
+    ]);
+    expect(getStats(repo).coverage_over_time[0]!.coverage_pct).toBe(75);
+  });
+
+  it("does not fall back to the test check when a coverage check exists without a value", () => {
+    const repo = tempRepo();
+    sessionWithChecks(repo, [
+      { kind: "coverage", phase: "final", coverage_pct: null },
+      { kind: "test", phase: "final", coverage_pct: 40 },
+    ]);
+    expect(getStats(repo).coverage_over_time[0]!.coverage_pct).toBeNull();
+  });
+
+  it("uses the final test check's coverage and ignores baseline checks", () => {
+    const repo = tempRepo();
+    sessionWithChecks(repo, [
+      { kind: "coverage", phase: "baseline", coverage_pct: 90 },
+      { kind: "test", phase: "final", coverage_pct: 55 },
+    ]);
+    expect(getStats(repo).coverage_over_time[0]!.coverage_pct).toBe(55);
+  });
+});
