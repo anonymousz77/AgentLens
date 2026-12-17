@@ -355,7 +355,8 @@ describe("skry hook as an agent runs it", () => {
     expect(run.stdout).toBe("");
     // The hook returned at once; the worker it started runs the baseline (no
     // checks are configured here) and releases its lock.
-    const deadline = Date.now() + 45_000;
+    // Generous: on a loaded Windows runner one worktree check takes many seconds.
+    const deadline = Date.now() + 150_000;
     let row: { baseline_at: string | null; held: number } | undefined;
     while (Date.now() < deadline) {
       row = withDb((db) =>
@@ -371,5 +372,5 @@ describe("skry hook as an agent runs it", () => {
     expect(row?.held).toBe(0);
     const bytes = fs.readFileSync(path.join(repo, ".skry", "skry.db"));
     expect(bytes.includes(Buffer.from(secret))).toBe(false);
-  });
+  }, 180_000);
 });

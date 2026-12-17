@@ -78,8 +78,24 @@ console.log(`hook: ${FILES} files, ${RUNS} runs per event`);
 for (const [event, s] of Object.entries(summary)) console.log(`  ${event.padEnd(13)} ${fmt(s)}`);
 console.log(`  budget p95 ≤ ${BUDGET_MS} ms on every event: ${met ? "met" : "MISSED"}`);
 
+const file = writeResult({
+  bench: "hook",
+  budget: `skry hook wall time p95 <= ${BUDGET_MS} ms per event (new process, stdin JSON, exit)`,
+  met,
+  summary: {
+    files: FILES,
+    runs: RUNS,
+    warmup: WARMUP,
+    events: summary,
+    note: "the detached worker each boundary starts runs checks concurrently with later hooks, as in use",
+  },
+  samples,
+});
+console.log(`  -> ${file}`);
+
 // Let the last worker finish before the repository goes.
-for (let i = 0; i < 2400; i++) { // up to 10 minutes
+// Up to 10 minutes.
+for (let i = 0; i < 2400; i++) {
   const db = openDatabase(root);
   const busy = db
     .prepare(
@@ -99,13 +115,10 @@ for (let i = 0; i < 2400; i++) { // up to 10 minutes
   const log = path.join(root, ".skry", "logs", "hooks.log");
   if (fs.existsSync(log)) console.log(fs.readFileSync(log, "utf8").split("\n").slice(0, 5).join("\n"));
 }
-fs.rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+try {
+  fs.rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+} catch {
+  // The worker still holds the database; it exits once its queue is empty.
+  console.log(`  left for the worker to finish: ${root}`);
+}
 
-const file = writeResult({
-  bench: "hook",
-  budget: `skry hook wall time p95 <= ${BUDGET_MS} ms per event (new process, stdin JSON, exit)`,
-  met,
-  summary: { files: FILES, runs: RUNS, warmup: WARMUP, events: summary },
-  samples,
-});
-console.log(`  -> ${file}`);
