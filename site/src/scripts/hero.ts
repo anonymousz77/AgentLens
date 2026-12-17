@@ -334,7 +334,7 @@ export function mountHero(): void {
       frame: (w, h) => heroFrame(w, h, legendQuery.matches),
       calloutSide: "left",
       onHover: (file) => markActive(file),
-      onSelect: (file) => setPinned(file),
+      onSelect: (file) => setPinned(file === null || file === pinned ? null : file),
       onFrame: (anchors) => placeCallouts(anchors),
       onContextLost: () => {
         frame.dataset.glReady = "false";

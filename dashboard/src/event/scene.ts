@@ -38,7 +38,11 @@ export interface EventDisplayOptions {
   frame?: (width: number, height: number) => DisplayFrame;
   /** Called when the pointer isolates a file (or clears it with null). */
   onHover?: (file: number | null) => void;
-  /** Called when a track is clicked or tapped. */
+  /**
+   * Called with the file under a click or tap (null for empty space). The
+   * caller owns the pin: it decides whether that toggles, and shows the
+   * result through focusFile.
+   */
   onSelect?: (file: number | null) => void;
   /** Called after every rendered frame with callout anchor positions in CSS pixels. */
   onFrame?: (anchors: ScreenAnchor[]) => void;
@@ -599,10 +603,7 @@ export class EventDisplay {
       this.renderer.domElement.releasePointerCapture(event.pointerId);
     }
     if (event.type === "pointerup" && this.dragDistance < 5) {
-      const file = this.pick(event);
-      this.selected = file === this.selected ? null : file;
-      this.applyFocus();
-      this.options.onSelect?.(this.selected);
+      this.options.onSelect?.(this.pick(event));
     }
     this.wake();
   };
