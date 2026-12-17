@@ -133,15 +133,24 @@ describe("schema migration v2 → v3", () => {
     db.close();
   });
 
-  it("updates schema_version to 3 in meta", () => {
+  it("updates schema_version to 4 in meta", () => {
     const db = openDatabase(tmpDir);
 
     const meta = db
       .prepare("SELECT value FROM meta WHERE key = 'schema_version'")
       .get() as { value: string } | undefined;
 
-    expect(meta?.value).toBe("3");
+    expect(meta?.value).toBe("4");
 
+    db.close();
+  });
+
+  it("adds checks.cached, marking existing rows as freshly run", () => {
+    const db = openDatabase(tmpDir);
+    const cols = db.prepare("PRAGMA table_info(checks)").all() as Array<{ name: string }>;
+    expect(cols.map((c) => c.name)).toContain("cached");
+    const rows = db.prepare("SELECT cached FROM checks").all() as Array<{ cached: number }>;
+    expect(rows.every((r) => r.cached === 0)).toBe(true);
     db.close();
   });
 });

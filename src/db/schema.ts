@@ -8,7 +8,7 @@
  * Bump SCHEMA_VERSION whenever the shape changes and add a migration step.
  */
 
-export const SCHEMA_VERSION = 3;
+export const SCHEMA_VERSION = 4;
 
 export const SCHEMA_SQL = `
 CREATE TABLE IF NOT EXISTS meta (
@@ -51,7 +51,8 @@ CREATE TABLE IF NOT EXISTS checks (
   total        INTEGER NOT NULL DEFAULT 0,
   coverage_pct REAL,
   runtime_ms   INTEGER,
-  raw_output   TEXT
+  raw_output   TEXT,
+  cached       INTEGER NOT NULL DEFAULT 0
 );
 
 CREATE TABLE IF NOT EXISTS regressions (

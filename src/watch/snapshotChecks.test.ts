@@ -41,6 +41,35 @@ describe("snapshotChecker", () => {
     expect(await check("s1", 0)).toEqual(result(2));
   });
 
+  it("lets the live run store its results only if no file changed during it", async () => {
+    let events = 0;
+    const verdicts: boolean[] = [];
+    const check = snapshotChecker({
+      events: () => events,
+      runLive: async (_sha, mayStore) => {
+        events++; // edited (and perhaps reverted) while checks ran
+        verdicts.push(await mayStore());
+        return result(1);
+      },
+      runAtSnapshot: async () => result(2),
+      settle: async () => {},
+    });
+    expect(await check("s1", 0)).toEqual(result(2));
+    expect(verdicts).toEqual([false]);
+
+    const quiet = snapshotChecker({
+      events: () => 0,
+      runLive: async (_sha, mayStore) => {
+        verdicts.push(await mayStore());
+        return result(1);
+      },
+      runAtSnapshot: async () => result(2),
+      settle: async () => {},
+    });
+    expect(await quiet("s1", 0)).toEqual(result(1));
+    expect(verdicts).toEqual([false, true]);
+  });
+
   it("skips the live run when files already changed between the snapshot and the check", async () => {
     const runLive = vi.fn(async () => result(1));
     const check = snapshotChecker({ events: () => 3, runLive, runAtSnapshot: async () => result(2), settle: async () => {} });

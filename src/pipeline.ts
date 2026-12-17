@@ -16,10 +16,23 @@ import { loadChecksConfig, loadScoringConfig, loadCostConfig } from "./config";
 import { computeScore } from "./scoring/score";
 import { detectRegressions } from "./scoring/regressions";
 import { detectChecks } from "./checks/detect";
-import { runCommand } from "./checks/run";
 import { defaultConcurrency, runPool } from "./checks/pool";
-import { reapLeaders, type Leader } from "./checks/exec";
-import { createWorktree, removeWorktree, worktreeEnv } from "./ci/worktree";
+import { reapLeaders, resolveTrustedExecutable, type Leader } from "./checks/exec";
+import { checkEnv, runCommand } from "./checks/run";
+import {
+  cacheDisabled,
+  cacheKey,
+  openCheckCache,
+  repoCacheDir,
+  toolchainFingerprint,
+  type CachedRun,
+  type CheckCache,
+} from "./checks/cache";
+import { withToolCachePolicy, type ToolCacheMode } from "./checks/toolCaches";
+import { LINKED_DEP_DIRS, createWorktree, pythonSitePackages, removeWorktree, worktreeEnv } from "./ci/worktree";
+import { execFileSync } from "node:child_process";
+import fs from "node:fs";
+import path from "node:path";
 import os from "node:os";
 import { selectParsers } from "./checks/parsers/index";
 import { resolveCost } from "./run/wiring";
@@ -36,6 +49,8 @@ export interface PreCheckResult {
   coverage_pct: number | null;
   runtime_ms: number; // always populated from runCommand
   raw_output: string; // always populated from runCommand
+  /** True when the result came from the check cache (ADR-0006) instead of a run. */
+  cached?: boolean;
 }
 
 export interface WatchPreBaseline {
@@ -78,6 +93,19 @@ export interface RunChecksOptions {
   ci?: { baseSha?: string };
   /** Import roots put first on PYTHONPATH (default: the worktree's, see worktreeEnv). */
   pythonPath?: readonly string[];
+  /**
+   * Commit or snapshot whose tree is being checked. Enables the result cache
+   * (ADR-0006); results are stored only if the tree is unchanged after the run.
+   */
+  cacheAt?: string;
+  /** Reuse cached results (default true); false still records fresh ones. */
+  cacheRead?: boolean;
+  /**
+   * Last word on recording fresh results, asked after the run. `skry watch`
+   * answers false when files changed during the run, even if they were
+   * changed back: the results may describe an intermediate state.
+   */
+  mayStore?: () => boolean | Promise<boolean>;
 }
 
 /** Thrown when a check run is cancelled; sessions are not scored then. */
@@ -108,38 +136,244 @@ export async function runChecks(repoRoot: string, opts: RunChecksOptions = {}): 
   if (detected.type) plan.push({ kind: "type", spec: detected.type, parse: parsers.type });
   if (detected.lint) plan.push({ kind: "lint", spec: detected.lint, parse: parsers.lint });
 
+  // Tool caches never come from the checkout (ADR-0014); in CI or with
+  // --no-cache nothing from an earlier run is read at all.
+  const isolated = opts.ci !== undefined || cacheDisabled();
+  const scratch = fs.mkdtempSync(path.join(os.tmpdir(), "skry-run-"));
+  const cacheRoot = opts.configRoot ?? repoRoot;
+  // A temporary worktree (bisect, snapshot re-checks) gets a fresh tool cache:
+  // its random path would otherwise leave a new tsbuildinfo behind per run.
+  const inWorktree = path.resolve(repoRoot) !== path.resolve(cacheRoot);
+  const toolMode: ToolCacheMode =
+    isolated || inWorktree
+      ? { kind: "isolated", scratch }
+      : { kind: "local", dir: path.join(repoCacheDir(cacheRoot), "tools"), scratch };
+
+  // A broken cache must never break a check run: every cache step falls back
+  // to running (and returning) the checks without it.
+  let cacheWarned = false;
+  const cacheFailed = (e: unknown): void => {
+    if (!cacheWarned) console.warn(pc.yellow(`  ⚠ check cache unavailable, running without it: ${String(e)}`));
+    cacheWarned = true;
+  };
+  let cache: CheckCache | null = null;
+  let tree: string | null = null;
+  // In a monorepo the same tree is checked differently from each package.
+  let where: { prefix: string; top: string } | null = null;
+  if (!isolated && opts.cacheAt) {
+    try {
+      cache = openCheckCache(cacheRoot);
+      tree = cache ? treeOf(repoRoot, opts.cacheAt) : null;
+      where = cache ? gitLocation(repoRoot) : null;
+    } catch (e) {
+      cacheFailed(e);
+      cache?.close();
+      cache = null;
+    }
+  }
+  // Keyed without worktree import roots: they follow from the tree and the
+  // installed packages, and their random worktree path would defeat reuse.
+  const { env } = checkEnv(cfg);
+  // One fingerprint for the run (every task's executables), taken again after
+  // it: a check that installs or relinks dependencies must not store its
+  // result under the key of the dependencies it started with. Null: the
+  // run's inputs cannot be described, so nothing is looked up or stored.
+  const fingerprint = (): string | null => {
+    if (tree === null || where === null) return null;
+    try {
+      return toolchainFingerprint(repoRoot, {
+        executables: [...new Set([...plan.map((t) => t.spec.cmd), "node"])].map((c) =>
+          resolveTrustedExecutable(c, { cwd: repoRoot, env })
+        ),
+        sitePackages: detected.ecosystem === "python" ? pythonSitePackages(cacheRoot) : [],
+        repoRoots: [cacheRoot],
+        upTo: where.top,
+      });
+    } catch (e) {
+      cacheFailed(e);
+      return null;
+    }
+  };
+  const toolchain = fingerprint();
+  const keyOf = (task: (typeof plan)[number]): string | null => {
+    if (tree === null || where === null || toolchain === null) return null;
+    return cacheKey({
+      tree,
+      dir: where.prefix,
+      context: inWorktree ? "worktree" : "checkout",
+      kind: task.kind,
+      argv: [task.spec.cmd, ...task.spec.args],
+      toolchain,
+      env,
+    });
+  };
+  const lookup = (key: string | null): CachedRun | null => {
+    if (key === null || opts.cacheRead === false || cache === null) return null;
+    try {
+      return cache.get(key);
+    } catch (e) {
+      cacheFailed(e);
+      return null;
+    }
+  };
+
+  // Files touched during the run make its results unreliable even if they
+  // end up as they were (an agent breaks a file mid-run, then reverts it).
+  const runStartedMs = Date.now();
+  const fresh: Array<{ key: string; kind: string; run: CachedRun }> = [];
   const leaders: Leader[] = [];
+  let reaped: Promise<unknown> = Promise.resolve();
   let aborted = false;
-  const results = await runPool(
-    plan.map((task) => async (signal: AbortSignal | undefined): Promise<PreCheckResult | null> => {
-      try {
-        const res = await runCommand(task.spec, repoRoot, cfg, signal, (l) => leaders.push(l), { pythonPath });
-        if (res.aborted) {
-          aborted = true;
+  try {
+    const results = await runPool(
+      plan.map((task) => async (signal: AbortSignal | undefined): Promise<PreCheckResult | null> => {
+        try {
+          const key = keyOf(task);
+          const hit = lookup(key);
+          let run: CachedRun;
+          if (hit !== null) {
+            run = hit;
+          } else {
+            const spec = withToolCachePolicy(task.spec, toolMode, repoRoot);
+            const res = await runCommand(spec, repoRoot, cfg, signal, (l) => leaders.push(l), { pythonPath });
+            if (res.aborted) {
+              aborted = true;
+              return null;
+            }
+            run = { exitCode: res.exitCode, output: res.output, runtime_ms: res.runtime_ms };
+            // A timeout, a missing tool or a process killed from outside (exit
+            // codes above 127: a signal, the OOM killer, a Windows crash code)
+            // says more about the machine than the tree.
+            const abnormal = res.timedOut || res.exitCode === 127 || res.exitCode > 127 || res.exitCode < 0;
+            if (key !== null && !abnormal) fresh.push({ key, kind: task.kind, run });
+          }
+          const r = task.parse(run.output, run.exitCode);
+          return {
+            kind: task.kind,
+            passed: r.passed,
+            failed: r.failed,
+            total: r.total,
+            coverage_pct: r.coverage_pct ?? null,
+            runtime_ms: run.runtime_ms,
+            raw_output: run.output,
+            ...(hit !== null ? { cached: true } : {}),
+          };
+        } catch (e) {
+          console.warn(pc.yellow(`  ⚠ ${task.kind} check failed: ${String(e)}`));
           return null;
         }
-        const r = task.parse(res.output, res.exitCode);
-        return {
-          kind: task.kind,
-          passed: r.passed,
-          failed: r.failed,
-          total: r.total,
-          coverage_pct: r.coverage_pct ?? null,
-          runtime_ms: res.runtime_ms,
-          raw_output: res.output,
-        };
-      } catch (e) {
-        console.warn(pc.yellow(`  ⚠ ${task.kind} check failed: ${String(e)}`));
-        return null;
-      }
-    }),
-    { concurrency: cfg.concurrency ?? defaultConcurrency(os.availableParallelism()), signal: opts.signal }
-  );
+      }),
+      { concurrency: cfg.concurrency ?? defaultConcurrency(os.availableParallelism()), signal: opts.signal }
+    );
 
-  // One process snapshot for the whole batch (Windows), in the background.
-  void reapLeaders(leaders).catch(() => {});
-  if (aborted || opts.signal?.aborted) throw new ChecksAbortedError();
-  return results.filter((r): r is PreCheckResult => r !== null && r !== undefined);
+    // One process snapshot for the whole batch (Windows), in the background.
+    reaped = reapLeaders(leaders).catch(() => {});
+    if (aborted || opts.signal?.aborted) throw new ChecksAbortedError();
+
+    // Record fresh results only if the tree is still the one they describe:
+    // files edited during the run (an agent still working, a check that
+    // rewrites files) make them unreliable for this key. Dependency
+    // directories linked into a worktree are not part of the checked tree.
+    if (cache && tree !== null && fresh.length > 0) {
+      try {
+        // Same recipe as the snapshot being checked: a commit checked out in a
+        // worktree never contains the dependency links createWorktree adds.
+        const after = treeOf(repoRoot, takeSnapshot(repoRoot, { exclude: inWorktree ? linkedDepDirs(repoRoot) : [] }));
+        if (
+          after === tree &&
+          !touchedSince(repoRoot, runStartedMs) &&
+          fingerprint() === toolchain &&
+          (await (opts.mayStore?.() ?? true))
+        ) {
+          for (const f of fresh) cache.put(f.key, f.kind, f.run);
+        }
+      } catch (e) {
+        cacheFailed(e);
+      }
+    }
+    return results.filter((r): r is PreCheckResult => r !== null && r !== undefined);
+  } finally {
+    cache?.close();
+    removeScratch(scratch, reaped);
+  }
+}
+
+/**
+ * Deletes a run's scratch directory without ever failing the run: a check
+ * that timed out may still hold files there (Windows) until it is reaped, so
+ * a failed attempt is retried once the processes are gone.
+ */
+function removeScratch(dir: string, reaped: Promise<unknown>): void {
+  const remove = (): boolean => {
+    try {
+      fs.rmSync(dir, { recursive: true, force: true });
+      return true;
+    } catch {
+      return false;
+    }
+  };
+  if (!remove()) {
+    void reaped.then(() => {
+      // Still busy: it stays in the OS temp directory.
+      remove();
+    });
+  }
+}
+
+/** Dependency directories that are links (as createWorktree makes them), not real directories. */
+function linkedDepDirs(root: string): string[] {
+  return LINKED_DEP_DIRS.filter((d) => {
+    try {
+      return fs.lstatSync(path.join(root, d)).isSymbolicLink();
+    } catch {
+      return false;
+    }
+  });
+}
+
+/**
+ * Whether any file of the checked tree (tracked or untracked, not ignored)
+ * was modified at or after `sinceMs`. Links are judged by the link itself.
+ */
+export function touchedSince(repoRoot: string, sinceMs: number): boolean {
+  // ":/" lists the whole repository, also from a package's directory.
+  const listed = execFileSync("git", ["ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", ":/"], {
+    cwd: repoRoot,
+    encoding: "utf8",
+    stdio: ["ignore", "pipe", "pipe"],
+    maxBuffer: 256 * 1024 * 1024,
+  });
+  for (const rel of new Set(listed.split("\0"))) {
+    if (rel === "") continue;
+    try {
+      if (fs.lstatSync(path.join(repoRoot, rel)).mtimeMs >= sinceMs) return true;
+    } catch {
+      // deleted during the run: the tree comparison sees that
+    }
+  }
+  return false;
+}
+
+/**
+ * Where `dir` sits in its repository: its path relative to the top level
+ * ("" at the top, else ending in "/") and the top level itself.
+ */
+function gitLocation(dir: string): { prefix: string; top: string } {
+  const [top = "", prefix = ""] = execFileSync("git", ["rev-parse", "--show-toplevel", "--show-prefix"], {
+    cwd: dir,
+    encoding: "utf8",
+    stdio: ["ignore", "pipe", "pipe"],
+  }).split(/\r?\n/);
+  return { prefix: prefix.trim(), top: path.resolve(top.trim()) };
+}
+
+/** Tree object of a commit or snapshot. */
+function treeOf(repoRoot: string, sha: string): string {
+  return execFileSync("git", ["rev-parse", `${sha}^{tree}`], {
+    cwd: repoRoot,
+    encoding: "utf8",
+    stdio: ["ignore", "pipe", "pipe"],
+  }).trim();
 }
 
 function storeChecks(
@@ -159,6 +393,7 @@ function storeChecks(
       coverage_pct: r.coverage_pct,
       runtime_ms: r.runtime_ms,
       raw_output: r.raw_output,
+      cached: r.cached === true,
     });
   }
 }
@@ -169,7 +404,7 @@ export async function captureWatchPreBaseline(
 ): Promise<WatchPreBaseline> {
   const s0Sha = takeSnapshot(repoRoot);
   const headSha = currentHead(repoRoot);
-  const checkResults = await runChecks(repoRoot, opts);
+  const checkResults = await runChecks(repoRoot, { cacheAt: s0Sha, ...opts });
   return { s0Sha, headSha, checkResults };
 }
 
@@ -233,7 +468,7 @@ export async function runChecksAt(repoRoot: string, sha: string, opts: RunChecks
   let wtPath: string | null = null;
   try {
     wtPath = createWorktree(repoRoot, sha);
-    return await runChecks(wtPath, { configRoot: repoRoot, ...opts });
+    return await runChecks(wtPath, { configRoot: repoRoot, cacheAt: sha, ...opts });
   } finally {
     if (wtPath) removeWorktree(repoRoot, wtPath);
   }
@@ -253,7 +488,9 @@ export async function finalizeSession(
     s1Sha
   );
 
-  const finalCheckResults = opts.finalChecks ? await opts.finalChecks(s1Sha) : await runChecks(repoRoot, opts);
+  const finalCheckResults = opts.finalChecks
+    ? await opts.finalChecks(s1Sha)
+    : await runChecks(repoRoot, { cacheAt: s1Sha, ...opts });
   storeChecks(db, handle.sessionId, finalCheckResults, "final");
 
   transaction(db, () => {

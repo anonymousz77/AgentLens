@@ -212,7 +212,7 @@ export function editableImportRoots(sitePackages: readonly string[]): string[] {
 const sitePackagesCache = new Map<string, string[]>();
 
 /** site-packages directories of the Python the checks will run (Python projects only). */
-function probeSitePackages(repoRoot: string): string[] {
+export function pythonSitePackages(repoRoot: string): string[] {
   const key = path.resolve(repoRoot);
   const cached = sitePackagesCache.get(key);
   if (cached) return cached;
@@ -270,7 +270,7 @@ export function createWorktree(repoRoot: string, sha: string, opts: CreateWorktr
 
   // Editable installs of this repository: import the worktree's copy first.
   const pythonPath: string[] = [];
-  for (const root of editableImportRoots(opts.sitePackages ?? probeSitePackages(repoRoot))) {
+  for (const root of editableImportRoots(opts.sitePackages ?? pythonSitePackages(repoRoot))) {
     const rel = repoRelative(root, repoRoot);
     if (rel === null || isDepDir(rel)) continue;
     const mapped = path.join(wtPath, rel);

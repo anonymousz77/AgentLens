@@ -17,7 +17,8 @@ export interface CommitInfo {
 
 export interface BisectDeps {
   enumerateCommits: (baseSha: string, finalSha: string) => string[];
-  runChecksAt: (sha: string) => PreCheckResult[] | Promise<PreCheckResult[]>;
+  /** `attempt` > 0 is a retry: it must re-run the checks, not reuse a cached result. */
+  runChecksAt: (sha: string, attempt: number) => PreCheckResult[] | Promise<PreCheckResult[]>;
   getCommitInfo: (sha: string) => CommitInfo;
 }
 
@@ -92,8 +93,8 @@ function realEnumerateCommits(
   return out ? out.split("\n").map((s) => s.trim()).filter(Boolean) : [];
 }
 
-function realRunChecksAt(sha: string, repoRoot: string): Promise<PreCheckResult[]> {
-  return runChecksAt(repoRoot, sha);
+function realRunChecksAt(sha: string, repoRoot: string, attempt: number): Promise<PreCheckResult[]> {
+  return runChecksAt(repoRoot, sha, { cacheRead: attempt === 0 });
 }
 
 function realGetCommitInfo(sha: string, repoRoot: string): CommitInfo {
@@ -173,7 +174,7 @@ export async function runBisectSearch(
     for (let attempt = 0; attempt < attempts; attempt++) {
       let results: PreCheckResult[];
       try {
-        results = await deps.runChecksAt(sha);
+        results = await deps.runChecksAt(sha, attempt);
         checksRun++;
         anySucceeded = true;
       } catch {
@@ -310,7 +311,7 @@ export async function executeBisect(
 ): Promise<BisectResult | null> {
   const realDeps: BisectDeps = {
     enumerateCommits: (b, f) => realEnumerateCommits(b, f, repoRoot),
-    runChecksAt: (sha) => realRunChecksAt(sha, repoRoot),
+    runChecksAt: (sha, attempt) => realRunChecksAt(sha, repoRoot, attempt),
     getCommitInfo: (sha) => realGetCommitInfo(sha, repoRoot),
   };
   const deps: BisectDeps = { ...realDeps, ...overrideDeps };

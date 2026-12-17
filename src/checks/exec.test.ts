@@ -148,6 +148,10 @@ describe("execCheck", () => {
 });
 
 describe("execCheck — descendants that outlive their parent", () => {
+  // On Windows each reap lists every process through WMI, which takes tens of
+  // seconds on a loaded CI runner (and is retried once if it comes back
+  // empty); the assertions are about the outcome, not that latency.
+  const reapTimeout = process.platform === "win32" ? 300_000 : 120_000;
   /** A grandchild that records its PID and then runs until killed. */
   const grandchildCode = (pidFile: string) =>
     `require("fs").writeFileSync(${JSON.stringify(pidFile)}, String(process.pid)); setInterval(() => {}, 1000)`;
@@ -178,7 +182,7 @@ describe("execCheck — descendants that outlive their parent", () => {
     expect(Date.now() - started).toBeLessThan(60_000); // settled although the orphan held the pipe
     await r.cleanup;
     expect(await waitUntilDead(Number(fs.readFileSync(pidFile, "utf8")), 10_000)).toBe(true);
-  }, 120_000);
+  }, reapTimeout);
 
   it("reaps a detached-stdio grandchild left behind after a normal exit", async () => {
     const pidFile = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "skry-orphan-")), "pid");
@@ -186,7 +190,7 @@ describe("execCheck — descendants that outlive their parent", () => {
     expect(r.exitCode).toBe(0);
     await r.cleanup;
     expect(await waitUntilDead(Number(fs.readFileSync(pidFile, "utf8")), 10_000)).toBe(true);
-  }, 120_000);
+  }, reapTimeout);
 
   it("descendantsOf follows dead parents and ignores PID reuse", () => {
     const t0 = 1_000_000;

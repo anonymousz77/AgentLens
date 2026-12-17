@@ -29,7 +29,12 @@ program
   .description(
     "Observability & evaluation for AI coding agents — measure whether an agent session improved or quietly degraded your codebase."
   )
-  .version(VERSION, "-v, --version", "print version");
+  .version(VERSION, "-v, --version", "print version")
+  .option("--no-cache", "re-run every check instead of reusing cached results (also SKRY_NO_CACHE=1)")
+  .hook("preAction", (thisCommand) => {
+    // Read by the check runner (src/checks/cache.ts), including in workers.
+    if ((thisCommand.opts() as { cache?: boolean }).cache === false) process.env["SKRY_NO_CACHE"] = "1";
+  });
 
 program
   .command("init")
@@ -144,7 +149,8 @@ const ciCmd = program
   .option("--comment", "post a sticky PR comment (requires GITHUB_TOKEN)", false)
   .option("--no-fail", "always exit 0 — report-only mode")
   .option("--json", "output machine-readable JSON", false)
-  .action((opts: { base?: string; minScore?: string; comment?: boolean; fail?: boolean; json?: boolean }) => {
+  .option("--working-tree-config", "use the uncommitted .skry/config.json (local runs only; refused in CI)", false)
+  .action((opts: { base?: string; minScore?: string; comment?: boolean; fail?: boolean; json?: boolean; workingTreeConfig?: boolean }) => {
     runCI(process.cwd(), parseCICommandOpts(opts)).catch((err: unknown) => {
       console.error(pc.red("skry ci: " + String(err)));
       process.exit(1);
