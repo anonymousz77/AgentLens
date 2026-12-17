@@ -1,5 +1,9 @@
 import { describe, it, expect } from "vitest";
 import { getDemoSessions, getDemoSession, getDemoStats } from "./demo";
+import { countPatchLines } from "./demoPatches";
+import { computeScore } from "../scoring/score";
+import { detectRegressions } from "../scoring/regressions";
+import { DEFAULT_CONFIG } from "../types";
 
 describe("getDemoSessions", () => {
   it("returns exactly 36 sessions", () => {
@@ -38,6 +42,18 @@ describe("getDemoSessions", () => {
       expect(typeof s.regressions_count).toBe("number");
       expect(s.task === null || typeof s.task === "string").toBe(true);
       expect(typeof s.cost_estimated).toBe("number");
+    }
+  });
+
+  it("every session has its own task, so lists never show the same line twice", () => {
+    const tasks = getDemoSessions().map((s) => s.task);
+    expect(tasks.every((t) => typeof t === "string" && t.length > 0)).toBe(true);
+    expect(new Set(tasks).size).toBe(tasks.length);
+  });
+
+  it("regression descriptions are pluralised, never written as \"(s)\"", () => {
+    for (const s of getDemoSessions()) {
+      for (const r of getDemoSession(s.id)!.regressions) expect(r.description).not.toContain("(s)");
     }
   });
 
@@ -139,5 +155,63 @@ describe("getDemoStats", () => {
       const curr = Date.parse(score_over_time[i]!.started_at);
       expect(curr).toBeGreaterThanOrEqual(prev);
     }
+  });
+});
+
+describe("demo data honesty", () => {
+  it("every score and breakdown is what the scoring engine computes from the checks", () => {
+    for (const s of getDemoSessions()) {
+      const d = getDemoSession(s.id)!;
+      const recomputed = computeScore(
+        { baseline: d.baseline_checks, final: d.final_checks },
+        DEFAULT_CONFIG.scoring
+      );
+      expect(d.score).toBe(recomputed.score);
+      expect(s.score).toBe(recomputed.score);
+      expect(d.score_breakdown).toEqual(recomputed.breakdown);
+    }
+  });
+
+  it("regressions are the detector's output, attributed to files in the session's diff", () => {
+    for (const s of getDemoSessions()) {
+      const d = getDemoSession(s.id)!;
+      const detected = detectRegressions(d.baseline_checks, d.final_checks, d.diff!.patch);
+      expect(d.regressions.map(({ id: _id, session_id: _sid, ...r }) => r)).toEqual(detected);
+      expect(s.regressions_count).toBe(detected.length);
+      for (const r of d.regressions) {
+        expect(d.diff!.patch).toContain(`+++ b/${r.file}`);
+      }
+    }
+  });
+
+  it("diff counts match the patch itself", () => {
+    for (const s of getDemoSessions()) {
+      const d = getDemoSession(s.id)!;
+      const patch = d.diff!.patch;
+      expect(countPatchLines(patch)).toEqual({ added: s.lines_added, removed: s.lines_removed });
+      expect(patch.match(/^diff --git /gm)!.length).toBe(s.files_changed);
+    }
+  });
+
+  it("every hunk header matches its body", () => {
+    for (const s of getDemoSessions()) {
+      const patch = getDemoSession(s.id)!.diff!.patch;
+      const hunks = patch.split(/^(?=@@ )/m).slice(1);
+      for (const h of hunks) {
+        const [header, ...rest] = h.replace(/\ndiff --git[\s\S]*$/, "").replace(/\n$/, "").split("\n");
+        const m = /^@@ -\d+,(\d+) \+\d+,(\d+) @@/.exec(header!)!;
+        const oldLines = rest.filter((l) => !l.startsWith("+")).length;
+        const newLines = rest.filter((l) => !l.startsWith("-")).length;
+        expect([oldLines, newLines]).toEqual([Number(m[1]), Number(m[2])]);
+      }
+    }
+  });
+
+  it("includes exactly one build break, scored as one", () => {
+    const breaks = getDemoSessions()
+      .map((s) => getDemoSession(s.id)!)
+      .filter((d) => d.score_breakdown.some((b) => b.reason.startsWith("build break")));
+    expect(breaks).toHaveLength(1);
+    expect(breaks[0]!.regressions[0]!.severity).toBe("critical");
   });
 });
