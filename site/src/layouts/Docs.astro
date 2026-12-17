@@ -1,0 +1,375 @@
+---
+import type { CollectionEntry } from "astro:content";
+import type { MarkdownHeading } from "astro";
+import Base from "./Base.astro";
+import { REPO_BLOB } from "../lib/site";
+
+interface Props {
+  entry: CollectionEntry<"docs">;
+  all: CollectionEntry<"docs">[];
+  headings: MarkdownHeading[];
+}
+
+const { entry, all, headings } = Astro.props;
+const href = (e: CollectionEntry<"docs">) => (e.id === "index" ? "/docs/" : `/docs/${e.id}/`);
+const index = all.findIndex((e) => e.id === entry.id);
+const prev = index > 0 ? all[index - 1] : undefined;
+const next = index < all.length - 1 ? all[index + 1] : undefined;
+const toc = headings.filter((h) => h.depth === 2);
+---
+<Base title={entry.data.title} description={entry.data.description} ogImage="/og/docs.png">
+  <div class="wrap docs">
+    <nav class="docs__nav" aria-label="Documentation">
+      <p class="label docs__navhead">Documentation</p>
+      <ul>
+        {
+          all.map((e) => (
+            <li>
+              <a href={href(e)} aria-current={e.id === entry.id ? "page" : undefined}>
+                {e.id === "index" ? "Overview" : e.data.title}
+              </a>
+            </li>
+          ))
+        }
+      </ul>
+    </nav>
+
+    <article class="docs__body">
+      <header class="docs__head">
+        <h1 class="heading docs__title">{entry.data.title}</h1>
+        <p class="lede">{entry.data.description}</p>
+      </header>
+      <div class="prose">
+        <slot />
+      </div>
+      <footer class="docs__foot">
+        <nav class="docs__pager" aria-label="Previous and next page">
+          {
+            prev && (
+              <a class="docs__pagerlink" href={href(prev)} rel="prev">
+                <span class="label">Previous</span>
+                <span>{prev.id === "index" ? "Overview" : prev.data.title}</span>
+              </a>
+            )
+          }
+          {
+            next && (
+              <a class="docs__pagerlink docs__pagerlink--next" href={href(next)} rel="next">
+                <span class="label">Next</span>
+                <span>{next.data.title}</span>
+              </a>
+            )
+          }
+        </nav>
+        <a class="docs__edit" href={`${REPO_BLOB}/site/src/content/docs/${entry.id}.md`}>Edit this page on GitHub</a>
+      </footer>
+    </article>
+
+    {
+      toc.length > 1 && (
+        <aside class="docs__toc" aria-label="On this page">
+          <p class="label">On this page</p>
+          <ul>
+            {toc.map((h) => (
+              <li>
+                <a href={`#${h.slug}`}>{h.text}</a>
+              </li>
+            ))}
+          </ul>
+        </aside>
+      )
+    }
+  </div>
+</Base>
+
+<style>
+  .docs {
+    display: grid;
+    grid-template-columns: 13rem minmax(0, 1fr) 13rem;
+    gap: clamp(2rem, 4vw, 4rem);
+    padding-block: 3rem 6rem;
+    align-items: start;
+  }
+
+  .docs__nav,
+  .docs__toc {
+    position: sticky;
+    top: calc(var(--header-h) + 2rem);
+  }
+
+  .docs__navhead,
+  .docs__toc .label {
+    margin: 0 0 0.9rem;
+    color: var(--text-3);
+  }
+
+  .docs__nav ul,
+  .docs__toc ul {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    display: grid;
+    gap: 0.1rem;
+  }
+
+  .docs__nav a {
+    display: block;
+    padding: 0.45rem 0.75rem;
+    border-left: 1px solid var(--rule);
+    color: var(--text-2);
+    text-decoration: none;
+    font-size: 0.9375rem;
+  }
+
+  .docs__nav a:hover {
+    color: var(--ivory);
+    border-left-color: var(--rule-strong);
+  }
+
+  .docs__nav a[aria-current="page"] {
+    border-left: 2px solid var(--gold);
+    padding-left: calc(0.75rem - 1px);
+    color: var(--gold-bright);
+    background: var(--gold-wash);
+  }
+
+  .docs__toc a {
+    display: block;
+    padding: 0.3rem 0;
+    color: var(--text-3);
+    text-decoration: none;
+    font-size: 0.875rem;
+  }
+
+  .docs__toc a:hover {
+    color: var(--gold-bright);
+  }
+
+  .docs__body {
+    min-width: 0;
+    max-width: 46rem;
+  }
+
+  .docs__head {
+    display: grid;
+    gap: 1rem;
+    padding-bottom: 2rem;
+    margin-bottom: 2rem;
+    border-bottom: 1px solid var(--rule);
+  }
+
+  .docs__title {
+    margin: 0;
+    font-size: clamp(2rem, 1.4rem + 2vw, 2.75rem);
+  }
+
+  .docs__foot {
+    display: grid;
+    gap: 1.5rem;
+    margin-top: 4rem;
+    padding-top: 2rem;
+    border-top: 1px solid var(--rule);
+  }
+
+  .docs__pager {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 1rem;
+  }
+
+  .docs__pagerlink {
+    display: grid;
+    gap: 0.3rem;
+    padding: 1rem 1.1rem;
+    border: 1px solid var(--rule);
+    color: var(--ivory);
+    text-decoration: none;
+  }
+
+  .docs__pagerlink:hover {
+    border-color: var(--gold-deep);
+  }
+
+  .docs__pagerlink .label {
+    color: var(--text-3);
+  }
+
+  .docs__pagerlink--next {
+    grid-column: 2;
+    text-align: right;
+  }
+
+  .docs__edit {
+    color: var(--text-3);
+    font-size: 0.875rem;
+  }
+
+  .docs__edit:hover {
+    color: var(--gold-bright);
+  }
+
+  /* ── Prose ─────────────────────────────────────────────────────────────── */
+
+  .prose {
+    color: var(--text-2);
+    font-size: 1.0625rem;
+    line-height: 1.7;
+  }
+
+  .prose :global(h2) {
+    margin: 3.25rem 0 1rem;
+    font-variation-settings: "wdth" 115;
+    font-size: 1.5rem;
+    font-weight: 620;
+    letter-spacing: 0.01em;
+    line-height: 1.2;
+    color: var(--ivory);
+    scroll-margin-top: calc(var(--header-h) + 1.5rem);
+  }
+
+  .prose :global(h3) {
+    margin: 2.5rem 0 0.75rem;
+    font-size: 1.125rem;
+    font-weight: 600;
+    color: var(--ivory);
+    scroll-margin-top: calc(var(--header-h) + 1.5rem);
+  }
+
+  .prose :global(h2:first-child) {
+    margin-top: 0;
+  }
+
+  .prose :global(p),
+  .prose :global(ul),
+  .prose :global(ol) {
+    margin: 0 0 1.1rem;
+    max-width: 70ch;
+  }
+
+  .prose :global(li) {
+    margin-bottom: 0.4rem;
+  }
+
+  .prose :global(li::marker) {
+    color: var(--gold-deep);
+  }
+
+  .prose :global(strong) {
+    color: var(--ivory);
+    font-weight: 600;
+  }
+
+  .prose :global(a) {
+    color: var(--gold-bright);
+    text-underline-offset: 0.2em;
+  }
+
+  .prose :global(code) {
+    font-family: var(--font-mono);
+    font-size: 0.8em;
+    color: var(--ivory);
+  }
+
+  .prose :global(:not(pre) > code) {
+    padding: 0.1em 0.35em;
+    background: var(--steel-1);
+    border: 1px solid var(--rule);
+  }
+
+  .prose :global(pre) {
+    margin: 0 0 1.5rem;
+    padding: 1rem 1.2rem;
+    overflow-x: auto;
+    border: 1px solid var(--rule);
+    background: var(--panel) !important;
+    font-size: 0.875rem;
+    line-height: 1.65;
+  }
+
+  .prose :global(pre code) {
+    font-size: 0.8125rem;
+    color: var(--text-2);
+  }
+
+  /* Block-level so a wide table scrolls inside itself instead of widening the page. */
+  .prose :global(table) {
+    display: block;
+    max-width: 100%;
+    margin: 0 0 1.5rem;
+    overflow-x: auto;
+    border-collapse: collapse;
+    font-size: 0.9375rem;
+  }
+
+  .prose :global(td:first-child) {
+    min-width: 9rem;
+  }
+
+  .prose :global(th),
+  .prose :global(td) {
+    padding: 0.6rem 0.9rem 0.6rem 0;
+    border-bottom: 1px solid var(--rule);
+    text-align: left;
+    vertical-align: top;
+  }
+
+  .prose :global(th) {
+    color: var(--text-3);
+    font-size: 0.75rem;
+    font-weight: 600;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    white-space: nowrap;
+  }
+
+  .prose :global(td:first-child) {
+    color: var(--ivory);
+  }
+
+  @media (max-width: 75rem) {
+    .docs {
+      grid-template-columns: 12rem minmax(0, 1fr);
+    }
+
+    .docs__toc {
+      display: none;
+    }
+  }
+
+  @media (max-width: 52rem) {
+    .docs {
+      grid-template-columns: minmax(0, 1fr);
+      padding-top: 1.5rem;
+    }
+
+    .docs__nav {
+      position: static;
+      padding-bottom: 1.25rem;
+      border-bottom: 1px solid var(--rule);
+    }
+
+    .docs__nav ul {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.4rem;
+    }
+
+    .docs__nav a,
+    .docs__nav a[aria-current="page"] {
+      padding: 0.4rem 0.7rem;
+      border: 1px solid var(--rule);
+    }
+
+    .docs__nav a[aria-current="page"] {
+      border-color: var(--gold);
+    }
+
+    .docs__pager {
+      grid-template-columns: 1fr;
+    }
+
+    .docs__pagerlink--next {
+      grid-column: 1;
+    }
+  }
+</style>

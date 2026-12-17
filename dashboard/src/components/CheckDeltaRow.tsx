@@ -2,106 +2,66 @@ import type { CheckDelta } from "../api/types";
 
 const KIND_LABEL: Record<string, string> = {
   test: "Tests",
-  type: "Type errors",
-  lint: "Lint errors",
+  type: "Type check",
+  lint: "Lint",
   coverage: "Coverage",
 };
 
-function Delta({ value, invert = false }: { value: number; invert?: boolean }) {
-  const isGood = invert ? value < 0 : value > 0;
-  const isBad  = invert ? value > 0 : value < 0;
-  const color  = isGood ? "var(--score-hi)" : isBad ? "var(--score-lo)" : "var(--text-dim)";
-  const prefix = value > 0 ? "+" : "";
-
-  return (
-    <span
-      className="mono-sm font-semibold"
-      style={{ color, fontFamily: "JetBrains Mono, monospace" }}
-    >
-      {prefix}{value}
-    </span>
-  );
+function phaseText(kind: string, c: CheckDelta["baseline"]): string {
+  if (!c) return "did not run";
+  if (kind === "test") return `${c.passed} / ${c.total} passing${c.coverage_pct !== null ? ` · ${c.coverage_pct.toFixed(1)}%` : ""}`;
+  if (kind === "coverage") return c.coverage_pct !== null ? `${c.coverage_pct.toFixed(1)}%` : "n/a";
+  return `${c.failed} error${c.failed === 1 ? "" : "s"}`;
 }
 
-function CoverageDelta({ value }: { value: number }) {
-  const color = value >= 0 ? "var(--score-hi)" : "var(--score-lo)";
-  const prefix = value > 0 ? "+" : "";
-  return (
-    <span className="mono-sm font-semibold" style={{ color, fontFamily: "JetBrains Mono, monospace" }}>
-      {prefix}{value.toFixed(1)}%
-    </span>
-  );
+/**
+ * Signed change, coloured by whether it is good for the codebase. Worse tests
+ * are high severity (red); worse types, lint or coverage are minor (copper).
+ */
+function change(delta: CheckDelta): { text: string; tone: string } {
+  const sign = (n: number, digits = 0) => `${n > 0 ? "+" : n < 0 ? "−" : "±"}${Math.abs(n).toFixed(digits)}`;
+  if (delta.kind === "test") {
+    const parts = [`${sign(delta.passed_delta)} passing`];
+    if (delta.failed_delta !== 0) parts.push(`${sign(delta.failed_delta)} failing`);
+    const bad = delta.passed_delta < 0 || delta.failed_delta > 0;
+    const good = !bad && (delta.passed_delta > 0 || delta.failed_delta < 0);
+    return { text: parts.join(", "), tone: bad ? "var(--red)" : good ? "var(--gold-bright)" : "var(--text-dim)" };
+  }
+  if (delta.kind === "coverage" && delta.coverage_delta !== null) {
+    const d = delta.coverage_delta;
+    return { text: `${sign(d, 1)} pp`, tone: d < 0 ? "var(--copper)" : d > 0 ? "var(--gold-bright)" : "var(--text-dim)" };
+  }
+  const d = delta.failed_delta;
+  return { text: `${sign(d)} errors`, tone: d > 0 ? "var(--copper)" : d < 0 ? "var(--gold-bright)" : "var(--text-dim)" };
 }
 
 function CachedTag({ cached }: { cached: number | undefined }) {
   if (cached !== 1) return null;
   return (
-    <span className="label ml-1.5" title="Reused from the check cache: this exact tree was already checked">
+    <span className="label ml-2" title="Reused from the check cache: this exact tree was already checked">
       cached
     </span>
   );
 }
 
-interface Props {
-  delta: CheckDelta;
-}
-
-export default function CheckDeltaRow({ delta }: Props) {
-  const label = KIND_LABEL[delta.kind] ?? delta.kind;
-  const b = delta.baseline;
-  const f = delta.final;
-
+export default function CheckDeltaRow({ delta }: { delta: CheckDelta }) {
+  const c = change(delta);
   return (
-    <div
-      className="flex items-center gap-4 py-2 px-3 rounded"
-      style={{ background: "var(--bg-overlay)", border: "1px solid var(--border)" }}
-    >
-      <p
-        className="w-24 shrink-0 text-sm font-medium"
-        style={{ fontFamily: "Archivo, sans-serif", color: "var(--text-muted)" }}
-      >
-        {label}
-      </p>
-
-      <div className="flex-1 grid grid-cols-3 gap-2 text-sm">
-        {/* Baseline */}
-        <div>
-          <p className="label mb-0.5">Before</p>
-          <p className="mono-sm" style={{ color: "var(--text-primary)", fontFamily: "JetBrains Mono, monospace" }}>
-            {b ? `${b.passed}/${b.total}` : "—"}
-            {b?.coverage_pct !== null && b?.coverage_pct !== undefined ? ` · ${b.coverage_pct.toFixed(1)}%` : ""}
-            <CachedTag cached={b?.cached} />
-          </p>
-        </div>
-
-        {/* Final */}
-        <div>
-          <p className="label mb-0.5">After</p>
-          <p className="mono-sm" style={{ color: "var(--text-primary)", fontFamily: "JetBrains Mono, monospace" }}>
-            {f ? `${f.passed}/${f.total}` : "—"}
-            {f?.coverage_pct !== null && f?.coverage_pct !== undefined ? ` · ${f.coverage_pct.toFixed(1)}%` : ""}
-            <CachedTag cached={f?.cached} />
-          </p>
-        </div>
-
-        {/* Delta */}
-        <div>
-          <p className="label mb-0.5">Delta</p>
-          <div className="space-x-2">
-            {delta.kind !== "coverage" && (
-              <>
-                <Delta value={delta.passed_delta} />
-                {delta.failed_delta !== 0 && (
-                  <Delta value={delta.failed_delta} invert />
-                )}
-              </>
-            )}
-            {delta.coverage_delta !== null && (
-              <CoverageDelta value={delta.coverage_delta} />
-            )}
-          </div>
-        </div>
-      </div>
-    </div>
+    <tr>
+      <th scope="row" className="text-left font-medium" style={{ color: "var(--text-primary)" }}>
+        {KIND_LABEL[delta.kind] ?? delta.kind}
+      </th>
+      <td className="mono-sm" style={{ color: "var(--text-muted)" }}>
+        {phaseText(delta.kind, delta.baseline)}
+        <CachedTag cached={delta.baseline?.cached} />
+      </td>
+      <td className="mono-sm" style={{ color: "var(--text-primary)" }}>
+        {phaseText(delta.kind, delta.final)}
+        <CachedTag cached={delta.final?.cached} />
+      </td>
+      <td className="mono-sm text-right whitespace-nowrap" style={{ color: c.tone }}>
+        {c.text}
+      </td>
+    </tr>
   );
 }

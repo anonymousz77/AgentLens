@@ -1,0 +1,393 @@
+---
+import { DEFAULT_CONFIG } from "@skry/types";
+import { REPO_BLOB } from "../lib/site";
+
+const w = DEFAULT_CONFIG.scoring;
+const fields = [
+  { key: "tp", label: "Tests passing", before: 240, after: 237, max: 2000 },
+  { key: "tf", label: "Tests failing", before: 0, after: 3, max: 2000 },
+  { key: "ty", label: "Type errors", before: 0, after: 2, max: 500 },
+  { key: "li", label: "Lint errors", before: 4, after: 7, max: 500 },
+  { key: "cv", label: "Coverage %", before: 81.4, after: 80.2, max: 100, step: 0.1 },
+];
+const presets = [
+  { id: "regress", label: "Three regressions" },
+  { id: "clean", label: "Clean improvement" },
+  { id: "break", label: "Build break" },
+];
+---
+<section class="section" id="scoring" aria-labelledby="scoring-title">
+  <div class="wrap">
+    <div class="section__head">
+      <h2 id="scoring-title" class="heading">Every point is accounted for</h2>
+      <p class="lede">
+        This calculator runs the same <code class="figure">computeScore</code> function the CLI ships, with the default weights. Change a
+        number and the breakdown recomputes.
+      </p>
+    </div>
+
+    <div class="calc panel" data-calc>
+      <form class="calc__form" data-calc-form>
+        <div class="calc__presets" role="group" aria-label="Load an example">
+          {
+            presets.map((p, i) => (
+              <button type="button" class="calc__preset" data-preset={p.id} aria-pressed={i === 0 ? "true" : "false"}>
+                {p.label}
+              </button>
+            ))
+          }
+        </div>
+        <table class="calc__grid">
+          <thead>
+            <tr>
+              <th scope="col"><span class="visually-hidden">Measure</span></th>
+              <th scope="col" class="label">Before</th>
+              <th scope="col" class="label">After</th>
+            </tr>
+          </thead>
+          <tbody>
+            {
+              fields.map((f) => (
+                <tr>
+                  <th scope="row">{f.label}</th>
+                  {(["before", "after"] as const).map((phase) => (
+                    <td>
+                      <input
+                        class="figure"
+                        type="number"
+                        inputmode="decimal"
+                        name={`${f.key}-${phase}`}
+                        value={f[phase]}
+                        min="0"
+                        max={f.max}
+                        step={f.step ?? 1}
+                        aria-label={`${f.label}, ${phase} the session`}
+                        required
+                      />
+                    </td>
+                  ))}
+                </tr>
+              ))
+            }
+          </tbody>
+        </table>
+        <label class="calc__toggle">
+          <input type="checkbox" name="build-break" />
+          <span>Test suite failed to start after the session (build break)</span>
+        </label>
+      </form>
+
+      <div class="calc__out" aria-live="polite">
+        <p class="calc__score">
+          <span class="figure" data-calc-score>67</span>
+          <span class="calc__of">/ 100</span>
+        </p>
+        <div class="calc__bar" aria-hidden="true"><span data-calc-bar></span></div>
+        <table class="readout calc__breakdown">
+          <caption class="visually-hidden">Score breakdown</caption>
+          <tbody data-calc-breakdown></tbody>
+        </table>
+        <p class="calc__weights">
+          Defaults: −{w.test_regression_penalty} per regressed test, −{w.new_failure_penalty} per new failure, −{w.build_break_penalty} for a build break,
+          ∓{w.type_error_delta_weight} per type error, ∓{w.lint_error_delta_weight} per lint error, ±{w.coverage_delta_weight} per coverage point.
+          Every weight is configurable in <code class="figure">.skry/config.json</code>.{" "}
+          <a href={`${REPO_BLOB}/src/scoring/score.ts`}>Read the function</a>.
+        </p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<script>
+  import { computeScore } from "@skry/scoring/score";
+  import { DEFAULT_CONFIG } from "@skry/types";
+  import type { Check, CheckKind, CheckPhase } from "@skry/types";
+
+  const PRESETS: Record<string, Record<string, number>> = {
+    regress: { "tp-before": 240, "tp-after": 237, "tf-before": 0, "tf-after": 3, "ty-before": 0, "ty-after": 2, "li-before": 4, "li-after": 7, "cv-before": 81.4, "cv-after": 80.2 },
+    clean: { "tp-before": 240, "tp-after": 252, "tf-before": 2, "tf-after": 0, "ty-before": 3, "ty-after": 0, "li-before": 9, "li-after": 4, "cv-before": 78.0, "cv-after": 81.5 },
+    break: { "tp-before": 240, "tp-after": 0, "tf-before": 0, "tf-after": 0, "ty-before": 0, "ty-after": 4, "li-before": 4, "li-after": 4, "cv-before": 81.4, "cv-after": 81.4 },
+  };
+
+  const root = document.querySelector<HTMLElement>("[data-calc]");
+  const form = root?.querySelector<HTMLFormElement>("[data-calc-form]");
+  if (root && form) {
+    const scoreEl = root.querySelector<HTMLElement>("[data-calc-score]")!;
+    const bar = root.querySelector<HTMLElement>("[data-calc-bar]")!;
+    const body = root.querySelector<HTMLElement>("[data-calc-breakdown]")!;
+    const presetButtons = [...root.querySelectorAll<HTMLButtonElement>("[data-preset]")];
+    const num = (name: string) => {
+      const v = Number((form.elements.namedItem(name) as HTMLInputElement).value);
+      return Number.isFinite(v) && v >= 0 ? v : 0;
+    };
+    const check = (kind: CheckKind, phase: CheckPhase, passed: number, failed: number, coverage: number | null): Check => ({
+      id: `${kind}-${phase}`,
+      session_id: "calculator",
+      kind,
+      phase,
+      passed,
+      failed,
+      total: passed + failed,
+      coverage_pct: coverage,
+      runtime_ms: null,
+      raw_output: null,
+    });
+
+    const update = () => {
+      const broken = (form.elements.namedItem("build-break") as HTMLInputElement).checked;
+      const baseline = [
+        check("test", "baseline", num("tp-before"), num("tf-before"), num("cv-before")),
+        check("type", "baseline", 0, num("ty-before"), null),
+        check("lint", "baseline", 0, num("li-before"), null),
+      ];
+      const final = [
+        broken ? check("test", "final", 0, 0, null) : check("test", "final", num("tp-after"), num("tf-after"), num("cv-after")),
+        check("type", "final", 0, num("ty-after"), null),
+        check("lint", "final", 0, num("li-after"), null),
+      ];
+      if (broken) final[0]!.coverage_pct = null;
+      const { score, breakdown } = computeScore({ baseline, final }, DEFAULT_CONFIG.scoring);
+      scoreEl.textContent = String(score);
+      const tone = score >= 80 ? "good" : score >= 50 ? "warn" : "bad";
+      root.dataset.tone = tone;
+      bar.style.transform = `scaleX(${score / 100})`;
+      const rows = [
+        ["Base score", DEFAULT_CONFIG.scoring.base_score],
+        ...breakdown.map((b) => [b.reason, b.delta] as const),
+      ].map(([reason, delta]) => {
+        const tr = document.createElement("tr");
+        const th = document.createElement("th");
+        th.scope = "row";
+        th.textContent = String(reason);
+        const td = document.createElement("td");
+        const d = Number(delta);
+        td.textContent = reason === "Base score" ? String(d) : `${d > 0 ? "+" : d < 0 ? "−" : ""}${Math.abs(d).toFixed(Number.isInteger(d) ? 0 : 1)}`;
+        td.className = reason === "Base score" ? "" : d < 0 ? "is-worse" : "is-better";
+        tr.append(th, td);
+        return tr;
+      });
+      if (breakdown.length === 0) {
+        const tr = document.createElement("tr");
+        tr.innerHTML = "<th scope='row'>No change in any check</th><td>0</td>";
+        rows.push(tr);
+      }
+      body.replaceChildren(...rows);
+    };
+
+    form.addEventListener("input", () => {
+      presetButtons.forEach((b) => b.setAttribute("aria-pressed", "false"));
+      update();
+    });
+    form.addEventListener("submit", (e) => e.preventDefault());
+    presetButtons.forEach((b) =>
+      b.addEventListener("click", () => {
+        const values = PRESETS[b.dataset.preset!]!;
+        for (const [name, v] of Object.entries(values)) (form.elements.namedItem(name) as HTMLInputElement).value = String(v);
+        (form.elements.namedItem("build-break") as HTMLInputElement).checked = b.dataset.preset === "break";
+        presetButtons.forEach((p) => p.setAttribute("aria-pressed", String(p === b)));
+        update();
+      }),
+    );
+    update();
+  }
+</script>
+
+<style>
+  .calc {
+    display: grid;
+    grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr);
+  }
+
+  .calc__form {
+    padding: 1.5rem;
+    border-right: 1px solid var(--rule);
+  }
+
+  .calc__presets {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+    margin-bottom: 1.5rem;
+  }
+
+  .calc__preset {
+    min-height: 2.25rem;
+    padding: 0.35rem 0.8rem;
+    border: 1px solid var(--rule-strong);
+    border-radius: 2px;
+    background: transparent;
+    color: var(--text-2);
+    font: inherit;
+    font-size: 0.8125rem;
+    cursor: pointer;
+  }
+
+  .calc__preset:hover {
+    border-color: var(--gold-deep);
+    color: var(--ivory);
+  }
+
+  .calc__preset[aria-pressed="true"] {
+    border-color: var(--gold);
+    background: var(--gold-wash);
+    color: var(--gold-bright);
+  }
+
+  .calc__grid {
+    width: 100%;
+    border-collapse: collapse;
+  }
+
+  .calc__grid th,
+  .calc__grid td {
+    padding: 0.4rem 0;
+    text-align: left;
+  }
+
+  .calc__grid tbody th {
+    font-weight: 400;
+    color: var(--text-2);
+    font-size: 0.9375rem;
+  }
+
+  .calc__grid thead th {
+    color: var(--text-3);
+    padding-bottom: 0.6rem;
+  }
+
+  .calc__grid td {
+    width: 7.5rem;
+    padding-left: 0.75rem;
+  }
+
+  .calc__grid input {
+    width: 100%;
+    min-height: 2.5rem;
+    padding: 0.4rem 0.6rem;
+    border: 1px solid var(--rule-strong);
+    border-radius: 2px;
+    background: var(--vacuum);
+    color: var(--ivory);
+    font-size: 0.875rem;
+    text-align: right;
+  }
+
+  .calc__grid input:hover {
+    border-color: var(--gold-deep);
+  }
+
+  .calc__toggle {
+    display: flex;
+    align-items: center;
+    gap: 0.7rem;
+    margin-top: 1.25rem;
+    color: var(--text-2);
+    font-size: 0.9375rem;
+    cursor: pointer;
+  }
+
+  .calc__toggle input {
+    width: 1.15rem;
+    height: 1.15rem;
+    accent-color: var(--red);
+  }
+
+  .calc__out {
+    display: grid;
+    align-content: start;
+    gap: 1.25rem;
+    padding: 1.5rem;
+  }
+
+  .calc__score {
+    margin: 0;
+    display: flex;
+    align-items: baseline;
+    gap: 0.5rem;
+  }
+
+  .calc__score .figure {
+    font-size: clamp(3.5rem, 6vw, 5rem);
+    line-height: 1;
+    color: var(--gold-bright);
+    transition: color 200ms var(--ease-out);
+  }
+
+  [data-tone="warn"] .calc__score .figure {
+    color: var(--copper);
+  }
+
+  [data-tone="bad"] .calc__score .figure {
+    color: var(--red);
+  }
+
+  .calc__of {
+    color: var(--text-3);
+  }
+
+  .calc__bar {
+    height: 3px;
+    background: var(--steel-2);
+  }
+
+  .calc__bar span {
+    display: block;
+    height: 100%;
+    background: var(--gold);
+    transform-origin: left;
+    transition: transform 300ms var(--ease-out), background-color 200ms var(--ease-out);
+  }
+
+  [data-tone="warn"] .calc__bar span {
+    background: var(--copper);
+  }
+
+  [data-tone="bad"] .calc__bar span {
+    background: var(--red);
+  }
+
+  .calc__breakdown :global(th) {
+    text-transform: none;
+    letter-spacing: 0;
+    font-family: var(--font-sans);
+    font-size: 0.9375rem;
+    color: var(--text-2);
+  }
+
+  .calc__breakdown :global(td) {
+    text-align: right;
+    white-space: nowrap;
+  }
+
+  .calc__weights {
+    margin: 0;
+    color: var(--text-3);
+    font-size: 0.8125rem;
+  }
+
+  .calc__weights a {
+    color: var(--gold-bright);
+  }
+
+  @media (max-width: 56rem) {
+    .calc {
+      grid-template-columns: minmax(0, 1fr);
+    }
+
+    .calc__form {
+      border-right: 0;
+      border-bottom: 1px solid var(--rule);
+    }
+  }
+
+  @media (max-width: 30rem) {
+    .calc__form,
+    .calc__out {
+      padding: 1.1rem;
+    }
+
+    .calc__grid td {
+      width: 5.5rem;
+    }
+  }
+</style>

@@ -1,19 +1,27 @@
-import { useEffect } from "react";
-import { Routes, Route, Navigate, useLocation } from "react-router-dom";
-import { AnimatePresence } from "framer-motion";
+import { lazy, Suspense, useEffect } from "react";
+import { Routes, Route, Navigate } from "react-router-dom";
 import Layout from "./components/Layout";
-import MagneticCursor from "./components/MagneticCursor";
 import DemoBanner from "./components/DemoBanner";
-import Landing from "./pages/Landing";
+import LoadingSpinner from "./components/LoadingSpinner";
 import Overview from "./pages/Overview";
-import SessionsList from "./pages/SessionsList";
-import SessionDetail from "./pages/SessionDetail";
 import { useAppStore } from "./store/app";
+
+
+// The overview is the entry view and ships with the app; the others load on demand.
+const SessionsList = lazy(() => import("./pages/SessionsList"));
+const SessionDetail = lazy(() => import("./pages/SessionDetail"));
+
+function PageFallback() {
+  return (
+    <div className="flex items-center justify-center" style={{ height: "60vh" }}>
+      <LoadingSpinner size={28} />
+    </div>
+  );
+}
 
 function AppShell() {
   const fetchSessions = useAppStore((s) => s.fetchSessions);
   const fetchStats = useAppStore((s) => s.fetchStats);
-  const location = useLocation();
 
   useEffect(() => {
     void fetchSessions();
@@ -30,27 +38,29 @@ function AppShell() {
   return (
     <>
       <Layout>
-        <AnimatePresence mode="wait">
-          <Routes location={location} key={location.pathname}>
+        <Suspense fallback={<PageFallback />}>
+          <Routes>
             <Route index element={<Overview />} />
             <Route path="sessions" element={<SessionsList />} />
             <Route path="sessions/:id" element={<SessionDetail />} />
             <Route path="*" element={<Navigate to="/app" replace />} />
           </Routes>
-        </AnimatePresence>
+        </Suspense>
       </Layout>
-      <MagneticCursor />
       <DemoBanner />
     </>
   );
 }
 
+/**
+ * The dashboard lives under /app. On the public deployment the site owns `/`;
+ * when the CLI serves the dashboard locally, `/` and any other path lead here.
+ */
 export default function App() {
   return (
     <Routes>
-      <Route path="/" element={<Landing />} />
       <Route path="/app/*" element={<AppShell />} />
-      <Route path="*" element={<Navigate to="/" replace />} />
+      <Route path="*" element={<Navigate to="/app" replace />} />
     </Routes>
   );
 }

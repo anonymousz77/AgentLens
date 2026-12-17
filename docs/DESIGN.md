@@ -305,6 +305,15 @@ and `cloud` (Supabase client with the signed-in user's JWT; RLS decides what
 is visible). Views degrade honestly when a mode lacks data (Cloud never has
 diffs because source is never uploaded).
 
+The session view draws each session as a particle-detector event display
+(`dashboard/src/event/`): changed files are tracks, the test, type and lint
+checks are detector layers, and regressions light the outer chambers (copper
+for low and medium severity, red for high and critical). A static SVG renders
+first; a three.js view replaces it after its first frame. The public site
+(`site/`, Astro) reuses the same module for its hero, and one Vercel project
+serves the site at `/` and the demo build at `/app/`
+([ADR-0015](adr/0015-site-event-display-one-deployment.md)).
+
 ### 5.8 LLM judge (`src/judge`)
 Opt-in qualitative scoring (readability, scope discipline, task match) with a
 provider abstraction (Anthropic, any OpenAI-compatible endpoint incl. local
@@ -514,7 +523,8 @@ Each is detailed in its ADR.
 - Redis/Upstash for rate limiting → extra vendor; Postgres bucket is enough at
   this scale and keeps self-hosting to two services.
 - Keep the 3D robot landing → could not reach a premium bar; replaced with a
-  product-first page that runs the real scoring engine in the browser.
+  product-first page that runs the real scoring engine in the browser, led by
+  an event display of real session data (ADR-0010, superseded by ADR-0015).
 
 ## 15. Risks and open questions
 

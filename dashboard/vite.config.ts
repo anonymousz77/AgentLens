@@ -3,6 +3,10 @@ import react from "@vitejs/plugin-react";
 
 export default defineConfig(({ mode }) => ({
   plugins: [react()],
+  // The public deployment serves the site at / and this demo under /app/.
+  // The CLI serves the dashboard from its own root, where the router sends
+  // every path to /app.
+  base: mode === "demo" ? "/app/" : "/",
   build: {
     // `--mode demo` (Vercel static build) emits a local ./dist; every other
     // mode keeps the default ../dist/dashboard consumed by the CLI static server.

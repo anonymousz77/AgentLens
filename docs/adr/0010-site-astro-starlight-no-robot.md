@@ -1,6 +1,6 @@
 # ADR-0010: Landing and docs on Astro + Starlight; replace the 3D robot concept
 
-- Status: Accepted
+- Status: Superseded by [ADR-0015](0015-site-event-display-one-deployment.md)
 - Date: 2026-12-11
 
 ## Context

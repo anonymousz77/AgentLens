@@ -142,7 +142,8 @@ describe("check result cache (ADR-0006)", () => {
     await runChecks(repo, { cacheAt: s0, mayStore: async () => false });
     expect((await runChecks(repo, { cacheAt: s0 }))[0]?.cached).toBeUndefined();
     expect((await runChecks(repo, { cacheAt: s0 }))[0]?.cached).toBe(true);
-  });
+    // Three full check runs; a loaded Windows runner took 75 s.
+  }, 180_000);
 
   it("runs every check when the cache fails to read or write", async () => {
     const s0 = takeSnapshot(repo);

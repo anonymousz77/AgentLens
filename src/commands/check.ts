@@ -43,5 +43,5 @@ export function formatResult(r: PreCheckResult): string {
         : pc.red(`${r.passed}/${r.total} passed, ${r.failed} failed`);
     return label + "  " + body + time;
   }
-  return label + "  " + (r.failed === 0 ? pc.green("0 errors") : pc.red(`${r.failed} error(s)`)) + time;
+  return label + "  " + (r.failed === 0 ? pc.green("0 errors") : pc.red(`${r.failed} ${r.failed === 1 ? "error" : "errors"}`)) + time;
 }

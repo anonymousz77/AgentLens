@@ -12,12 +12,20 @@ Skry instruments AI coding-agent sessions (Claude Code, Cursor, Aider, …): it 
 
 ## Quickstart
 
+The `skry` package is not on npm yet, so build it from source (Node.js 22.13 or newer):
+
 ```bash
-npx skry init               # initialize .skry/ in the current repo (or: npm i -g skry)
+git clone https://github.com/anonymousz77/AgentLens.git skry && cd skry
+npm ci && npm run build && npm link   # CLI bundle + dashboard; puts `skry` on PATH
+
+cd /path/to/your/repo
+skry init              # initialize .skry/ in the current repo
 skry watch             # auto-record sessions while an agent works
 skry dashboard         # open the local dashboard (http://localhost:4319)
 skry dashboard --demo  # explore with synthetic data — no setup required
 ```
+
+**Site and docs:** [agent-lens-one.vercel.app](https://agent-lens-one.vercel.app) · **Live demo:** [agent-lens-one.vercel.app/app](https://agent-lens-one.vercel.app/app/) (36 synthetic sessions, scored by the real engine)
 
 ## Features
 
@@ -77,7 +85,7 @@ Launches the dashboard backed by ~36 deterministic, in-memory synthetic sessions
 - [x] Regression attribution via bisection
 - [x] Agent comparison statistics
 - [x] Calibrated LLM judge
-- [x] Landing page
+- [x] Site, docs and in-browser demo ([ADR-0015](docs/adr/0015-site-event-display-one-deployment.md))
 - [ ] npm publish (next)
 - [x] Paginated session list in the dashboard API: p95 6.9 ms at 10,000 sessions ([measured](bench/README.md#how-the-api-budget-was-met))
 - [ ] Opt-in telemetry (next)

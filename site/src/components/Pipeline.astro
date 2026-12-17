@@ -1,0 +1,198 @@
+---
+import { REPO_BLOB } from "../lib/site";
+
+const stages = [
+  {
+    name: "Snapshot",
+    title: "Freeze the tree, touch nothing",
+    body: "Before and after the session, Skry records the working tree as a commit object through a throwaway index. Your staged changes, branches and stash stay exactly as they were.",
+    code: [
+      "GIT_INDEX_FILE=$tmp git add -A",
+      "GIT_INDEX_FILE=$tmp git write-tree",
+      "git commit-tree $tree -p HEAD -m 'skry snapshot'",
+    ],
+    source: "src/git/snapshot.ts",
+  },
+  {
+    name: "Checks",
+    title: "Run your own tools, twice",
+    body: "Detected from the project: vitest or jest, tsc, eslint; pytest, mypy and ruff for Python. Each runs in a pool with a timeout, credentials stripped from its environment, and results cached by tree hash.",
+    code: ["npx vitest run", "npx tsc --noEmit", "npx eslint ."],
+    source: "src/checks/detect.ts",
+  },
+  {
+    name: "Score",
+    title: "Deterministic arithmetic",
+    body: "Start at 100. Subtract for regressed tests, new failures, a broken build, added type and lint errors; credit coverage gained and errors removed. Same inputs, same score, every time.",
+    code: ["100", "− 15 × regressed tests", "− 8 × new failures", "− 40 × build break", "− 3 × Δ type errors", "− 1 × Δ lint errors", "+ 0.5 × Δ coverage"],
+    source: "src/scoring/score.ts",
+  },
+  {
+    name: "Attribute",
+    title: "Point at the file, then the commit",
+    body: "Each regression is pinned to the changed file most likely responsible. When a session spans many commits, skry bisect binary-searches them with real check runs to name the first bad one.",
+    code: ["skry bisect <session-id> --check test"],
+    source: "src/scoring/regressions.ts",
+  },
+];
+---
+<section class="section" id="pipeline" aria-labelledby="pipeline-title">
+  <div class="wrap">
+    <div class="section__head">
+      <h2 id="pipeline-title" class="heading">What happens when a session ends</h2>
+      <p class="lede">
+        No model judges the code and nothing leaves the machine. Skry compares two snapshots with the checks your project
+        already trusts.
+      </p>
+    </div>
+    <ol class="stages">
+      {
+        stages.map((s) => (
+          <li class="stage">
+            <div class="stage__rail" aria-hidden="true">
+              <span class="stage__node" />
+            </div>
+            <h3 class="stage__title">
+              <span class="stage__name">{s.name}:</span> {s.title.charAt(0).toLowerCase() + s.title.slice(1)}
+            </h3>
+            <p class="stage__body">{s.body}</p>
+            <pre class="stage__code"><code>{s.code.join("\n")}</code></pre>
+            <a class="stage__src" href={`${REPO_BLOB}/${s.source}`}>{s.source}</a>
+          </li>
+        ))
+      }
+    </ol>
+  </div>
+</section>
+
+<style>
+  .stages {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 0;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .stage {
+    display: grid;
+    grid-template-rows: auto auto auto 1fr auto auto;
+    gap: 0.9rem;
+    padding: 0 1.75rem 0 0;
+  }
+
+  .stage + .stage {
+    padding-left: 1.75rem;
+    border-left: 1px solid var(--rule);
+  }
+
+  .stage__rail {
+    position: relative;
+    height: 1px;
+    margin-bottom: 0.75rem;
+    background: var(--gold-deep);
+  }
+
+  .stage + .stage .stage__rail {
+    margin-left: -1.75rem;
+  }
+
+  .stage__node {
+    position: absolute;
+    top: -4px;
+    left: 0;
+    width: 9px;
+    height: 9px;
+    border: 1px solid var(--gold);
+    background: var(--vacuum);
+    transform: rotate(45deg);
+  }
+
+  .stage + .stage .stage__node {
+    left: 1.75rem;
+  }
+
+  .stage__name {
+    color: var(--gold);
+  }
+
+  .stage__title {
+    margin: 0;
+    font-variation-settings: "wdth" 112;
+    font-size: 1.25rem;
+    font-weight: 600;
+    line-height: 1.25;
+    color: var(--ivory);
+  }
+
+  .stage__body {
+    margin: 0;
+    color: var(--text-2);
+    font-size: 0.9375rem;
+  }
+
+  .stage__code {
+    margin: 0;
+    padding: 0.85rem 0.9rem;
+    overflow-x: auto;
+    border: 1px solid var(--rule);
+    background: var(--panel);
+    font-family: var(--font-mono);
+    font-size: 0.6875rem;
+    line-height: 1.7;
+    color: var(--text-2);
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+
+  .stage__src {
+    font-family: var(--font-mono);
+    font-size: 0.6875rem;
+    color: var(--text-3);
+  }
+
+  .stage__src:hover {
+    color: var(--gold-bright);
+  }
+
+  @media (max-width: 70rem) {
+    .stages {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      row-gap: 3rem;
+    }
+
+    .stage:nth-child(3) {
+      padding-left: 0;
+      border-left: 0;
+    }
+
+    .stage:nth-child(3) .stage__rail {
+      margin-left: 0;
+    }
+
+    .stage:nth-child(3) .stage__node {
+      left: 0;
+    }
+  }
+
+  @media (max-width: 40rem) {
+    .stages {
+      grid-template-columns: minmax(0, 1fr);
+    }
+
+    .stage,
+    .stage + .stage {
+      padding: 0;
+      border-left: 0;
+    }
+
+    .stage + .stage .stage__rail {
+      margin-left: 0;
+    }
+
+    .stage + .stage .stage__node {
+      left: 0;
+    }
+  }
+</style>
