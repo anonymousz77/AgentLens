@@ -1,4 +1,4 @@
-import { execFileSync } from "node:child_process";
+import { spawnSync } from "node:child_process";
 import crypto from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
@@ -173,8 +173,9 @@ describe("isInside", () => {
   it.runIf(process.platform === "win32")("matches a Windows short (8.3) name against the long name", () => {
     const long = path.join(dir, "a long directory name");
     fs.mkdirSync(path.join(long, "sub"), { recursive: true });
-    const short = execFileSync("cmd.exe", ["/d", "/c", `for %I in ("${long}") do @echo %~sI`], { windowsHide: true, windowsVerbatimArguments: true })
-      .toString()
+    // cmd.exe parses its own quoting: the argument is passed verbatim.
+    const short = spawnSync("cmd.exe", ["/d", "/c", `for %I in ("${long}") do @echo %~sI`], { windowsHide: true, windowsVerbatimArguments: true })
+      .stdout.toString()
       .trim();
     if (short === long || !short.includes("~")) return; // short names disabled on this volume
     expect(isInside(long, path.join(short, "sub", "missing"))).toBe(true);
