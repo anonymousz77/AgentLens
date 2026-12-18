@@ -112,9 +112,15 @@ temporary index from the user's index; "unseeded" builds it from scratch, for co
 | `skry hook` PostToolUse, 1,000 files, 50 runs | p95 ≤ 250 ms | p50 106.1 ms, p95 154.5 ms | met |
 | `skry hook` SessionStart | p95 ≤ 250 ms | p50 341.7 ms, p95 473.8 ms | **missed** |
 | `skry hook` SessionEnd | p95 ≤ 250 ms | p50 348.1 ms, p95 437.4 ms | **missed** |
+| `skry hook` PostToolUse, 50,000 files, 50 runs (`hook-50k.json`)¹ | p95 ≤ 250 ms | p50 76 ms, p95 86 ms | met |
+| `skry hook` SessionStart, 50,000 files¹ | p95 ≤ 250 ms | p50 582 ms, p95 647 ms | **missed** |
+| `skry hook` SessionEnd, 50,000 files¹ | p95 ≤ 250 ms | p50 580 ms, p95 656 ms | **missed** |
 | Snapshot, 1,000 files, seeded | | p50 278 ms, p95 415 ms | — |
 | Snapshot, 10,000 files, seeded (unseeded: p95 992 ms) | | p50 318 ms, p95 513 ms | — |
 | Snapshot, 50,000 files, seeded (unseeded: p95 3,071 ms) | | p50 366 ms, p95 457 ms | — |
+
+¹ The 50,000-file hook run shared the laptop with other development work (dependency installs and test runs), so
+treat it as an upper bound; the 1,000-file runs had the machine to themselves.
 
 On Windows the boundary hooks miss the budget, and process start-up is the cost. PostToolUse starts Node and writes
 one row but runs no git, and it already takes p50 106 ms on the laptop against 45.5 ms on the runner. A boundary
