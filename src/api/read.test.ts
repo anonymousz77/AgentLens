@@ -12,6 +12,7 @@ import {
   updateSessionScore,
 } from "../db/sessions";
 import { listSessionsSummary, getSessionDetail, getStats } from "./read";
+import { storeUsage } from "../capture/usage";
 
 function makeTempRepo(): string {
   return mkdtempSync(join(tmpdir(), "skry-test-"));
@@ -439,5 +440,44 @@ describe("getStats coverage_over_time", () => {
       { kind: "test", phase: "final", coverage_pct: 55 },
     ]);
     expect(getStats(repo).coverage_over_time[0]!.coverage_pct).toBe(55);
+  });
+});
+
+describe("getSessionDetail usage (capture design §9)", () => {
+  it("returns the stored usage, preferring transcript tokens and one source's tool calls", () => {
+    const repo = tempRepo();
+    const id = seedSession(repo, { agent: "claude-code" });
+    const db = openDatabase(repo);
+    const base = { agentSessionId: "a1", startedAt: null, endedAt: null, activeMs: null, parseStats: null } as const;
+    storeUsage(db, id, [
+      { ...base, source: "claude-code-transcript", model: "claude-opus-5-5", inputTokens: 1, outputTokens: 2, cacheReadTokens: 3, cacheWriteTokens: 4, costUsd: 0.5, costSource: "priced", toolCalls: [{ name: "Bash", count: 3, errors: 1, totalMs: 900 }] },
+      { ...base, source: "claude-code-otel", model: "claude-opus-5-5", inputTokens: 9, outputTokens: 9, cacheReadTokens: 9, cacheWriteTokens: 9, costUsd: 0.51, costSource: "reported", toolCalls: [{ name: "Bash", count: 3, errors: 1, totalMs: 880 }] },
+    ]);
+    db.prepare("UPDATE sessions SET cost_usd = 0.51, cost_source = 'reported', cost_estimated = 0, capture_source = 'claude-code' WHERE id = ?").run(id);
+    db.close();
+
+    const u = getSessionDetail(repo, id)!.usage;
+    expect(u).toMatchObject({
+      cost_usd: 0.51,
+      cost_source: "reported",
+      capture_source: "claude-code",
+      model: "claude-opus-5-5",
+      token_source: "claude-code-transcript",
+      input_tokens: 1,
+      output_tokens: 2,
+      cache_read_tokens: 3,
+      cache_write_tokens: 4,
+    });
+    expect(u.sources.map((s) => s.source)).toEqual(["claude-code-otel", "claude-code-transcript"]);
+    expect(u.tool_calls).toEqual([{ source: "claude-code-transcript", tool_name: "Bash", count: 3, errors: 1, total_ms: 900 }]);
+  });
+
+  it("labels sessions scored before v5 by their cost_estimated flag", () => {
+    const repo = tempRepo();
+    const est = seedSession(repo, { cost_usd: 0.01, tokens: 300 });
+    const db = openDatabase(repo);
+    db.prepare("UPDATE sessions SET cost_source = NULL WHERE id = ?").run(est);
+    db.close();
+    expect(getSessionDetail(repo, est)!.usage).toMatchObject({ cost_source: "estimated", sources: [], tool_calls: [], token_source: null });
   });
 });

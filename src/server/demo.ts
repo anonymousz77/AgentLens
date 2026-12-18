@@ -17,6 +17,10 @@ import type {
 import { computeScore } from "../scoring/score";
 import { detectRegressions } from "../scoring/regressions";
 import { DEMO_CHANGE_SETS, buildPatch, countPatchLines, type DemoChangeSet } from "./demoPatches";
+import { buildSessionUsage } from "../api/usage";
+import type { CostSource, ToolCallRow, UsageSourceRow } from "../api/types";
+import { priceRequest } from "../capture/pricing";
+import { estimateCost } from "../cost/estimate";
 
 // ── Seeded LCG PRNG ───────────────────────────────────────────────────────────
 
@@ -84,6 +88,159 @@ function addedTestCases(patch: string): number {
   return patch.split("\n").filter((l) => /^\+\s*(it|test)\(/.test(l)).length;
 }
 
+// ── Usage per agent (capture design §9) ──────────────────────────────────────
+
+interface DemoUsage {
+  tokens: number | null;
+  costUsd: number | null;
+  costSource: CostSource;
+  captureSource: string | null;
+  sources: UsageSourceRow[];
+  toolCalls: ToolCallRow[];
+}
+
+/** Tool calls per name: [min calls, max calls, min ms per call, max ms per call, error rate]. */
+type ToolMix = ReadonlyArray<readonly [string, number, number, number, number, number]>;
+
+const CLAUDE_TOOLS: ToolMix = [
+  ["Read", 12, 70, 20, 140, 0],
+  ["Edit", 6, 34, 30, 220, 0.03],
+  ["Bash", 4, 40, 700, 24_000, 0.12],
+  ["Grep", 3, 24, 40, 320, 0],
+  ["Glob", 0, 10, 20, 150, 0],
+  ["Write", 0, 6, 30, 200, 0],
+  ["TodoWrite", 2, 10, 5, 30, 0],
+];
+
+const CURSOR_TOOLS: ToolMix = [
+  ["read_file", 10, 60, 15, 120, 0],
+  ["edit_file", 5, 30, 40, 400, 0.04],
+  ["run_terminal_cmd", 3, 25, 900, 30_000, 0.15],
+  ["codebase_search", 2, 16, 200, 1_800, 0],
+  ["grep_search", 2, 18, 40, 260, 0],
+  ["list_dir", 0, 8, 10, 80, 0],
+];
+
+function demoTools(rng: () => number, mix: ToolMix, source: string): ToolCallRow[] {
+  const rows: ToolCallRow[] = [];
+  for (const [name, lo, hi, msLo, msHi, errRate] of mix) {
+    const count = int(rng, lo, hi);
+    if (count === 0) continue;
+    let errors = 0;
+    let total = 0;
+    for (let k = 0; k < count; k++) {
+      if (rng() < errRate) errors++;
+      total += int(rng, msLo, msHi);
+    }
+    rows.push({ source, tool_name: name, count, errors, total_ms: total });
+  }
+  return rows.sort((a, b) => b.count - a.count || (a.tool_name < b.tool_name ? -1 : 1));
+}
+
+function usageRow(source: string, agentSessionId: string, startedMs: number, durationMs: number, extra: Partial<UsageSourceRow>): UsageSourceRow {
+  return {
+    source,
+    agent_session_id: agentSessionId,
+    model: null,
+    input_tokens: null,
+    output_tokens: null,
+    cache_read_tokens: null,
+    cache_write_tokens: null,
+    cost_usd: null,
+    cost_source: null,
+    started_at: new Date(startedMs).toISOString(),
+    ended_at: new Date(startedMs + durationMs).toISOString(),
+    active_ms: null,
+    parse_stats: null,
+    ...extra,
+  };
+}
+
+/**
+ * Synthetic usage that follows the cost rules: Claude Code sessions are priced
+ * from their transcript (a third also have complete OTLP, so their cost is
+ * reported), Cursor reports tool calls but no tokens, Aider reports its own
+ * cost, and agents Skry has no reader for get a diff estimate. Its own seeded
+ * generator, so adding it changed nothing else in the demo.
+ */
+function demoUsage(i: number, agent: string, startedMs: number, durationMs: number, linesAdded: number, linesRemoved: number): DemoUsage {
+  const rng = makeLcg(0x5eed0000 + i);
+  const agentSessionId = `${Math.floor(rng() * 0xffffffff).toString(16).padStart(8, "0")}-demo-${i}`;
+  if (agent === "claude-code") {
+    const model = rng() < 0.75 ? "claude-opus-5-5" : "claude-sonnet-5-5";
+    const responses = int(rng, 40, 260);
+    const input = responses * int(rng, 3, 30);
+    const output = responses * int(rng, 180, 900);
+    const cacheRead = responses * int(rng, 40_000, 140_000);
+    const write1h = responses * int(rng, 600, 4_000);
+    const write5m = int(rng, 0, 20_000);
+    const cost = priceRequest({ model, inputTokens: input, outputTokens: output, cacheReadTokens: cacheRead, cacheWrite5mTokens: write5m, cacheWrite1hTokens: write1h })!;
+    const toolCalls = demoTools(rng, CLAUDE_TOOLS, "claude-code-transcript");
+    const linesRead = responses * 3 + toolCalls.reduce((n, t) => n + t.count, 0) + int(rng, 20, 120);
+    const transcript = usageRow("claude-code-transcript", agentSessionId, startedMs, durationMs, {
+      model,
+      input_tokens: input,
+      output_tokens: output,
+      cache_read_tokens: cacheRead,
+      cache_write_tokens: write1h + write5m,
+      cost_usd: cost,
+      cost_source: "priced",
+      active_ms: Math.floor(durationMs * (0.55 + rng() * 0.35)),
+      parse_stats: {
+        files: int(rng, 1, 3),
+        linesRead,
+        malformed: 0,
+        oversize: 0,
+        outOfWindow: 0,
+        skippedByType: { "file-history-snapshot": int(rng, 4, 40), "ai-title": 1, "last-prompt": int(rng, 1, 6) },
+        failed: false,
+      },
+    });
+    const sources = [transcript];
+    let costSource: CostSource = "priced";
+    if (i % 3 === 0) {
+      // Claude Code's own cost over OTLP, covering every request: reported.
+      sources.push(
+        usageRow("claude-code-otel", agentSessionId, startedMs, durationMs, {
+          model,
+          input_tokens: input,
+          output_tokens: output,
+          cache_read_tokens: cacheRead,
+          cache_write_tokens: write1h + write5m,
+          cost_usd: Math.round(cost * 10_000) / 10_000,
+          cost_source: "reported",
+        })
+      );
+      costSource = "reported";
+    }
+    const costUsd = costSource === "reported" ? sources[1]!.cost_usd : cost;
+    return { tokens: input + output + cacheRead + write1h + write5m, costUsd, costSource, captureSource: "claude-code", sources, toolCalls };
+  }
+  if (agent === "cursor") {
+    const toolCalls = demoTools(rng, CURSOR_TOOLS, "cursor-hooks");
+    const row = usageRow("cursor-hooks", agentSessionId, startedMs, durationMs, { model: rng() < 0.5 ? "claude-sonnet-5-5" : "claude-opus-5-5" });
+    return { tokens: null, costUsd: null, costSource: "unknown", captureSource: "cursor", sources: [row], toolCalls };
+  }
+  if (agent === "aider") {
+    const sent = int(rng, 18_000, 220_000);
+    const received = int(rng, 1_500, 22_000);
+    // Aider prints its own cost per message; the session total is what it reported.
+    const cost = Math.round(((sent * 2 + received * 10) / 1_000_000) * 100) / 100;
+    const row = usageRow("aider", "", startedMs, durationMs, {
+      model: "claude-sonnet-5-5",
+      input_tokens: sent,
+      output_tokens: received,
+      cost_usd: cost,
+      cost_source: "reported",
+      parse_stats: { files: 1, linesRead: int(rng, 60, 400), malformed: 0, oversize: 0, outOfWindow: 0, skippedByType: {}, failed: false },
+    });
+    return { tokens: sent + received, costUsd: cost, costSource: "reported", captureSource: null, sources: [row], toolCalls: [] };
+  }
+  // No reader for this agent: a diff estimate, marked as one.
+  const est = estimateCost({ lines_added: linesAdded, lines_removed: linesRemoved }, DEFAULT_CONFIG.cost);
+  return { tokens: est.tokens, costUsd: est.cost_usd, costSource: "estimated", captureSource: null, sources: [], toolCalls: [] };
+}
+
 // ── Per-session generation ────────────────────────────────────────────────────
 
 interface DemoSession {
@@ -115,11 +272,9 @@ function generateSession(i: number, rng: () => number, uses: Map<DemoChangeSet, 
   const startedAt  = new Date(startedMs).toISOString();
   const endedAt    = new Date(startedMs + durationMs).toISOString();
 
-  // Tokens / cost (70 % have real token counts, rest are diff-estimated).
-  const hasTokens     = rng() < 0.7;
-  const tokens        = hasTokens ? Math.floor(8_000 + rng() * 120_000) : null;
-  const costUsd       = hasTokens ? (tokens! / 1_000_000) * 3 : null;
-  const costEstimated = hasTokens ? 0 : 1;
+  // Usage comes from its own generator (demoUsage); these two draws keep the
+  // rest of the generated data exactly as it was before usage was added.
+  if (rng() < 0.7) rng();
 
   // Git SHAs — 7-char hex strings.
   const sha     = () => Math.floor(rng() * 0xfffffff).toString(16).padStart(7, "0");
@@ -230,6 +385,8 @@ function generateSession(i: number, rng: () => number, uses: Map<DemoChangeSet, 
     patch,
   };
 
+  const usageParts = demoUsage(i, agent, startedMs, durationMs, linesAdded, linesRemoved);
+
   const session: Session = {
     id: sid,
     repo_path: "/demo/my-project",
@@ -239,9 +396,12 @@ function generateSession(i: number, rng: () => number, uses: Map<DemoChangeSet, 
     git_base_sha: baseSha,
     git_head_sha: headSha,
     score,
-    tokens,
-    cost_usd: costUsd,
-    cost_estimated: costEstimated,
+    tokens: usageParts.tokens,
+    cost_usd: usageParts.costUsd,
+    cost_estimated: usageParts.costSource === "estimated" ? 1 : 0,
+    cost_source: usageParts.costSource,
+    capture_source: usageParts.captureSource,
+    score_status: "scored",
     notes: null,
     task,
   };
@@ -257,7 +417,7 @@ function generateSession(i: number, rng: () => number, uses: Map<DemoChangeSet, 
     lines_removed:    linesRemoved,
     regressions_count: regressions.length,
     task,
-    cost_estimated: costEstimated,
+    cost_estimated: session.cost_estimated,
   };
 
   const detail: SessionDetail = {
@@ -269,6 +429,7 @@ function generateSession(i: number, rng: () => number, uses: Map<DemoChangeSet, 
     regressions,
     score_breakdown: breakdown,
     score,
+    usage: buildSessionUsage(session, usageParts.sources, usageParts.toolCalls),
   };
 
   return { summary, detail };

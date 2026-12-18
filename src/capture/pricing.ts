@@ -98,7 +98,7 @@ const MODELS: Readonly<Record<string, ModelPrice>> = {
 };
 
 export function isPricedModel(model: string): boolean {
-  return Object.hasOwn(MODELS, model);
+  return Object.prototype.hasOwnProperty.call(MODELS, model);
 }
 
 export interface PricedRequest {
@@ -123,7 +123,7 @@ export interface PricedRequest {
  * pricing modifiers is not in the published list this table was taken from.
  */
 export function priceRequest(req: PricedRequest): number | null {
-  const price = Object.hasOwn(MODELS, req.model) ? MODELS[req.model] : undefined;
+  const price = Object.prototype.hasOwnProperty.call(MODELS, req.model) ? MODELS[req.model] : undefined;
   if (price === undefined) return null;
   const tier = req.serviceTier ?? "standard";
   if (tier !== "standard") return null;

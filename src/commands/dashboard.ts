@@ -4,7 +4,7 @@ import pc from "picocolors";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { isInitialized } from "../db/database";
+import { isInitialized, openDatabase } from "../db/database";
 import { getSessionCount } from "../api/read";
 import { handleApi } from "../server/api";
 import { serveStatic } from "../server/static";
@@ -65,6 +65,8 @@ export function runDashboard(
   // Auto-demo kicks in when the DB is empty so first-run users see a live scene.
   let autoDemo = false;
   if (!explicitDemo && isInitialized(repoRoot)) {
+    // The API reads the database read-only: bring it to the current schema first.
+    openDatabase(repoRoot).close();
     autoDemo = getSessionCount(repoRoot) === 0;
   }
 

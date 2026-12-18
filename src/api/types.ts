@@ -1,5 +1,51 @@
 import type { Check, Diff, Regression, Session } from "../types";
 import type { BreakdownItem } from "../scoring/score";
+import type { ParseStats } from "../capture/usage";
+
+/** Which rule of the capture design (§9) gave a session its cost. */
+export type CostSource = "reported" | "priced" | "manual" | "unknown" | "estimated";
+
+/** One `agent_usage` row: what one source reported for one agent session. */
+export interface UsageSourceRow {
+  source: string;
+  agent_session_id: string;
+  model: string | null;
+  input_tokens: number | null;
+  output_tokens: number | null;
+  cache_read_tokens: number | null;
+  cache_write_tokens: number | null;
+  cost_usd: number | null;
+  cost_source: string | null;
+  started_at: string | null;
+  ended_at: string | null;
+  active_ms: number | null;
+  parse_stats: ParseStats | null;
+}
+
+export interface ToolCallRow {
+  source: string;
+  tool_name: string;
+  count: number;
+  errors: number;
+  total_ms: number | null;
+}
+
+/** Usage shown for a session: tokens of the preferred source, cost with its source, tool calls. */
+export interface SessionUsage {
+  cost_usd: number | null;
+  cost_source: CostSource | null;
+  /** The agent hook that recorded the session ("claude-code", "cursor"), else null. */
+  capture_source: string | null;
+  model: string | null;
+  /** Source the token counts come from (transcript, else OTLP, else another reader). */
+  token_source: string | null;
+  input_tokens: number | null;
+  output_tokens: number | null;
+  cache_read_tokens: number | null;
+  cache_write_tokens: number | null;
+  sources: UsageSourceRow[];
+  tool_calls: ToolCallRow[];
+}
 
 export interface SessionSummary {
   id: string;
@@ -37,6 +83,8 @@ export interface SessionDetail {
   score_breakdown: BreakdownItem[];
   /** Score recomputed live — always up to date with current config. */
   score: number;
+  /** Tokens, cost and tool calls (capture design §9). */
+  usage: SessionUsage;
 }
 
 export interface ScoreOverTimePoint {
