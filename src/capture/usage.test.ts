@@ -151,6 +151,32 @@ describe("worker: transcript usage and cost for a Claude Code hook session", () 
     expect(bytes).not.toContain(CANARY);
   });
 
+  it("still scores the session when a transcript file disappears between resolving and reading", async () => {
+    const fx = generateClaudeTranscript(claudeHome, { seed: 11, subagents: 2 });
+    let deleted = "";
+    const id = await scoreHookSession(fx, {
+      quiet: async (files) => {
+        // A subagent transcript is removed after the files were resolved.
+        expect(files.length).toBeGreaterThan(1);
+        deleted = files[1]!;
+        fs.rmSync(deleted);
+      },
+    });
+    expect(deleted).not.toBe("");
+    withDb((db) => {
+      expect(getUsageRows(db, id)).toEqual([]);
+      expect(get(db, "SELECT capture_state, score_status, cost_source FROM sessions WHERE id = ?", id)).toEqual({
+        capture_state: "done",
+        score_status: "scored",
+        cost_source: "unknown",
+      });
+      expect(get<{ score: number | null }>(db, "SELECT score FROM sessions WHERE id = ?", id)!.score).not.toBeNull();
+    });
+    const log = fs.readFileSync(path.join(repo, ".skry", "logs", "hooks.log"), "utf8");
+    expect(log).toContain("transcript-read-failed ENOENT");
+    expect(log).not.toContain(path.basename(deleted));
+  });
+
   it("leaves usage out and logs a code when the transcript path points outside the projects directory", async () => {
     const fx = generateClaudeTranscript(claudeHome, { seed: 3 });
     const forged = path.join(repo, "forged.jsonl");

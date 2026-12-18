@@ -85,3 +85,14 @@ describe("bisectFirstBad — duplicate probe guard", () => {
     expect(() => bisectFirstBad(16, (i) => i >= 8)).not.toThrow();
   });
 });
+
+describe("bisectFirstBad — probe discipline", () => {
+  it("probes the midpoint of the open range, never the known endpoints", async () => {
+    const calls: number[] = [];
+    await bisectFirstBad(9, (i) => {
+      calls.push(i);
+      return i >= 6;
+    });
+    expect(calls).toEqual([4, 6, 5]);
+  });
+});

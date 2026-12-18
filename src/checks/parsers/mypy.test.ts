@@ -45,3 +45,15 @@ src/foo.py:9: error: Return type mismatch
     expect(r.total).toBe(1);
   });
 });
+
+describe("mypy parser: precedence", () => {
+  it("trusts the Success line over the exit code", () => {
+    expect(parse("Success: no issues found in 3 source files", 1).failed).toBe(0);
+    expect(parse("x.py:1: error: nope\nSuccess: no issues found", 1).failed).toBe(0);
+  });
+
+  it("prefers the Found-N summary over counting error lines", () => {
+    expect(parse("a.py:1: error: x\nFound 7 errors in 1 file (checked 1 source file)", 1).failed).toBe(7);
+    expect(parse("Found 1 error in 1 file", 1).failed).toBe(1);
+  });
+});

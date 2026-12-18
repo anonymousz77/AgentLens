@@ -2,18 +2,42 @@
 
 ## Supported versions
 
-Security fixes are released for the latest minor version of `skry` on npm.
-Skry Cloud fixes are deployed continuously.
+| Version | Supported |
+|---|---|
+| Latest `1.x` release of `skry` on npm | Yes: security fixes are released as patch or minor versions |
+| Anything older than the latest minor | No: upgrade to the latest release |
+| Pre-release builds from `main` | Fixed on `main`, no backports |
+
+Skry Cloud fixes are deployed continuously. The package has not been published to npm yet; until the first release the supported code is `main`.
 
 ## Reporting a vulnerability
 
-Please report vulnerabilities privately through
-[GitHub Security Advisories](https://github.com/anonymousz77/AgentLens/security/advisories/new)
-("Report a vulnerability"). Do not open a public issue. Include the affected
+Report privately through GitHub's private vulnerability reporting:
+[open a report](https://github.com/anonymousz77/AgentLens/security/advisories/new)
+(repository **Security** tab, **Report a vulnerability**). Do not open a public issue or pull request. Include the affected
 version, a reproduction, and the impact you observed. You can expect an initial
 response within 3 working days and a fix or mitigation plan within 14 days for
 confirmed issues. Reporters are credited in the release notes unless they ask
 otherwise.
+
+## Releases and supply chain
+
+- Releases are published only by the `Release` GitHub Actions workflow using npm trusted publishing (OIDC): no npm token exists to leak, and every version carries a provenance attestation tying it to the commit and workflow that built it. Check with `npm audit signatures`.
+- Each GitHub Release has a CycloneDX SBOM of the production dependencies attached.
+- `skry ci init` pins the exact Skry version with an integrity hash in the generated workflow (see below).
+
+## Dependency audit
+
+`npm audit` reports **0 vulnerabilities** in the three projects of this repository (root CLI and library, `dashboard/`, `site/`), checked on 2026-12-18. Fixes that needed more than a patch update:
+
+| Project | Finding | Resolution |
+|---|---|---|
+| root | `semver` ReDoS (GHSA-rfgr-cjwv-66j6) pinned to 7.7.x by `@microsoft/api-extractor` and `@rushstack/node-core-library` | `overrides` to `semver ^7.8.6` (development tooling only) |
+| root | `minimatch` DoS (GHSA-g3hv-75wg-m249) in `@stryker-mutator/core` | `overrides` to `minimatch ^11.0.18` (development tooling only) |
+| dashboard | `vite` 5 / `esbuild` dev-server request exposure and path traversal; `react-router` 6 open redirect and ReDoS | `vite` 6.4.6, `react-router-dom` 7.18.8 (the demo and dashboard builds and both Playwright suites pass) |
+| site | `css-what` selector DoS (through `astro` > `svgo` > `css-select`) | `overrides` to `css-what ^8.1.0`; the only other fix is downgrading Astro by two major versions |
+
+No exceptions are open. When a future audit finding cannot be fixed without a breaking change, it is listed here with the reason it does not apply to Skry's use (for example: development-server only, never shipped in `dist/`) and the date to revisit.
 
 ## Trust model
 

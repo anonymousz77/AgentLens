@@ -76,7 +76,12 @@ export function resolveTranscriptFiles(transcriptPath: string, agentSessionId: s
   }
   const roots = claudeProjectsRoots(env);
   const contained = (p: string) => roots.some((root) => inside(p, root));
-  if (!contained(main) || !fs.statSync(main).isFile()) return { rejected: "outside-projects" };
+  if (!contained(main)) return { rejected: "outside-projects" };
+  try {
+    if (!fs.statSync(main).isFile()) return { rejected: "outside-projects" };
+  } catch {
+    return { rejected: "missing" };
+  }
   const files = [main];
   const subDir = path.join(path.dirname(main), agentSessionId, "subagents");
   let entries: string[] = [];

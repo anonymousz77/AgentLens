@@ -50,7 +50,7 @@ function extractFirstHunk(section: string): string | null {
 function isTestFile(filePath: string): boolean {
   return (
     /\.(test|spec)\.[^.]+$/.test(filePath) ||
-    /\/(test|tests|__tests__)\//.test(filePath)
+    /(^|\/)(test|tests|__tests__)\//.test(filePath)
   );
 }
 

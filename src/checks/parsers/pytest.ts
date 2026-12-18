@@ -5,6 +5,9 @@ const ANSI_RE = /\x1b\[[0-9;]*m/g;
 // pytest's final summary line, e.g. "3 failed, 19 passed, 2 warnings in 0.12s".
 // pytest orders outcomes itself (failed before passed), so counts are read by
 // name rather than by position.
+// A real summary line is short. Longer lines are skipped: the pattern below backtracks
+// quadratically on a megabyte-long line of repeated "1 passed" (found by a property test).
+const MAX_SUMMARY_LINE = 500;
 const SUMMARY_LINE_RE = /\d+ (?:passed|failed)\b.*\bin [\d.]+s/;
 
 function countOf(line: string, outcome: string): number {
@@ -18,7 +21,7 @@ export function parse(output: string, exitCode: number): ParseResult {
   const summary = plain
     .split(/\r?\n/)
     .reverse()
-    .find((line) => SUMMARY_LINE_RE.test(line));
+    .find((line) => line.length <= MAX_SUMMARY_LINE && SUMMARY_LINE_RE.test(line));
 
   if (summary === undefined) {
     if (exitCode === 0) {
