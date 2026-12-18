@@ -99,8 +99,26 @@ function fromEvents(sessionId: string, events: readonly EventRow[], transcript: 
 }
 
 /**
+ * Whether a delta point belongs to the window: the one its interval ends in,
+ * (start, end]. Each point counts in exactly one of adjacent windows (turns,
+ * continuations), never in both.
+ */
+function deltaIn(p: PointRow, window: Window): boolean {
+  return p.end_ms > window.startMs && p.end_ms <= window.endMs;
+}
+
+/**
+ * A delta point that started inside the window but ends after it: part of
+ * its value is this window's, but it is counted in the next one, so the
+ * window's sums are short.
+ */
+function straddlesEnd(p: PointRow, window: Window): boolean {
+  return p.temporality === "delta" && p.start_ms < window.endMs && p.end_ms > window.endMs;
+}
+
+/**
  * The value a series contributed inside the window. Delta points are summed
- * when their interval overlaps the window; a cumulative series contributes
+ * when their interval ends in the window; a cumulative series contributes
  * its last value in the window minus its last value before it.
  */
 function seriesValue(points: readonly PointRow[], window: Window): number {
@@ -108,7 +126,7 @@ function seriesValue(points: readonly PointRow[], window: Window): number {
   const cumulative = new Map<string, PointRow[]>();
   for (const p of points) {
     if (p.temporality === "delta") {
-      if (p.end_ms >= window.startMs && p.start_ms <= window.endMs) total += p.value;
+      if (deltaIn(p, window)) total += p.value;
     } else {
       const key = `${p.metric}|${p.type}|${p.model}|${p.start_ms}`;
       const list = cumulative.get(key) ?? [];
@@ -132,7 +150,8 @@ function fromPoints(sessionId: string, points: readonly PointRow[], window: Wind
   const tokens = (type: string) => Math.round(seriesValue(pick("tokens", type), window));
   const costPoints = pick("cost", "");
   const tokenPoints = points.filter((p) => p.metric === "tokens");
-  const relevant = (list: readonly PointRow[]) => list.some((p) => p.end_ms >= window.startMs && p.start_ms <= window.endMs);
+  const relevant = (list: readonly PointRow[]) =>
+    list.some((p) => (p.temporality === "delta" ? deltaIn(p, window) : p.end_ms >= window.startMs && p.start_ms <= window.endMs));
   if (!relevant(costPoints) && !relevant(tokenPoints)) return null;
   const outByModel = new Map<string, number>();
   for (const model of new Set(tokenPoints.map((p) => p.model))) {
@@ -155,7 +174,9 @@ function fromPoints(sessionId: string, points: readonly PointRow[], window: Wind
     endedAt: null,
     activeMs: null,
     parseStats: { ...emptyParseStats(), linesRead: points.length },
-    complete: hasCost,
+    // A point split across the window's end leaves its share uncounted: the
+    // sums are kept, but the cost is not taken as the session's.
+    complete: hasCost && !points.some((p) => straddlesEnd(p, window)),
   };
 }
 
