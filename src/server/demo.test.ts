@@ -215,3 +215,52 @@ describe("demo data honesty", () => {
     expect(breaks[0]!.regressions[0]!.severity).toBe("critical");
   });
 });
+
+describe("demo usage (capture design §9)", () => {
+  const details = () => getDemoSessions().map((s) => getDemoSession(s.id)!);
+
+  it("gives every agent the cost source its reader would produce", () => {
+    const expected: Record<string, string[]> = {
+      "claude-code": ["priced", "reported"],
+      cursor: ["unknown"],
+      aider: ["reported"],
+      copilot: ["estimated"],
+      windsurf: ["estimated"],
+    };
+    for (const d of details()) {
+      expect(expected[d.session.agent_name!]).toContain(d.usage.cost_source);
+      expect(d.session.cost_source).toBe(d.usage.cost_source);
+      expect(d.session.cost_estimated).toBe(d.usage.cost_source === "estimated" ? 1 : 0);
+    }
+    const sources = new Set(details().map((d) => d.usage.cost_source));
+    expect([...sources].sort()).toEqual(["estimated", "priced", "reported", "unknown"]);
+  });
+
+  it("keeps session totals consistent with the usage shown", () => {
+    for (const d of details()) {
+      const u = d.usage;
+      expect(u.cost_usd).toBe(d.session.cost_usd);
+      if (d.session.agent_name === "claude-code") {
+        expect(u.token_source).toBe("claude-code-transcript");
+        expect(u.input_tokens! + u.output_tokens! + u.cache_read_tokens! + u.cache_write_tokens!).toBe(d.session.tokens);
+        expect(u.model).toMatch(/^claude-(opus|sonnet)-5-5$/);
+        expect(u.tool_calls.length).toBeGreaterThan(0);
+        expect(u.tool_calls.every((t) => t.source === "claude-code-transcript")).toBe(true);
+        expect(u.cost_usd).toBeGreaterThan(0);
+      }
+      if (d.session.agent_name === "cursor") {
+        expect([u.input_tokens, u.output_tokens, u.cost_usd, d.session.tokens]).toEqual([null, null, null, null]);
+        expect(u.tool_calls.length).toBeGreaterThan(0);
+        expect(u.capture_source).toBe("cursor");
+      }
+      if (d.session.agent_name === "aider") {
+        expect(u.cache_read_tokens).toBeNull();
+        expect(u.input_tokens! + u.output_tokens!).toBe(d.session.tokens);
+      }
+    }
+  });
+
+  it("is deterministic", () => {
+    expect(details().map((d) => d.usage)).toEqual(details().map((d) => d.usage));
+  });
+});

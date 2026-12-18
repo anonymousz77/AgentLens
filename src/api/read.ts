@@ -1,4 +1,4 @@
-import type { Db } from "../db/driver";
+import { get, type Db } from "../db/driver";
 import { isInitialized, openReadonlyDatabase } from "../db/database";
 import {
   countSessions,
@@ -15,7 +15,13 @@ import { computeScore } from "../scoring/score";
 import { detectRegressions } from "../scoring/regressions";
 import { loadScoringConfig } from "../config";
 import type { SessionPage, SessionPageQuery } from "./paging";
+import { getToolCallRows, getUsageRows } from "../capture/usage";
+import { buildSessionUsage } from "./usage";
 import type { AgentStats, CheckDelta, CoverageOverTimePoint, ScoreOverTimePoint, SessionDetail, SessionSummary } from "./types";
+
+function hasUsageTables(db: Db): boolean {
+  return get(db, "SELECT 1 AS x FROM sqlite_master WHERE type = 'table' AND name = 'tool_calls'") !== undefined;
+}
 
 function openReadonlyDb(repoRoot: string): Db {
   return openReadonlyDatabase(repoRoot);
@@ -142,6 +148,10 @@ export function getSessionDetail(
       regressions,
       score_breakdown: breakdown,
       score,
+      // A database not migrated to v5 yet has no usage tables.
+      usage: hasUsageTables(db)
+        ? buildSessionUsage(session, getUsageRows(db, session.id), getToolCallRows(db, session.id))
+        : buildSessionUsage(session, [], []),
     };
   } finally {
     db.close();

@@ -208,7 +208,9 @@ describe("worker", () => {
         "SELECT score, score_status, capture_state, cost_source FROM sessions WHERE id = ?",
         opened.sessionId
       );
-      expect(row).toMatchObject({ score_status: "scored", capture_state: "done", cost_source: "estimated" });
+      // No transcript: an agent session's cost is unknown, never a diff estimate (§9).
+      expect(row).toMatchObject({ score_status: "scored", capture_state: "done", cost_source: "unknown" });
+      expect(get(db, "SELECT cost_usd, cost_estimated FROM sessions WHERE id = ?", opened.sessionId)).toEqual({ cost_usd: null, cost_estimated: 0 });
       expect(row!.score).toBeLessThan(100);
       expect(getChecksByPhase(db, opened.sessionId, "baseline")).toHaveLength(2);
       expect(all(db, "SELECT id FROM regressions WHERE session_id = ?", opened.sessionId).length).toBeGreaterThan(0);

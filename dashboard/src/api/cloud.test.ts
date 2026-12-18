@@ -62,6 +62,16 @@ describe("cloud session detail", () => {
     }
   });
 
+  it("shows the pushed cost with its source label and model, and no per-source breakdown", () => {
+    for (const id of ids) {
+      const row = asCloudRow(id);
+      const cloud = toSessionDetail({ ...row, model: "claude-opus-5-5" });
+      expect(cloud.usage).toMatchObject({ cost_usd: row.cost_usd, cost_source: row.cost_source, model: "claude-opus-5-5", sources: [], tool_calls: [] });
+    }
+    expect(toSessionDetail({ ...asCloudRow(ids[0]!), cost_source: "made-up" }).usage.cost_source).toBeNull();
+    expect(toSessionDetail({ ...asCloudRow(ids[0]!), cost_source: null }).usage.cost_source).toBeNull();
+  });
+
   it("has no source, paths, check output or commits, since Cloud never receives them", () => {
     for (const id of ids) {
       const cloud = toSessionDetail(asCloudRow(id));

@@ -53,6 +53,9 @@ export interface Session {
   notes: string | null;
   task: string | null;
   cost_estimated: number;
+  cost_source?: CostSource | null;
+  capture_source?: string | null;
+  score_status?: string | null;
 }
 
 export interface Regression {
@@ -87,6 +90,58 @@ export interface SessionDetail {
   regressions: Regression[];
   score_breakdown: BreakdownItem[];
   score: number;
+  usage: SessionUsage;
+}
+
+/** Which rule gave a session its cost (capture design §9). */
+export type CostSource = "reported" | "priced" | "manual" | "unknown" | "estimated";
+
+export interface ParseStats {
+  files: number;
+  linesRead: number;
+  malformed: number;
+  oversize: number;
+  outOfWindow: number;
+  skippedByType: Record<string, number>;
+  failed: boolean;
+}
+
+export interface UsageSourceRow {
+  source: string;
+  agent_session_id: string;
+  model: string | null;
+  input_tokens: number | null;
+  output_tokens: number | null;
+  cache_read_tokens: number | null;
+  cache_write_tokens: number | null;
+  cost_usd: number | null;
+  cost_source: string | null;
+  started_at: string | null;
+  ended_at: string | null;
+  active_ms: number | null;
+  parse_stats: ParseStats | null;
+}
+
+export interface ToolCallRow {
+  source: string;
+  tool_name: string;
+  count: number;
+  errors: number;
+  total_ms: number | null;
+}
+
+export interface SessionUsage {
+  cost_usd: number | null;
+  cost_source: CostSource | null;
+  capture_source: string | null;
+  model: string | null;
+  token_source: string | null;
+  input_tokens: number | null;
+  output_tokens: number | null;
+  cache_read_tokens: number | null;
+  cache_write_tokens: number | null;
+  sources: UsageSourceRow[];
+  tool_calls: ToolCallRow[];
 }
 
 export interface ScoreOverTimePoint {

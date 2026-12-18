@@ -1,0 +1,71 @@
+{
+  "bench": "ingest",
+  "budget": "Claude Code transcript reading >= 20 MB/s single core (generated 50 MB transcript)",
+  "met": true,
+  "summary": {
+    "bytes": 50001045,
+    "lines": 48405,
+    "responses": 11525,
+    "runs": 10,
+    "warmup": 2,
+    "mbps": {
+      "n": 10,
+      "min": 281.9,
+      "p50": 335.6,
+      "p95": 381,
+      "p99": 381,
+      "max": 381,
+      "mean": 333.77000000000004
+    },
+    "ms": {
+      "n": 10,
+      "min": 131.2,
+      "p50": 146.8,
+      "p95": 177.4,
+      "p99": 177.4,
+      "max": 177.4,
+      "mean": 150.84
+    }
+  },
+  "samples": {
+    "mbps": [
+      335.6,
+      315.9,
+      315,
+      340.7,
+      314.3,
+      341.8,
+      340.7,
+      370.8,
+      381,
+      281.9
+    ],
+    "ms": [
+      149,
+      158.3,
+      158.7,
+      146.8,
+      159.1,
+      146.3,
+      146.7,
+      134.9,
+      131.2,
+      177.4
+    ]
+  },
+  "measuredAt": "2026-12-18T07:43:58.326Z",
+  "machine": {
+    "platform": "win32",
+    "release": "10.0.26100",
+    "arch": "x64",
+    "cpu": "13th Gen Intel(R) Core(TM) i7-13620H",
+    "cores": 16,
+    "memoryGiB": 15.6,
+    "node": "v24.24.0",
+    "git": "git version 2.55.0.windows.3",
+    "ci": false,
+    "runner": null,
+    "powerScheme": "Balanced",
+    "loadAvg1m": null
+  }
+}

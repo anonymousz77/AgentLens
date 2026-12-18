@@ -7,7 +7,7 @@
  * member's Supabase access token, if any; Postgres RLS decides what it may
  * read, so a missing or foreign org simply answers 404.
  */
-import type { AgentStats, Check, CheckDelta, SessionDetail } from "./types";
+import type { AgentStats, Check, CheckDelta, CostSource, SessionDetail } from "./types";
 import type { SessionPage, SessionPageQuery } from "./paging";
 import { sessionPageSearch } from "./paging";
 import { getAccessToken } from "../cloud/auth";
@@ -201,8 +201,25 @@ export function toSessionDetail(s: CloudSession): SessionDetail {
     })),
     score_breakdown: s.score_breakdown,
     score: s.score ?? computed,
+    // A pushed summary carries the cost, its source label and the model, not
+    // the per-source token counts or tool calls.
+    usage: {
+      cost_usd: s.cost_usd,
+      cost_source: COST_SOURCES.has(s.cost_source ?? "") ? (s.cost_source as CostSource) : null,
+      capture_source: null,
+      model: s.model,
+      token_source: null,
+      input_tokens: null,
+      output_tokens: null,
+      cache_read_tokens: null,
+      cache_write_tokens: null,
+      sources: [],
+      tool_calls: [],
+    },
   };
 }
+
+const COST_SOURCES: ReadonlySet<string> = new Set<CostSource>(["reported", "priced", "manual", "unknown", "estimated"]);
 
 export const fetchCloudSessionDetail = (id: string): Promise<SessionDetail> =>
   get<CloudSession>(`/session?org=${org()}&id=${encodeURIComponent(id)}`).then(toSessionDetail);

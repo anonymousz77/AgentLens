@@ -1,6 +1,6 @@
 ---
 title: Benchmarks
-description: Measured latencies for scoring, the dashboard API, bisection, snapshots and agent hooks, with raw samples and how to reproduce them.
+description: Measured latencies for scoring, the dashboard API, bisection, snapshots, agent hooks and transcript reading, with raw samples and how to reproduce them.
 order: 6
 ---
 
@@ -42,6 +42,7 @@ boundaries also write a git snapshot of the working tree.
 | Hook, SessionStart (snapshot + session row) | p95 ≤ 250 ms | p95 143.4 ms, met | p95 473.8 ms, **missed** |
 | Hook, SessionEnd | p95 ≤ 250 ms | p95 104.5 ms, met | p95 437.4 ms, **missed** |
 | Snapshot, 50,000 files | — | p95 117.9 ms | p95 457 ms |
+| Claude Code transcript reading, generated 50 MB, 10 reads | ≥ 20 MB/s | — | slowest 281.9 MB/s, median 335.6 MB/s, met |
 
 On Windows, starting Node and git processes costs several times more than on Linux, and a boundary event runs four
 git processes. Checks never run inside the hook: a detached worker runs them afterwards, so the agent waits only for
@@ -60,6 +61,10 @@ the times above. Linux numbers come from workflow run
 - **bisect.** A 1,001-commit repository built with `git fast-import`, where one commit breaks a vitest test. The real
   bisection code runs with real commit enumeration and real check runs: each probe creates a detached worktree, links
   dependencies, runs vitest through Skry's check pipeline and removes the worktree. The check cache is off.
+- **ingest.** A generated 50 MB Claude Code transcript (48,405 lines, 11,525 responses split over several lines each,
+  tool results up to 2 KB) read by the transcript reader: two warm-up reads, then 10 timed reads. Each read must
+  report the generator's exact output token total. The budget is a floor, so the slowest read decides. Measured on the
+  laptop with Node 24.24.0 and the "Balanced" power scheme.
 
 ## Reproduce
 
@@ -67,12 +72,13 @@ From a clone of the repository:
 
 ```sh
 npm ci
-npm run bench            # all five
+npm run bench            # all six
 npm run bench:scoring
 npm run bench:api
 npm run bench:bisect
 npm run bench:snapshot
 npm run bench:hook
+npm run bench:ingest
 ```
 
 | Variable | Effect |
@@ -82,6 +88,7 @@ npm run bench:hook
 | `SKRY_BENCH_ITER` | Iterations for scoring. Default 10,000 |
 | `SKRY_BENCH_SESSIONS`, `SKRY_BENCH_REQUESTS` | Size of the API run. Defaults 10,000 and 100 |
 | `SKRY_BENCH_COMMITS`, `SKRY_BENCH_POSITIONS` | Size of the bisect run. Defaults 1,000 commits at positions 1, 250, 500, 777 and 1000 |
+| `SKRY_BENCH_INGEST_BYTES`, `SKRY_BENCH_INGEST_RUNS` | Size of the ingest run. Defaults 50 MB and 10 timed reads |
 
 A weekly workflow runs the same commands on `ubuntu-latest` and uploads the JSON files as an artifact. It does not
 fail on a missed budget, because shared runners are too noisy to gate on.

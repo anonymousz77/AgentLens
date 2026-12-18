@@ -21,6 +21,12 @@ export interface Session {
   cost_estimated: number;        // 0 = real tokens, 1 = diff-based estimate
   notes:          string | null;
   task:           string | null;
+  /** v5: which cost rule applied (capture design §9); null on sessions scored before v5. */
+  cost_source?: "reported" | "priced" | "manual" | "unknown" | "estimated" | null;
+  /** v5: the agent hook that recorded the session ('claude-code', 'cursor'), else null. */
+  capture_source?: string | null;
+  /** v5: why the score is what it is (scored, partial, no-baseline, checks-unrunnable, capture-failed). */
+  score_status?: string | null;
 }
 
 export interface Diff {

@@ -2,7 +2,7 @@
  * The capture worker (`skry internal drain <repo>`, docs/designs/capture.md
  * §5.4). Hooks never wait for checks: they record snapshots and start this
  * process, which checks both snapshots of each queued hook session in
- * detached worktrees, then scores it. One worker per repository, guarded by
+ * detached worktrees, scores it, and reads the agent's usage. One worker per repository, guarded by
  * a heartbeat lock row.
  */
 import crypto from "node:crypto";
@@ -10,6 +10,7 @@ import { openDatabase } from "../db/database";
 import { get, transaction, type Db } from "../db/driver";
 import { finalizeHookSession, runChecksAt, storeChecks, type PreCheckResult } from "../pipeline";
 import { logHook } from "./log";
+import { collectHookUsage, type ReaderDeps } from "./readers";
 import {
   MAX_ATTEMPTS,
   acquireLock,
@@ -28,6 +29,8 @@ export interface DrainDeps {
   /** Runs the checks of one snapshot (default: in a detached worktree). */
   checkAt?: (repoRoot: string, sha: string, signal: AbortSignal) => Promise<PreCheckResult[]>;
   now?: () => Date;
+  /** Reader environment and transcript wait (tests make it instant). */
+  readers?: ReaderDeps;
 }
 
 export interface DrainResult {
@@ -71,7 +74,7 @@ export async function drain(repoRoot: string, deps: DrainDeps = {}): Promise<Dra
             continue;
           }
           try {
-            await processRow(repoRoot, db, row, (sha) => checkAt(repoRoot, sha, abort.signal), now);
+            await processRow(repoRoot, db, row, (sha) => checkAt(repoRoot, sha, abort.signal), now, deps.readers);
             out.processed.push(row.id);
           } catch (e) {
             // Left as it was; the attempt counter decides when to give up.
@@ -104,7 +107,8 @@ async function processRow(
   db: Db,
   row: HookSessionRow,
   checkAt: (sha: string) => Promise<PreCheckResult[]>,
-  now: () => Date
+  now: () => Date,
+  readers: ReaderDeps | undefined
 ): Promise<void> {
   if (row.s0_sha === null) throw new Error("hook session without s0");
   if (row.baseline_at === null) {
@@ -127,5 +131,6 @@ async function processRow(
   }
   if (row.s1_sha === null) throw new Error("pending hook session without s1");
   const finalChecks = await checkAt(row.s1_sha);
-  finalizeHookSession(repoRoot, db, { sessionId: row.id, s0Sha: row.s0_sha, s1Sha: row.s1_sha, finalChecks });
+  const usage = await collectHookUsage(repoRoot, row, readers);
+  finalizeHookSession(repoRoot, db, { sessionId: row.id, s0Sha: row.s0_sha, s1Sha: row.s1_sha, finalChecks, usage });
 }
