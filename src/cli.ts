@@ -18,6 +18,7 @@ import { runAgentRun } from "./commands/run";
 import { runAdapter } from "./commands/adapter";
 import { runHooksInstall, runHooksStatus, runHooksUnenrol, runHooksUninstall, type HooksCommandOptions } from "./commands/hooks";
 import { runBisect } from "./commands/bisect";
+import { runDoctor } from "./commands/doctor";
 import { runCompare, type CompareOptions } from "./compare/run";
 import type { CheckKind } from "./types";
 import { VERSION } from "./version";
@@ -218,6 +219,14 @@ hooksCmd
   .description("stop user-scope hooks from recording in this repository")
   .option("--json", "output machine-readable JSON", false)
   .action(hookAction(runHooksUnenrol));
+
+program
+  .command("doctor")
+  .description("show how session capture is doing: last hook events, failed captures and parse statistics")
+  .option("--json", "output machine-readable JSON", false)
+  .action((opts: { json?: boolean }) => {
+    runDoctor(process.cwd(), opts);
+  });
 
 program
   .command("adapter <tool>")
