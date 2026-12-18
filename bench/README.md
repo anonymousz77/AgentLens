@@ -6,12 +6,13 @@ summary, the time of the run and the machine it ran on, so you can recompute eve
 committed files. If a budget is missed, the miss is reported. Budgets are never relaxed to make a result pass.
 
 ```sh
-npm run bench            # scoring, api, bisect, snapshot, hook
+npm run bench            # scoring, api, bisect, snapshot, hook, ingest
 npm run bench:scoring
 npm run bench:api
 npm run bench:bisect
 npm run bench:snapshot   # SKRY_BENCH_SNAPSHOT_SIZES (default 1000,10000,50000), SKRY_BENCH_SNAPSHOT_RUNS (50)
 npm run bench:hook       # builds the CLI first; SKRY_BENCH_HOOK_FILES (1000), SKRY_BENCH_HOOK_RUNS (50)
+npm run bench:ingest     # SKRY_BENCH_INGEST_BYTES (50000000), SKRY_BENCH_INGEST_RUNS (10)
 ```
 
 | Variable | Effect |
@@ -131,7 +132,20 @@ hook loads neither the CLI nor the check runner. The agent is not blocked for lo
 this: checks run later in a detached worker. The remaining options are git's untracked cache and fsmonitor for the
 temporary index (capture design §15, step 0).
 
-## Not yet measured
+## Transcript ingest
 
-Transcript ingest throughput (≥ 20 MB/s) covers the transcript reader, which ships in a later pull request with
-its benchmark.
+Claude Code transcript reading (`readClaudeTranscript`, [capture design §6](../docs/designs/capture.md#6-claude-code-transcript-reader))
+on a generated 50.0 MB transcript: 48,405 lines, 11,525 responses split over three lines each, a tool result of up to
+2 KB per response, and a prompt every fifth response. The generator is `test/fixtures/capture/generate.ts` with a fixed
+seed, and every run checks that the reader's output token total equals the generator's. Two warm-up reads, then 10
+timed reads with `process.hrtime`. The budget is a floor, so the slowest read decides.
+
+**Windows, the laptop above** (Node 24.24.0, power scheme "Balanced";
+[`results/win32-local/ingest.json`](results/win32-local/ingest.json)):
+
+| Benchmark | Budget | Result | Status |
+|---|---|---|---|
+| Transcript ingest, 50 MB, 10 reads | ≥ 20 MB/s single core | slowest 281.9 MB/s, median 335.6 MB/s (147 ms per read) | met |
+
+Real transcripts also hold lines the reader does not use (`api-request` records with whole request bodies, file
+history snapshots). They are parsed and skipped like any other line, at about the same cost per byte.

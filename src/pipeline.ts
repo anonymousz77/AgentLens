@@ -12,6 +12,7 @@ import {
   insertRegression,
   updateSessionScore,
   updateSessionCost,
+  getSessionById,
 } from "./db/sessions";
 import { loadChecksConfig, loadScoringConfig, loadCostConfig } from "./config";
 import { computeScore } from "./scoring/score";
@@ -36,7 +37,8 @@ import fs from "node:fs";
 import path from "node:path";
 import os from "node:os";
 import { selectParsers } from "./checks/parsers/index";
-import { resolveCost } from "./run/wiring";
+import { resolveCost, type CostSource } from "./run/wiring";
+import { storeUsage, type AgentUsage } from "./capture/usage";
 import type { Check, CheckKind, CheckPhase } from "./types";
 import type { ScoreResult } from "./scoring/score";
 import type { DetectedRegression } from "./scoring/regressions";
@@ -72,9 +74,10 @@ export interface BaselineHandle {
 export interface SessionFinalResult {
   sessionId: string;
   score: number;
-  tokens: number;
-  cost_usd: number;
+  tokens: number | null;
+  cost_usd: number | null;
   cost_estimated: number;
+  cost_source: CostSource;
   filesChanged: number;
   linesAdded: number;
   linesRemoved: number;
@@ -484,6 +487,12 @@ export interface FinalizeOptions extends RunChecksOptions {
   snapshot?: SessionEndSnapshot;
   /** Produces the final check results (default: run checks on the live tree). */
   finalChecks?: (s1Sha: string) => Promise<PreCheckResult[]>;
+  /**
+   * Reads the agent's own usage for the session (`skry run --agent`), given
+   * its time span. `agentIdentified` makes a session with no usable record
+   * cost unknown instead of estimated (capture design §9).
+   */
+  usage?: (span: { startedAt: string | null; endedAt: string }) => Promise<{ rows: AgentUsage[]; agentIdentified: boolean }>;
 }
 
 /**
@@ -556,16 +565,23 @@ export async function finalizeSession(
   });
 
   const costConfig = loadCostConfig(repoRoot);
-  const { tokens, cost_usd, cost_estimated } = resolveCost(
-    {
-      tokensIn: costOverride?.tokensIn,
-      tokensOut: costOverride?.tokensOut,
-      linesAdded,
-      linesRemoved,
-    },
-    costConfig
-  );
-  updateSessionCost(db, handle.sessionId, tokens, cost_usd, cost_estimated);
+  const usage = opts.usage ? await opts.usage({ startedAt: getSessionById(db, handle.sessionId)?.started_at ?? null, endedAt }) : null;
+  const { tokens, cost_usd, cost_estimated, cost_source } = transaction(db, () => {
+    if (usage) storeUsage(db, handle.sessionId, usage.rows);
+    const resolved = resolveCost(
+      {
+        tokensIn: costOverride?.tokensIn,
+        tokensOut: costOverride?.tokensOut,
+        linesAdded,
+        linesRemoved,
+        usage: usage?.rows,
+        agentIdentified: usage?.agentIdentified,
+      },
+      costConfig
+    );
+    updateSessionCost(db, handle.sessionId, resolved.tokens, resolved.cost_usd, resolved.cost_estimated, resolved.cost_source);
+    return resolved;
+  });
 
   return {
     sessionId: handle.sessionId,
@@ -573,6 +589,7 @@ export async function finalizeSession(
     tokens,
     cost_usd,
     cost_estimated,
+    cost_source,
     filesChanged,
     linesAdded,
     linesRemoved,
@@ -618,10 +635,12 @@ export interface HookFinalizeParams {
   s1Sha: string;
   /** Checks of `s1`, run by the caller in a worktree. */
   finalChecks: PreCheckResult[];
+  /** Usage the readers found for the session (capture design §6–§8). */
+  usage?: AgentUsage[];
 }
 
 /**
- * Stores the final checks, diff, score, regressions and estimated cost of a
+ * Stores the final checks, diff, score, regressions, usage and cost of a
  * hook session whose baseline is already stored. Unlike `finalizeSession`, it
  * never reads the live tree: both snapshots were written by the hooks.
  */
@@ -652,12 +671,13 @@ export function finalizeHookSession(repoRoot: string, db: Db, p: HookFinalizePar
     } else {
       db.prepare("UPDATE sessions SET score = NULL WHERE id = ?").run(p.sessionId);
     }
-    const { tokens, cost_usd, cost_estimated } = resolveCost({ linesAdded, linesRemoved }, costConfig);
-    updateSessionCost(db, p.sessionId, tokens, cost_usd, cost_estimated);
-    db.prepare("UPDATE sessions SET score_status = ?, cost_source = 'estimated', capture_state = 'done' WHERE id = ?").run(
-      status,
-      p.sessionId
-    );
+    const usage = p.usage ?? [];
+    storeUsage(db, p.sessionId, usage);
+    // A hook session always comes from an agent: with no usable record its
+    // cost is unknown, never estimated from the diff (§9).
+    const cost = resolveCost({ linesAdded, linesRemoved, usage, agentIdentified: true }, costConfig);
+    updateSessionCost(db, p.sessionId, cost.tokens, cost.cost_usd, cost.cost_estimated, cost.cost_source);
+    db.prepare("UPDATE sessions SET score_status = ?, capture_state = 'done' WHERE id = ?").run(status, p.sessionId);
     return { score, status };
   });
 }

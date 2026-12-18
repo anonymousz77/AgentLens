@@ -1,5 +1,6 @@
 import { spawn } from "node:child_process";
 import pc from "picocolors";
+import { formatCostLine } from "../cost/format";
 import { isInitialized, openDatabase } from "../db/database";
 import { assertGitRepo } from "../git/snapshot";
 import { captureBaseline, finalizeSession } from "../pipeline";
@@ -76,14 +77,7 @@ export async function runAgentRun(cwd: string, command: string[], opts: RunOptio
 
       printScoreReport(result.scoreResult, result.regressions);
 
-      const costPrefix = result.cost_estimated ? "~$" : "$";
-      console.log(
-        pc.dim(
-          `Cost: ${costPrefix}${result.cost_usd.toFixed(4)}` +
-            (result.cost_estimated ? " est." : "") +
-            ` (${result.tokens} tokens)`
-        )
-      );
+      console.log(pc.dim(`Cost: ${formatCostLine(result)}`));
     } catch (err) {
       console.error(pc.red("  finalization error: " + String(err)));
       try { db.close(); } catch { /* ignore */ }

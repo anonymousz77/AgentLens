@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import pc from "picocolors";
+import { formatCostLine } from "../cost/format";
 import { skryDir, isInitialized, openDatabase } from "../db/database";
 import { assertGitRepo } from "../git/snapshot";
 import { captureBaseline, finalizeSession } from "../pipeline";
@@ -188,12 +189,5 @@ export async function runSessionEnd(cwd: string, opts: SessionEndOptions = {}): 
   printDeltas(result.baseline, result.final);
   printScoreReport(result.scoreResult, result.regressions);
 
-  const costPrefix = result.cost_estimated ? "~$" : "$";
-  console.log(
-    pc.dim(
-      `Cost: ${costPrefix}${result.cost_usd.toFixed(4)}` +
-        (result.cost_estimated ? " est." : "") +
-        ` (${result.tokens} tokens)`
-    )
-  );
+  console.log(pc.dim(`Cost: ${formatCostLine(result)}`));
 }

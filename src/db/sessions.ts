@@ -397,13 +397,14 @@ export function updateSessionScore(
 export function updateSessionCost(
   db: Db,
   sessionId: string,
-  tokens: number,
-  cost_usd: number,
-  cost_estimated: 0 | 1 = 1
+  tokens: number | null,
+  cost_usd: number | null,
+  cost_estimated: 0 | 1 = 1,
+  cost_source: "reported" | "priced" | "manual" | "unknown" | "estimated" | null = null
 ): void {
   db
-    .prepare("UPDATE sessions SET tokens = ?, cost_usd = ?, cost_estimated = ? WHERE id = ?")
-    .run(tokens, cost_usd, cost_estimated, sessionId);
+    .prepare("UPDATE sessions SET tokens = ?, cost_usd = ?, cost_estimated = ?, cost_source = ? WHERE id = ?")
+    .run(tokens, cost_usd, cost_estimated, cost_source ?? (cost_estimated === 1 ? "estimated" : null), sessionId);
 }
 
 export function getSessionById(

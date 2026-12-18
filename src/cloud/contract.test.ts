@@ -10,6 +10,7 @@ import path from "node:path";
 import fc from "fast-check";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { openDatabase } from "../db/database";
+import { transaction } from "../db/driver";
 import { IngestEnvelope, MAX_BATCH, MAX_BODY_BYTES, SessionSummary } from "../../cloud/src/schema";
 import { MAX_BATCH_SESSIONS, MAX_BODY_BYTES as CLIENT_MAX_BODY } from "./client";
 import { DEFAULT_POLICY, type RedactionPolicy } from "./redact";
@@ -23,41 +24,44 @@ beforeAll(() => {
   repo = fs.mkdtempSync(path.join(os.tmpdir(), "skry-contract-"));
   const db = openDatabase(repo);
   const severities = ["low", "medium", "high", "critical"] as const;
-  for (let i = 0; i < 60; i++) {
-    const id = `c-${i}`;
-    db.prepare(
-      "INSERT INTO sessions (id, repo_path, agent_name, started_at, ended_at, score, tokens, cost_usd, cost_estimated, task) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
-    ).run(
-      id,
-      repo,
-      i % 7 === 0 ? null : `agent-${i % 5}`,
-      new Date(Date.UTC(2026, 11, 1, i)).toISOString(),
-      new Date(Date.UTC(2026, 11, 1, i, 30)).toISOString(),
-      i % 9 === 0 ? null : (i * 7) % 101,
-      i % 4 === 0 ? null : i * 1000,
-      i % 4 === 0 ? null : i / 100,
-      i % 2,
-      i % 3 === 0 ? null : `task ${i} with secret sk-ant-${"x".repeat(30)} and /tmp/path/file.ts`.repeat(i % 5 === 0 ? 40 : 1)
-    );
-    if (i % 6 !== 0) {
-      db.prepare("INSERT INTO diffs (id, session_id, files_changed, lines_added, lines_removed, patch) VALUES (?, ?, ?, ?, ?, 'p')").run(
-        `${id}-d`, id, i, i * 10, i * 3
+  // One transaction: hundreds of separate commits outlast the hook timeout on hosted Windows runners.
+  transaction(db, () => {
+    for (let i = 0; i < 60; i++) {
+      const id = `c-${i}`;
+      db.prepare(
+        "INSERT INTO sessions (id, repo_path, agent_name, started_at, ended_at, score, tokens, cost_usd, cost_estimated, task) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+      ).run(
+        id,
+        repo,
+        i % 7 === 0 ? null : `agent-${i % 5}`,
+        new Date(Date.UTC(2026, 11, 1, i)).toISOString(),
+        new Date(Date.UTC(2026, 11, 1, i, 30)).toISOString(),
+        i % 9 === 0 ? null : (i * 7) % 101,
+        i % 4 === 0 ? null : i * 1000,
+        i % 4 === 0 ? null : i / 100,
+        i % 2,
+        i % 3 === 0 ? null : `task ${i} with secret sk-ant-${"x".repeat(30)} and /tmp/path/file.ts`.repeat(i % 5 === 0 ? 40 : 1)
       );
-    }
-    for (const kind of ["test", "type", "lint", "coverage"] as const) {
-      for (const phase of ["baseline", "final"] as const) {
-        if ((i + kind.length) % 3 === 0) continue;
-        db.prepare(
-          "INSERT INTO checks (id, session_id, kind, phase, passed, failed, total, coverage_pct, runtime_ms, raw_output, cached) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'out', ?)"
-        ).run(`${id}-${kind}-${phase}`, id, kind, phase, i, i % 3, i + (i % 3), kind === "coverage" ? (i * 13) % 100 : null, i * 10, i % 2);
+      if (i % 6 !== 0) {
+        db.prepare("INSERT INTO diffs (id, session_id, files_changed, lines_added, lines_removed, patch) VALUES (?, ?, ?, ?, ?, 'p')").run(
+          `${id}-d`, id, i, i * 10, i * 3
+        );
+      }
+      for (const kind of ["test", "type", "lint", "coverage"] as const) {
+        for (const phase of ["baseline", "final"] as const) {
+          if ((i + kind.length) % 3 === 0) continue;
+          db.prepare(
+            "INSERT INTO checks (id, session_id, kind, phase, passed, failed, total, coverage_pct, runtime_ms, raw_output, cached) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'out', ?)"
+          ).run(`${id}-${kind}-${phase}`, id, kind, phase, i, i % 3, i + (i % 3), kind === "coverage" ? (i * 13) % 100 : null, i * 10, i % 2);
+        }
+      }
+      for (let r = 0; r < i % 4; r++) {
+        db.prepare("INSERT INTO regressions (id, session_id, description, file, hunk, severity) VALUES (?, ?, ?, 'src/x.ts', '@@', ?)").run(
+          `${id}-r${r}`, id, `${r + 1} tests regressed (were passing, now failing)`, severities[r % 4]!
+        );
       }
     }
-    for (let r = 0; r < i % 4; r++) {
-      db.prepare("INSERT INTO regressions (id, session_id, description, file, hunk, severity) VALUES (?, ?, ?, 'src/x.ts', '@@', ?)").run(
-        `${id}-r${r}`, id, `${r + 1} tests regressed (were passing, now failing)`, severities[r % 4]!
-      );
-    }
-  }
+  });
   db.close();
 });
 
