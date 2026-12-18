@@ -27,9 +27,11 @@ Two independent layers joined by session:
 Sources are read-only consumers of the agent's records; Skry never modifies
 transcripts or agent config except when the user runs `skry hooks install`,
 which edits only Skry's own entries under `hooks` and, with `--otel`, the
-telemetry variables in the local-scope `env` block. Those keys and their
-previous values are recorded outside the repository, so `uninstall` restores
-them exactly; no backup file is written into the repository.
+telemetry variables in the `env` block of the user settings (Claude Code
+2.1.282 and later ignore telemetry variables in project and local settings).
+The keys and values Skry wrote are recorded outside the repository, and
+`uninstall --otel` removes exactly those that still hold them; no backup file
+is written.
 
 ## Alternatives considered
 - **OpenTelemetry only.** Standard and push-based, but Claude Code-specific

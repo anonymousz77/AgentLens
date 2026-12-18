@@ -43,6 +43,29 @@ outside the session, and line types it does not use. `skry doctor` shows them. I
 parsed, which is what a change in Claude Code's format would look like, the reader reports a parse failure instead of
 partial numbers.
 
+## Claude Code's own cost
+
+The transcript has tokens but no cost, so Skry prices it. To record the cost Claude Code itself reports, run a local
+receiver for its OpenTelemetry export:
+
+```sh
+skry hooks install --otel   # once: points Claude Code's telemetry at Skry
+skry otel serve             # while you work; Ctrl+C to stop
+```
+
+`--otel` writes five variables into the `env` block of your Claude Code user settings
+(`~/.claude/settings.json`, or `$CLAUDE_CONFIG_DIR/settings.json`). Claude Code ignores telemetry variables in a
+repository's own settings files, so they cannot go there, and they apply to every Claude Code session on the
+machine. While `skry otel serve` is not running, Claude Code's exports fail quietly. Skry refuses to change anything
+if telemetry is already configured in your environment or any settings file, so it never redirects a setup someone
+else made. `skry hooks uninstall --otel` removes exactly what it wrote.
+
+The receiver listens on `127.0.0.1:14318` only and accepts OTLP/HTTP with JSON bodies. It refuses requests addressed
+to any other host name or sent from a web page. It keeps, per Claude Code session, each API request's model, tokens,
+cost and request id and each tool call's name, result and duration, for 30 days; everything else, including prompts
+and tool input, is dropped. A session's reported cost is used only when the receiver saw every request the
+transcript lists, so a session that started before `skry otel serve` falls back to the priced transcript.
+
 ## Cost sources
 
 Every session's cost carries a label saying where it came from. The dashboard shows it next to the cost, and

@@ -37,6 +37,8 @@ indentation, key order and line endings. A settings file that is not valid JSON 
 | `--scope <scope>` | `local`: `.claude/settings.local.json`, this repository on this machine (default for Claude Code, and added to `.git/info/exclude`). `project`: the committed settings file. `user`: your user settings, active only in repositories you enrol |
 | `--granularity <mode>` | `session` (default): one Skry session per agent session. `turn`: one per prompt; a turn that changed nothing is discarded |
 | `--replace-legacy` | Remove the older `skry session end` hook from earlier recipes |
+| `--otel` | Also send Claude Code's telemetry to `skry otel serve`, for Claude Code's own cost. Written to your user settings, because Claude Code ignores telemetry variables in project and local settings. Refused if telemetry is already configured anywhere Claude Code reads it |
+| `--otel-port <port>` | Port of `skry otel serve` for `--otel`. Default 14318 |
 | `--json` | Machine-readable output |
 
 Claude Code's settings honour `CLAUDE_CONFIG_DIR` for the user scope. Hooks never write to the agent's output and
@@ -45,7 +47,8 @@ always exit 0; errors go to `.skry/logs/hooks.log` as codes, never as prompt or 
 ### `skry hooks uninstall`
 
 Remove Skry's entries from one scope (`--agent`, `--scope`, `--json`). Install followed by uninstall returns the
-settings file to its original bytes.
+settings file to its original bytes. With `--otel`, also remove the telemetry variables `install --otel` wrote, as
+long as they still hold Skry's values.
 
 ### `skry hooks status`
 
@@ -56,12 +59,25 @@ hooks, and the granularity.
 
 Stop user-scope hooks from recording in this repository.
 
+### `skry otel serve`
+
+Receive Claude Code's OpenTelemetry events and metrics on `127.0.0.1`, in the foreground until Ctrl+C. Only
+OTLP/HTTP with JSON bodies is accepted. Skry keeps each request's model, tokens, cost and request id and each tool
+call's name, result and duration, keyed by Claude Code's session id, in a per-user store for 30 days; prompts, tool
+input and every other attribute are dropped. If Claude Code is not set up to export here, the command prints the
+settings block to add. See [Recording sessions](/docs/capture/#claude-codes-own-cost).
+
+| Option | Effect |
+|---|---|
+| `--port <port>` | Port to listen on. Default 14318 |
+
 ### `skry doctor`
 
 Show how session capture is doing in this repository: the last hook event per agent, the worker queue, sessions
 whose capture failed (`capture-failed`, after three attempts), sessions whose checks could not run in a worktree,
 the parse statistics of the agents' records for the latest sessions (lines read, malformed, oversize, outside the
-session, line types not used), and the last lines of `.skry/logs/hooks.log`. A reader that could not parse more than
+session, line types not used), what `skry otel serve` has received on this machine, and the last lines of
+`.skry/logs/hooks.log`. A reader that could not parse more than
 half of a file says so here instead of reporting partial numbers. See [Recording sessions](/docs/capture/).
 
 | Option | Effect |
