@@ -67,13 +67,35 @@ export function serialise(doc: JsonDocument): string {
   return (doc.format.bom ? "﻿" : "") + out;
 }
 
-/** Writes through a temporary file in the same directory, then renames over the target. */
-export function writeAtomic(file: string, content: string): void {
-  fs.mkdirSync(path.dirname(file), { recursive: true });
-  const tmp = path.join(path.dirname(file), `.${path.basename(file)}.${process.pid}.${crypto.randomBytes(4).toString("hex")}.tmp`);
-  fs.writeFileSync(tmp, content);
+/** The file a path names: a symlink's target when it exists (dotfile managers link settings files). */
+function resolveTarget(file: string): string {
   try {
-    fs.renameSync(tmp, file);
+    return fs.realpathSync(file);
+  } catch {
+    return file; // not created yet
+  }
+}
+
+/**
+ * Writes through a temporary file next to the real target, then renames over
+ * it. A symlinked file stays a symlink (its target is replaced), and an
+ * existing file keeps its permission bits, so a 0600 settings file holding
+ * secrets is never widened to the umask default.
+ */
+export function writeAtomic(file: string, content: string): void {
+  const target = resolveTarget(file);
+  let mode: number | undefined;
+  try {
+    mode = fs.statSync(target).mode & 0o7777;
+  } catch {
+    // New file: the umask default applies.
+  }
+  fs.mkdirSync(path.dirname(target), { recursive: true });
+  const tmp = path.join(path.dirname(target), `.${path.basename(target)}.${process.pid}.${crypto.randomBytes(4).toString("hex")}.tmp`);
+  fs.writeFileSync(tmp, content, mode === undefined ? undefined : { mode });
+  try {
+    if (mode !== undefined) fs.chmodSync(tmp, mode); // creation applies the umask; set the bits exactly
+    fs.renameSync(tmp, target);
   } catch (e) {
     fs.rmSync(tmp, { force: true });
     throw e;
@@ -86,7 +108,8 @@ function sleepSync(ms: number): void {
 
 /** Runs `fn` holding an exclusive lock file next to `file`. */
 export function withFileLock<T>(file: string, fn: () => T): T {
-  const lock = `${file}.skry-lock`;
+  // On the real file, so two links to one settings file share a lock.
+  const lock = `${resolveTarget(file)}.skry-lock`;
   fs.mkdirSync(path.dirname(file), { recursive: true });
   const deadline = Date.now() + LOCK_WAIT_MS;
   for (;;) {

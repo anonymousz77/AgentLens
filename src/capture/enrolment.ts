@@ -7,10 +7,10 @@
  * `.skry/` directory inside a clone never enrols anything.
  */
 import { execFileSync } from "node:child_process";
-import crypto from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { writeAtomic } from "./settingsFile";
 
 /** Root of Skry's per-user configuration directory (never inside a repository). */
 export function skryConfigRoot(env: NodeJS.ProcessEnv = process.env, platform: NodeJS.Platform = process.platform): string {
@@ -66,17 +66,9 @@ function read(file: string): EnrolmentFile {
   return { version: 1, repositories: {} };
 }
 
-/** Writes through a temporary file in the same directory, then renames: never a half-written file. */
+/** Atomic, symlink- and permission-preserving (./settingsFile.ts): never a half-written file. */
 function write(file: string, doc: EnrolmentFile): void {
-  fs.mkdirSync(path.dirname(file), { recursive: true });
-  const tmp = `${file}.${process.pid}.${crypto.randomBytes(4).toString("hex")}.tmp`;
-  fs.writeFileSync(tmp, JSON.stringify(doc, null, 2) + "\n");
-  try {
-    fs.renameSync(tmp, file);
-  } catch (e) {
-    fs.rmSync(tmp, { force: true });
-    throw e;
-  }
+  writeAtomic(file, JSON.stringify(doc, null, 2) + "\n");
 }
 
 export function isEnrolled(repoRoot: string, env: NodeJS.ProcessEnv = process.env): boolean {

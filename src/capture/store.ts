@@ -252,22 +252,18 @@ export function closeHookSession(db: Db, p: CloseParams): CloseOutcome {
         ? { action: "closed", sessionId: open.id }
         : { action: "discarded-unchanged" };
     }
-    // Between turns (a Stop already closed the turn) there is nothing to close.
-    if (p.turn) return { action: "none" };
     if (open) {
       db.prepare(
         "UPDATE sessions SET s1_sha = ?, ended_at = ?, git_head_sha = ?, ended_reason = ?, capture_state = 'pending' WHERE id = ?"
       ).run(p.s1Sha, now, p.headSha, p.reason, open.id);
       return { action: "closed", sessionId: open.id };
     }
-    const abandoned = get<HookSessionRow>(
-      db,
-      `SELECT ${ROW_COLUMNS} FROM sessions WHERE capture_source = ? AND agent_session_id = ? ` +
-        "AND ended_reason = 'abandoned' ORDER BY started_at DESC LIMIT 1",
-      p.source,
-      p.agentSessionId
-    );
+    // Between turns (a Stop already closed the turn) there is nothing to close,
+    // unless the agent session's last row was abandoned: then this is a late
+    // event and the work since the abandonment is a continuation (§5.2).
+    const abandoned = latestAbandoned(db, p.source, p.agentSessionId);
     if (!abandoned || abandoned.s1_sha === null) return { action: "none" };
+    if (p.turn && p.turn.sameTree(abandoned.s1_sha, p.s1Sha)) return { action: "none" };
     const id = crypto.randomUUID();
     db.prepare(
       "INSERT INTO sessions (id, repo_path, agent_name, started_at, ended_at, git_base_sha, git_head_sha, notes, task, " +
@@ -289,6 +285,21 @@ export function closeHookSession(db: Db, p: CloseParams): CloseOutcome {
     );
     return { action: "continuation", sessionId: id };
   });
+}
+
+/**
+ * The agent session's most recent row, if it was closed as abandoned. Only the
+ * most recent: once a continuation (or a later turn) exists, a further late
+ * event has nothing left to continue, and the same work is never scored twice.
+ */
+export function latestAbandoned(db: Db, source: HookAgent, agentSessionId: string): HookSessionRow | undefined {
+  const last = get<HookSessionRow>(
+    db,
+    `SELECT ${ROW_COLUMNS} FROM sessions WHERE capture_source = ? AND agent_session_id = ? ORDER BY started_at DESC, rowid DESC LIMIT 1`,
+    source,
+    agentSessionId
+  );
+  return last?.ended_reason === "abandoned" ? last : undefined;
 }
 
 /** Next row the worker should process: open without a baseline, or pending; oldest first. */

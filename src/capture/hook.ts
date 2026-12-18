@@ -16,7 +16,7 @@ import { SCHEMA_VERSION } from "../db/schema";
 import { snapshotWithHead } from "../git/snapshot";
 import { isEnrolled } from "./enrolment";
 import { HookInputError, parseHookInput, readLimited, type HookAgent, type HookInput } from "./hookInput";
-import { closeHookSession, openHookSession, recordCaptureEvent } from "./store";
+import { closeHookSession, latestAbandoned, openHookSession, recordCaptureEvent } from "./store";
 import { readGranularity, type Granularity } from "./granularity";
 import { logHook } from "./log";
 import { spawnWorker } from "./spawn";
@@ -157,8 +157,11 @@ export function handleHookEvent(
       return { result: out.action, repoRoot };
     }
     if (CLOSES[input.agent][granularity].includes(input.event)) {
-      // Between turns, or a SessionEnd after the last Stop: no snapshot needed.
-      if (turn && !hasOpenSession(db, input.agent, input.agentSessionId)) return { result: "none", repoRoot };
+      // Between turns, or a SessionEnd after the last Stop: no snapshot needed,
+      // unless the last turn was abandoned and this late event continues it.
+      if (turn && !hasOpenSession(db, input.agent, input.agentSessionId) && !latestAbandoned(db, input.agent, input.agentSessionId)) {
+        return { result: "none", repoRoot };
+      }
       const snap = snapshotWithHead(repoRoot);
       const out = closeHookSession(db, {
         repoRoot,

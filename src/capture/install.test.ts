@@ -20,7 +20,7 @@ import {
   uninstallHooks,
 } from "./install";
 import { excludeLocalSettings } from "../commands/hooks";
-import { withFileLock } from "./settingsFile";
+import { withFileLock, writeAtomic } from "./settingsFile";
 
 vi.setConfig({ testTimeout: 30_000 });
 
@@ -214,6 +214,52 @@ describe("settings file lock", () => {
     fs.utimesSync(lock, old, old);
     expect(withFileLock(file, () => fs.existsSync(lock))).toBe(true);
     expect(fs.existsSync(lock)).toBe(false);
+  });
+});
+
+// Symlinks need a privilege on Windows that test machines often lack.
+const canSymlink = (() => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "skry-ln-"));
+  try {
+    fs.writeFileSync(path.join(dir, "t"), "");
+    fs.symlinkSync(path.join(dir, "t"), path.join(dir, "l"));
+    return true;
+  } catch {
+    return false;
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+})();
+
+describe("atomic settings writes", () => {
+  it.runIf(canSymlink)("replace a symlinked file's target and keep the link", () => {
+    const real = path.join(repo, "dotfiles-settings.json");
+    const link = path.join(repo, "settings.json");
+    fs.writeFileSync(real, "{}\n");
+    fs.symlinkSync(real, link);
+    writeAtomic(link, '{ "a": 1 }\n');
+    expect(fs.lstatSync(link).isSymbolicLink()).toBe(true);
+    expect(read(real)).toBe('{ "a": 1 }\n');
+    expect(fs.readdirSync(repo).filter((f) => f.endsWith(".tmp"))).toEqual([]);
+  });
+
+  it.runIf(process.platform !== "win32")("keep an existing file's permission bits", () => {
+    const file = path.join(repo, "settings.json");
+    fs.writeFileSync(file, "{}\n");
+    fs.chmodSync(file, 0o600);
+    writeAtomic(file, '{ "env": { "TOKEN": "x" } }\n');
+    expect(fs.statSync(file).mode & 0o777).toBe(0o600);
+  });
+
+  it.runIf(canSymlink)("install keeps a symlinked settings file a symlink", () => {
+    const file = settingsPath("claude-code", "local", ctx());
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    const real = path.join(home, "dotfiles-settings.json");
+    fs.writeFileSync(real, '{\n  "model": "x"\n}\n');
+    fs.symlinkSync(real, file);
+    installHooks(ctx(), { agent: "claude-code", scope: "local" });
+    expect(fs.lstatSync(file).isSymbolicLink()).toBe(true);
+    expect(JSON.parse(read(real))).toMatchObject({ model: "x", hooks: { SessionStart: expect.any(Array) } });
   });
 });
 

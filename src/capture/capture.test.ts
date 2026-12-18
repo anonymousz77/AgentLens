@@ -9,7 +9,7 @@ import { getChecksByPhase, insertSession, setLivePid } from "../db/sessions";
 import { takeSnapshot } from "../git/snapshot";
 import { comparableKinds, type PreCheckResult } from "../pipeline";
 import type { Check } from "../types";
-import { handleHookEvent, openHookDatabase } from "./hook";
+import { handleHookEvent, openHookDatabase, sameTree } from "./hook";
 import type { HookInput } from "./hookInput";
 import {
   ABANDON_AFTER_MS,
@@ -395,6 +395,36 @@ describe("turn granularity", () => {
     fire("UserPromptSubmit");
     // Turn numbers count kept turns, so the dropped one frees its number.
     expect(rows()).toEqual([{ turn_index: 1, capture_state: "open", ended_reason: null }]);
+  });
+
+  it("a late Stop for an abandoned turn scores the work after it as a continuation, once", () => {
+    setTurn();
+    const t0 = new Date("2026-12-17T10:00:00Z");
+    const turnA = withDb((db) =>
+      openHookSession(db, {
+        repoRoot: repo,
+        dataDir: dataDir(),
+        source: "claude-code",
+        agentSessionId: "sess-t",
+        transcriptPath: null,
+        s0Sha: takeSnapshot(repo),
+        headSha: null,
+        now: t0,
+        turn: { sameTree: sameTree(repo) },
+      })
+    ) as { sessionId: string };
+    // Another agent session starts two idle hours later and abandons the turn.
+    withDb((db) => open(db, "other", new Date(t0.getTime() + ABANDON_AFTER_MS + 1)));
+    withDb((db) => expect(state(db, turnA.sessionId)?.ended_reason).toBe("abandoned"));
+    fs.writeFileSync(path.join(repo, "a.txt"), "after\n");
+    expect(fire("Stop")).toBe("continuation");
+    // A second late event has nothing left to continue.
+    expect(fire("SessionEnd")).toBe("none");
+    withDb((db) =>
+      expect(
+        all(db, "SELECT notes FROM sessions WHERE agent_session_id = 'sess-t' AND notes IS NOT NULL").map((r) => (r as { notes: string }).notes)
+      ).toEqual(["continuation of an abandoned session"])
+    );
   });
 
   it("the worker stores nothing for a turn deleted while its baseline ran", async () => {
