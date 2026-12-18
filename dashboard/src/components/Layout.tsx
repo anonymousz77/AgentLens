@@ -3,8 +3,10 @@ import { NavLink, Link } from "react-router-dom";
 import Mark from "./Mark";
 import Icon from "./Icon";
 import { useAppStore } from "../store/app";
+import CloudBar from "../cloud/CloudBar";
 
 const DEMO = import.meta.env.VITE_DEMO === "1";
+const CLOUD = import.meta.env.VITE_DATA_SOURCE === "cloud";
 
 const nav = [
   { to: "/app", label: "Overview", end: true },
@@ -47,6 +49,11 @@ export default function Layout({ children }: { children: ReactNode }) {
             <span className="mono-sm hidden sm:inline" style={{ color: "var(--text-dim)" }}>
               {total} session{total === 1 ? "" : "s"}
             </span>
+            {CLOUD && (
+              <div className="hidden md:block">
+                <CloudBar />
+              </div>
+            )}
             {DEMO && (
               <a href="/docs/quickstart/" className="btn hidden md:inline-flex">
                 Install
@@ -55,6 +62,12 @@ export default function Layout({ children }: { children: ReactNode }) {
             )}
           </div>
         </div>
+        {/* On narrow screens the org controls get their own row. */}
+        {CLOUD && (
+          <div className="wrap md:hidden pb-2">
+            <CloudBar />
+          </div>
+        )}
       </header>
       <main id="main" className="flex-1">
         {children}

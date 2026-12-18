@@ -35,3 +35,19 @@ dashboard queries by authenticated members.
 ## Consequences
 - Two managed services to self-host (Vercel-compatible host + Postgres).
 - RLS policies are tested with SQL tests that assume each role.
+
+## Amendment (2026-12-18, implementation)
+- **Separate deployment.** Cloud is its own Vercel project with root directory
+  `cloud/`: the API under `cloud/api/v1/` and the org dashboard at `/app`. It
+  is not part of the site deployment of
+  [ADR-0015](0015-site-event-display-one-deployment.md): that one is static
+  and holds no secrets, while Cloud needs the Supabase secret key, and a
+  self-hoster should deploy only `cloud/`. Dynamic `[id]` routes are avoided;
+  each endpoint is one file taking query parameters.
+- **Dashboard reads go through the API**, not straight to PostgREST. The API
+  forwards the member's Supabase access token and calls `SECURITY INVOKER`
+  SQL functions with the publishable key, so RLS remains the enforcement
+  point as decided above, while the dashboard keeps one HTTP contract for
+  local and cloud data and the browser never needs table-level grants.
+- **Keys.** Supabase's new `sb_secret_…` / `sb_publishable_…` keys are used
+  (the legacy `service_role` / `anon` JWTs are accepted as fallbacks).

@@ -7,6 +7,8 @@ import LoadingSpinner from "../components/LoadingSpinner";
 import Icon from "../components/Icon";
 import { formatCost, formatRelative } from "../lib/format";
 
+const CLOUD = import.meta.env.VITE_DATA_SOURCE === "cloud";
+
 // The charts library is the heaviest part of the page: load it after the
 // numbers and tables are on screen. The panels keep their height meanwhile.
 const ScoreChart = lazy(() => import("../charts/ScoreChart"));
@@ -41,7 +43,13 @@ export default function Overview() {
         <div className="panel p-6 space-y-4" role="alert">
           <h2 className="m-0 text-lg font-semibold">The overview could not load</h2>
           <p className="m-0" style={{ color: "var(--text-muted)" }}>
-            Check that <code className="mono-sm">skry dashboard</code> is still running, then try again.
+            {CLOUD ? (
+              <>The org may not exist, or you may need to sign in as one of its members.</>
+            ) : (
+              <>
+                Check that <code className="mono-sm">skry dashboard</code> is still running, then try again.
+              </>
+            )}
             <span className="block mono-sm mt-2" style={{ color: "var(--text-dim)" }}>
               {error}
             </span>

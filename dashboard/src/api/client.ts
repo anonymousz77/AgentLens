@@ -1,12 +1,15 @@
 import type { AgentStats, SessionDetail } from "./types";
 import { getDemoSessions, getDemoSession, getDemoStats } from "./demoData";
 import { pageSessions, sessionPageSearch, type SessionPage, type SessionPageQuery } from "./paging";
+import { fetchCloudSessionDetail, fetchCloudSessionPage, fetchCloudStats } from "./cloud";
 
-// In demo builds (VITE_DEMO=1, e.g. the public Vercel deployment) there is no
-// backend — every call resolves from the client-side synthetic generator. Vite
-// statically replaces this flag, so the non-demo branch and demoData are
-// dead-code-eliminated / tree-shaken out of the normal CLI build.
+// One dashboard, three data sources, chosen at build time (Vite replaces these
+// flags statically, so the branches a build does not use are dropped):
+// - demo  (VITE_DEMO=1, the public site's /app): the client-side synthetic generator, no backend;
+// - cloud (VITE_DATA_SOURCE=cloud, a Skry Cloud deployment): the org read API;
+// - local (default, `skry dashboard`): the CLI's own server.
 const DEMO = import.meta.env.VITE_DEMO === "1";
+const CLOUD = import.meta.env.VITE_DATA_SOURCE === "cloud";
 
 async function get<T>(path: string): Promise<T> {
   const res = await fetch(path);
@@ -21,10 +24,12 @@ async function get<T>(path: string): Promise<T> {
 export const fetchSessionPage = (query: SessionPageQuery): Promise<SessionPage> =>
   DEMO
     ? Promise.resolve(pageSessions(getDemoSessions(), query))
-    : get<SessionPage>(`/api/sessions?${sessionPageSearch(query)}`);
+    : CLOUD
+      ? fetchCloudSessionPage(query)
+      : get<SessionPage>(`/api/sessions?${sessionPageSearch(query)}`);
 
 export const fetchStats = (): Promise<AgentStats> =>
-  DEMO ? Promise.resolve(getDemoStats()) : get<AgentStats>("/api/stats");
+  DEMO ? Promise.resolve(getDemoStats()) : CLOUD ? fetchCloudStats() : get<AgentStats>("/api/stats");
 
 export const fetchSessionDetail = (id: string): Promise<SessionDetail> =>
   DEMO
@@ -32,7 +37,9 @@ export const fetchSessionDetail = (id: string): Promise<SessionDetail> =>
         if (d === null) throw new Error(`GET /api/sessions/${id} → 404`);
         return d;
       })
-    : get<SessionDetail>(`/api/sessions/${encodeURIComponent(id)}`);
+    : CLOUD
+      ? fetchCloudSessionDetail(id)
+      : get<SessionDetail>(`/api/sessions/${encodeURIComponent(id)}`);
 
 export const fetchMeta = (): Promise<{ demo: boolean; autoDemo: boolean }> =>
   DEMO

@@ -1,0 +1,51 @@
+{
+  "label": "Script validation against the local dev server (cloud/scripts/dev-server.ts, in-process PGlite) on a laptop. Not a production figure: the published p95 comes from the deployed API.",
+  "base_url_host": "localhost:8787",
+  "finished_at": "2026-12-18T12:25:22.492Z",
+  "profile": {
+    "rate_per_s": 10,
+    "duration": "2m",
+    "sessions_per_request": 50
+  },
+  "ingest_ms": {
+    "med": 8.7631,
+    "p(90)": 15.0699,
+    "p(95)": 18.6457,
+    "p(99)": 29.4536,
+    "max": 46.7732,
+    "count": 1201,
+    "avg": 10.220861448792672,
+    "min": 5.6001
+  },
+  "requests": {
+    "count": 1201,
+    "rate": 10.007363086124256
+  },
+  "failed_rate": 0,
+  "checks_rate": 1,
+  "dropped_iterations": 0,
+  "sessions_accepted": 60050,
+  "requests_throttled": 0,
+  "thresholds": {
+    "http_req_failed": {
+      "rate<0.01": {
+        "ok": true
+      }
+    },
+    "dropped_iterations": {
+      "count<1": {
+        "ok": true
+      }
+    },
+    "checks": {
+      "rate>0.99": {
+        "ok": true
+      }
+    },
+    "http_req_duration{name:ingest}": {
+      "p(95)<=800": {
+        "ok": true
+      }
+    }
+  }
+}

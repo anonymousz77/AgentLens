@@ -31,3 +31,11 @@ widen the payload. `skry push --dry-run` prints the exact JSON.
 ## Consequences
 - Cloud views show no diffs; the UI says "source never leaves your machine".
 - Redaction is tested property-style against generated secrets.
+
+## Amendment (2026-12-18, implementation)
+The single `cloud.include.task` switch became a per-field policy in the user
+config (`redact`: `task` drop/redact/hash, `agent` and `model`
+keep/hash/drop, `repo` hash/drop, `regressions` keep/drop), with hashes keyed
+by an optional team salt. A repository's `.skry/config.json` can only make it
+stricter, and can never set the endpoint or key. Commit SHAs are never sent;
+branch names are not recorded locally and so cannot be.

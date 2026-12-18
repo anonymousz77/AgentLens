@@ -128,3 +128,42 @@ session data.
 a committed lockfile (integrity hash). The workflow installs it with `npm ci`
 and runs the local binary — it never resolves `skry` from the registry at run
 time with your `GITHUB_TOKEN` in scope.
+
+### Skry Cloud
+Skry Cloud is optional and self-hosted; nothing leaves your machine unless you
+run `skry push` against a deployment you configured.
+
+- **What is sent.** Summaries only: scores, check counts, diff statistics,
+  effort, agent and model names, regression descriptions. Never source,
+  patches, file or repository paths, raw check output, commit SHAs, branch
+  names or prompts. The server rejects unknown fields, so a client bug cannot
+  widen the payload. Task text is off by default; when enabled it is scrubbed
+  of secrets and paths, or hashed. `skry push --dry-run` prints exactly what
+  would be sent.
+- **Where it goes.** The endpoint and key come only from `SKRY_CLOUD_URL` /
+  `SKRY_CLOUD_KEY` or your user config file, never from a repository's
+  `.skry/config.json`, so a cloned repository cannot redirect your sessions. A
+  repository may only make redaction stricter. HTTPS is required except for
+  `localhost`; redirects are not followed.
+- **API keys.** `skry_<prefix>_<secret>`. The database stores the public
+  prefix and `sha256(secret)` only; the key is shown once at creation.
+  Comparison is constant-time, including for unknown prefixes. Keys can be
+  revoked and can only ingest, never read.
+- **Org isolation.** Postgres row-level security on every table. Dashboard
+  reads run under the signed-in member's own Supabase token, so the database,
+  not the API code, decides what each caller sees; missing and forbidden orgs
+  both answer 404. Write and admin functions are executable only by the
+  service role, whose key lives only in the server's environment. Tests run as
+  each role (`anon`, `authenticated`, `service_role`) and prove one org can
+  neither read nor write another's rows.
+- **Abuse limits.** 1 MiB body limit, at most 50 sessions per request, and a
+  per-key token bucket in Postgres (429 with `Retry-After`).
+- **Retention.** Sessions are deleted after the org's `retention_days`
+  (default 90) by a daily `pg_cron` job.
+- **Error reporting.** Sentry is off unless `SENTRY_DSN` / `VITE_SENTRY_DSN`
+  is set; events are sent without user data, request bodies, headers,
+  cookies, query strings or breadcrumbs, and the dashboard records no session
+  replays.
+
+Report vulnerabilities in the Cloud API or its SQL the same way as any other
+(see above).

@@ -151,6 +151,17 @@ CREATE TABLE IF NOT EXISTS capture_worker (
   heartbeat_at TEXT NOT NULL
 );
 
+-- Skry Cloud push cursor (DESIGN §5.10): the summary hash last acknowledged
+-- by each endpoint. A new table needs no migration step: this script runs on
+-- every open.
+CREATE TABLE IF NOT EXISTS sync_state (
+  session_id   TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
+  endpoint     TEXT NOT NULL,
+  content_hash TEXT NOT NULL,
+  pushed_at    TEXT NOT NULL,
+  PRIMARY KEY (session_id, endpoint)
+);
+
 CREATE INDEX IF NOT EXISTS idx_sessions_repo    ON sessions(repo_path);
 CREATE INDEX IF NOT EXISTS idx_sessions_started ON sessions(started_at);
 CREATE INDEX IF NOT EXISTS idx_diffs_session    ON diffs(session_id);

@@ -112,7 +112,9 @@ export default function EventPanel({ detail, children }: { detail: SessionDetail
           <p className="label px-4 pt-3 pb-2 m-0">Tracks · {event.files.length} files</p>
           {event.files.length === 0 ? (
             <p className="px-4 pb-4 text-sm" style={{ color: "var(--text-dim)" }}>
-              No files changed in this session.
+              {import.meta.env.VITE_DATA_SOURCE === "cloud"
+                ? "File names stay on the developer's machine; Skry Cloud keeps counts only."
+                : "No files changed in this session."}
             </p>
           ) : (
             <ul className="m-0 p-0 list-none max-h-[28rem] overflow-y-auto">
