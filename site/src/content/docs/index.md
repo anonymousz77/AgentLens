@@ -12,6 +12,7 @@ SQLite file inside the repository's `.skry/` directory.
 ## Where to start
 
 - [Quickstart](/docs/quickstart/): build the CLI, record a first session and open the dashboard.
+- [Recording sessions](/docs/capture/): hooks that record each agent session, and where token counts and costs come from.
 - [How scoring works](/docs/scoring/): every rule and default weight, and how regressions are attributed.
 - [CLI reference](/docs/cli/): each command and flag, taken from the CLI's own help output.
 - [CI](/docs/ci/): score pull requests, post a comment and fail the build below a threshold.
@@ -21,5 +22,5 @@ SQLite file inside the repository's `.skry/` directory.
 
 ## Status
 
-Skry is not yet published to npm; build it from source as the quickstart shows. Hook-based capture for agents that
-expose session events and OpenTelemetry token capture are in progress and are not described here until they ship.
+Skry is not yet published to npm; build it from source as the quickstart shows. Everything these pages describe,
+including hook-based session capture and token and cost capture, is in the current source.
