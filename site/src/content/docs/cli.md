@@ -34,7 +34,7 @@ indentation, key order and line endings. A settings file that is not valid JSON 
 
 | Option | Effect |
 |---|---|
-| `--agent <agent>` | `claude-code` (default) or `cursor` |
+| `--agent <agent>` | `claude-code` (default) or `cursor` (session hooks plus `postToolUse`/`postToolUseFailure`, which count the session's tool calls) |
 | `--scope <scope>` | `local`: `.claude/settings.local.json`, this repository on this machine (default for Claude Code, and added to `.git/info/exclude`). `project`: the committed settings file. `user`: your user settings, active only in repositories you enrol |
 | `--granularity <mode>` | `session` (default): one Skry session per agent session. `turn`: one per prompt; a turn that changed nothing is discarded |
 | `--replace-legacy` | Remove the older `skry session end` hook from earlier recipes |

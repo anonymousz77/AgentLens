@@ -30,6 +30,10 @@ export interface HookInput {
   /** Cursor postToolUse(Failure): tool name and duration in milliseconds. */
   toolName: string | null;
   durationMs: number | null;
+  /** Cursor postToolUse(Failure): the call's id, for de-duplication. */
+  toolUseId: string | null;
+  /** Cursor postToolUseFailure: the failure was the user interrupting the call. */
+  interrupted: boolean;
 }
 
 export type HookInputErrorCode = "input-too-large" | "bad-json" | "bad-session-id";
@@ -49,6 +53,15 @@ const MAX_NAME = 256;
 
 function str(v: unknown, max: number): string | null {
   return typeof v === "string" && v.length > 0 && v.length <= max ? v : null;
+}
+
+/** Tool names are stored and shown: anything outside this pattern is stored as "unknown". */
+const TOOL_NAME = /^[A-Za-z0-9_][A-Za-z0-9_.:/ -]{0,127}$/;
+const TOOL_USE_ID = /^[A-Za-z0-9._:-]{1,128}$/;
+
+function toolName(v: unknown): string | null {
+  if (typeof v !== "string" || v.length === 0) return null;
+  return TOOL_NAME.test(v) ? v : "unknown";
 }
 
 function duration(v: unknown): number | null {
@@ -84,6 +97,8 @@ export function parseHookInput(agent: HookAgent, event: string, raw: string): Ho
       workspaceRoots: [],
       toolName: null,
       durationMs: null,
+      toolUseId: null,
+      interrupted: false,
     };
   }
   const roots = Array.isArray(o["workspace_roots"])
@@ -99,8 +114,10 @@ export function parseHookInput(agent: HookAgent, event: string, raw: string): Ho
     reason: str(o["reason"], MAX_NAME),
     model: str(o["model"], MAX_NAME),
     workspaceRoots: roots,
-    toolName: str(o["tool_name"], MAX_NAME),
+    toolName: toolName(o["tool_name"]),
     durationMs: duration(o["duration"]),
+    toolUseId: typeof o["tool_use_id"] === "string" && TOOL_USE_ID.test(o["tool_use_id"]) ? o["tool_use_id"] : null,
+    interrupted: o["is_interrupt"] === true,
   };
 }
 

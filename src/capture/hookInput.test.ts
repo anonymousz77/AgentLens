@@ -29,6 +29,8 @@ describe("parseHookInput (Claude Code)", () => {
       workspaceRoots: [],
       toolName: null,
       durationMs: null,
+      toolUseId: null,
+      interrupted: false,
     });
     expect(JSON.stringify(input)).not.toContain("secret");
   });
@@ -118,10 +120,12 @@ const RECORD_KEYS = [
   "cwd",
   "durationMs",
   "event",
+  "interrupted",
   "model",
   "reason",
   "source",
   "toolName",
+  "toolUseId",
   "transcriptPath",
   "workspaceRoots",
 ];

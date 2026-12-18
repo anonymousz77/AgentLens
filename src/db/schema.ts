@@ -134,6 +134,14 @@ CREATE TABLE IF NOT EXISTS tool_calls (
   PRIMARY KEY (session_id, source, tool_name)
 );
 
+-- Tool uses already counted from Cursor's postToolUse hooks, by tool_use_id:
+-- hooks installed in two scopes fire twice for the same call.
+CREATE TABLE IF NOT EXISTS hook_tool_uses (
+  session_id  TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
+  tool_use_id TEXT NOT NULL,
+  PRIMARY KEY (session_id, tool_use_id)
+) WITHOUT ROWID;
+
 -- One row per hook event: what fired, never what it carried.
 CREATE TABLE IF NOT EXISTS capture_events (
   id               INTEGER PRIMARY KEY,
