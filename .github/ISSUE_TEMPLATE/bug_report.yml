@@ -1,0 +1,52 @@
+name: Bug report
+description: Something in Skry behaves wrongly, crashes, or gives a score you cannot explain
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for the report. For a vulnerability, do not open an issue: use [private vulnerability reporting](https://github.com/anonymousz77/AgentLens/security/advisories/new).
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you ran, what you expected, what you got. Paste the output of the command (remove anything private).
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: Steps to reproduce
+      description: The smallest set of steps, ideally in a fresh repository.
+      placeholder: |
+        1. skry init
+        2. ...
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Skry version
+      description: Output of `skry --version`
+    validations:
+      required: true
+  - type: input
+    id: node
+    attributes:
+      label: Node.js version and operating system
+      placeholder: "Node 24.1.0, Windows 11"
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options: [Scoring, Checks (test, type, lint), Session capture, Dashboard, CI mode, Bisect, Compare, Judge, Installation, Other]
+    validations:
+      required: true
+  - type: textarea
+    id: config
+    attributes:
+      label: Configuration
+      description: Contents of `.skry/config.json` if relevant (it holds no secrets).
+      render: json
