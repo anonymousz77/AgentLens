@@ -29,8 +29,19 @@
   "bin": {
     "skry": "./dist/cli/index.js"
   },
+  "main": "./dist/lib/index.js",
+  "types": "./dist/lib/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/lib/index.d.ts",
+      "import": "./dist/lib/index.js",
+      "default": "./dist/lib/index.js"
+    },
+    "./package.json": "./package.json"
+  },
   "files": [
     "dist",
+    "CHANGELOG.md",
     "README.md",
     "LICENSE"
   ],
@@ -51,7 +62,15 @@
     "bench:api": "tsx bench/api.bench.ts",
     "bench:bisect": "tsx bench/bisect.bench.ts",
     "bench:snapshot": "tsx bench/snapshot.bench.ts",
-    "bench:hook": "npm run build:cli && tsx bench/hook.bench.ts"
+    "bench:hook": "npm run build:cli && tsx bench/hook.bench.ts",
+    "test:coverage": "vitest run --coverage",
+    "mutation": "stryker run",
+    "api:update": "tsup && api-extractor run --local",
+    "api:check": "tsup && api-extractor run",
+    "changeset": "changeset",
+    "changeset:version": "changeset version",
+    "release": "npm run build && changeset publish",
+    "test:e2e": "playwright test"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.20.0",
@@ -61,12 +80,32 @@
     "picocolors": "^1.1.1"
   },
   "devDependencies": {
+    "@changesets/cli": "^3.2.0",
+    "@microsoft/api-extractor": "^7.61.1",
+    "@playwright/test": "^1.66.1",
+    "@stryker-mutator/core": "^10.1.1",
+    "@stryker-mutator/vitest-runner": "^10.1.1",
     "@types/node": "^22.20.8",
+    "@vitest/coverage-v8": "^5.1.2",
     "fast-check": "^4.11.0",
     "tsup": "^9.0.0",
     "tsx": "^4.23.15",
     "typescript": "~6.0.3",
     "vitest": "^5.1.2",
     "zod": "^4.6.7"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "overrides": {
+    "@stryker-mutator/core": {
+      "minimatch": "^11.0.18"
+    },
+    "@microsoft/api-extractor": {
+      "semver": "^7.8.6"
+    },
+    "@rushstack/node-core-library": {
+      "semver": "^7.8.6"
+    }
   }
 }

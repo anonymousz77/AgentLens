@@ -104,6 +104,12 @@ export async function startPostgres(): Promise<RealPostgres> {
     connectionString,
     pool(max: number) {
       const p = new pg.Pool({ connectionString, max });
+      // An idle client can still be open when the server shuts down at the
+      // end of the file; its "terminating connection" (57P01) is expected.
+      // Anything else on an idle client is a real failure.
+      p.on("error", (err: Error & { code?: string }) => {
+        if (err.code !== "57P01") throw err;
+      });
       pools.push(p);
       return p;
     },
