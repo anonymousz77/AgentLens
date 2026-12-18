@@ -49,6 +49,29 @@ jobs:
       - run: npm run build:demo
         working-directory: dashboard
 
+  cloud:
+    name: cloud (API, SQL with RLS, org dashboard build)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: |
+            cloud/package-lock.json
+            dashboard/package-lock.json
+      # The same install and build Vercel runs for the cloud project.
+      - run: npm ci && npm ci --prefix ../dashboard
+        working-directory: cloud
+      - run: npm run typecheck
+        working-directory: cloud
+      # PGlite for RLS and functions; a real PostgreSQL 17 for the concurrency tests.
+      - run: npm test
+        working-directory: cloud
+      - run: npm run build
+        working-directory: cloud
+
   site:
     name: site build, Lighthouse, browser tests
     runs-on: ubuntu-latest
