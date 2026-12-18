@@ -26,7 +26,7 @@
   "scripts": {
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
-    "build": "npm run build --prefix ../dashboard -- --mode cloud",
+    "build": "npm run build:cloud --prefix ../dashboard",
     "dev": "tsx scripts/dev-server.ts",
     "admin": "tsx scripts/admin.ts",
     "seed:demo": "tsx scripts/seed-demo.ts"

@@ -458,11 +458,20 @@ begin
   into v_series
   from (
     select c.id, c.started_at, c.score,
-           (select (e ->> 'coverage_pct')::double precision
-            from jsonb_array_elements(c.checks) e
-            where e ->> 'phase' = 'final' and e ->> 'kind' = 'coverage'
-              and jsonb_typeof(e -> 'coverage_pct') = 'number'
-            limit 1) as coverage_pct
+           -- As the CLI reads it: the final coverage check's figure, else
+           -- the coverage a final test run reported.
+           case when exists (select 1 from jsonb_array_elements(c.checks) e
+                             where e ->> 'phase' = 'final' and e ->> 'kind' = 'coverage')
+                then (select (e ->> 'coverage_pct')::double precision
+                      from jsonb_array_elements(c.checks) e
+                      where e ->> 'phase' = 'final' and e ->> 'kind' = 'coverage'
+                      limit 1)
+                else (select (e ->> 'coverage_pct')::double precision
+                      from jsonb_array_elements(c.checks) e
+                      where e ->> 'phase' = 'final' and e ->> 'kind' = 'test'
+                        and jsonb_typeof(e -> 'coverage_pct') = 'number'
+                      limit 1)
+           end as coverage_pct
     from public.cloud_sessions c
     where c.org_id = v_org
     order by c.started_at desc, c.id desc

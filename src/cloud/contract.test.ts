@@ -15,6 +15,7 @@ import { MAX_BATCH_SESSIONS, MAX_BODY_BYTES as CLIENT_MAX_BODY } from "./client"
 import { DEFAULT_POLICY, type RedactionPolicy } from "./redact";
 import { pushSessions } from "./push";
 import { loadLocalSessions, toSummary } from "./summary";
+import { demoSummaries } from "../../cloud/scripts/demo-data";
 
 let repo: string;
 
@@ -111,5 +112,20 @@ describe("client output against the server schema", () => {
       for (const s of env.sessions) SessionSummary.parse(s);
     }
     expect(DEFAULT_POLICY.task).toBe("drop");
+  });
+
+  it("the public demo org's seed data passes too, labelled synthetic and ending on the seeding day", () => {
+    const now = new Date("2026-12-18T12:00:00Z");
+    const items = demoSummaries(now);
+    expect(items).toHaveLength(36);
+    for (const { summary } of items) {
+      SessionSummary.parse(summary);
+      expect(summary.task).toMatch(/^Synthetic: /);
+    }
+    const newest = Math.max(...items.map((i) => Date.parse(i.summary.ended_at ?? i.summary.started_at)));
+    expect(now.getTime() - newest).toBeGreaterThanOrEqual(0);
+    expect(now.getTime() - newest).toBeLessThan(86_400_000);
+    // Re-seeding on the same day sends identical content.
+    expect(demoSummaries(new Date("2026-12-18T20:00:00Z")).map((i) => i.hash)).toEqual(items.map((i) => i.hash));
   });
 });

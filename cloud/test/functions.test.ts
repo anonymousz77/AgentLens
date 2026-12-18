@@ -120,3 +120,24 @@ describe("skry_retention", () => {
     expect(fn.rows).toHaveLength(1);
   });
 });
+
+describe("org_stats coverage", () => {
+  it("uses the final coverage check, else the coverage a final test run reported, as the CLI does", async () => {
+    const check = (kind: string, phase: string, coverage_pct: number | null) => ({
+      kind, phase, passed: 1, failed: 0, total: 1, coverage_pct, runtime_ms: 1, cached: false,
+    });
+    const rows = [
+      { id: "both", started_at: "2026-12-01T00:00:00Z", content_hash: "1".repeat(64),
+        checks: [check("test", "final", 70), check("coverage", "final", 81.5)] },
+      { id: "test-only", started_at: "2026-12-02T00:00:00Z", content_hash: "2".repeat(64),
+        checks: [check("test", "baseline", 60), check("test", "final", 64.2)] },
+      { id: "none", started_at: "2026-12-03T00:00:00Z", content_hash: "3".repeat(64),
+        checks: [check("test", "final", null)] },
+    ];
+    await serviceRpc(db, "select public.ingest_batch($1, 'cov-0001', $2, $3::jsonb) as r", [key.id, "e".repeat(64), JSON.stringify(rows)]);
+    const stats = await serviceRpc<{ coverage_over_time: Array<{ coverage_pct: number | null }> }>(
+      db, "select public.org_stats('acme') as r"
+    );
+    expect(stats.coverage_over_time.map((p) => p.coverage_pct)).toEqual([81.5, 64.2, null]);
+  });
+});

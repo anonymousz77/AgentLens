@@ -16,5 +16,5 @@
     "noImplicitOverride": true,
     "skipLibCheck": true
   },
-  "include": ["api", "src", "test", "scripts", "vitest.config.ts"]
+  "include": ["api", "src", "test", "scripts/admin.ts", "scripts/dev-server.ts", "vitest.config.ts"]
 }
