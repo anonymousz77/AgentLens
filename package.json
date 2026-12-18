@@ -69,7 +69,7 @@
     "api:check": "tsup && api-extractor run",
     "changeset": "changeset",
     "changeset:version": "changeset version",
-    "release": "npm run build && changeset publish",
+    "release": "npm run build && npm publish --access public",
     "test:e2e": "playwright test"
   },
   "dependencies": {
