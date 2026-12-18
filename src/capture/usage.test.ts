@@ -5,6 +5,9 @@ import path from "node:path";
 import fc from "fast-check";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CANARY, generateClaudeTranscript } from "../../test/fixtures/capture/generate";
+import { generateOtlp } from "../../test/fixtures/capture/otlp";
+import { parseLogs } from "../otel/otlp";
+import { openOtelStore, storeTelemetry } from "../otel/store";
 import { openDatabase } from "../db/database";
 import { all, get, type Db } from "../db/driver";
 import { insertSession } from "../db/sessions";
@@ -13,6 +16,7 @@ import type { PreCheckResult } from "../pipeline";
 import { TranscriptAccumulator } from "./claudeTranscript";
 import { closeHookSession, openHookSession } from "./store";
 import { addToolCall, getToolCallRows, getUsageRows, storeUsage } from "./usage";
+import type { ReaderDeps } from "./readers";
 import { drain } from "./worker";
 
 vi.setConfig({ testTimeout: 60_000, hookTimeout: 60_000 });
@@ -65,7 +69,7 @@ function skryBytes(): string {
   return out;
 }
 
-async function scoreHookSession(fx: ReturnType<typeof generateClaudeTranscript>): Promise<string> {
+async function scoreHookSession(fx: ReturnType<typeof generateClaudeTranscript>, readers: ReaderDeps = {}): Promise<string> {
   const id = withDb((db) => {
     const opened = openHookSession(db, {
       repoRoot: repo,
@@ -94,7 +98,7 @@ async function scoreHookSession(fx: ReturnType<typeof generateClaudeTranscript>)
   );
   await drain(repo, {
     checkAt: async () => [result("test", 3, 0)],
-    readers: { env: { CLAUDE_CONFIG_DIR: claudeHome }, quiet: async () => {} },
+    readers: { env: { CLAUDE_CONFIG_DIR: claudeHome }, quiet: async () => {}, sleep: async () => {}, ...readers },
   });
   return id;
 }
@@ -157,6 +161,48 @@ describe("worker: transcript usage and cost for a Claude Code hook session", () 
       expect(get(db, "SELECT cost_usd, cost_source FROM sessions WHERE id = ?", id)).toEqual({ cost_usd: null, cost_source: "unknown" });
     });
     expect(fs.readFileSync(path.join(repo, ".skry", "logs", "hooks.log"), "utf8")).toContain("transcript-outside-projects");
+  });
+});
+
+describe("worker: OTLP usage next to the transcript", () => {
+  function storeFor(fx: ReturnType<typeof generateClaudeTranscript>, seed: number, drop: number): string {
+    const file = path.join(claudeHome, "otel", "otel.db");
+    const db = openOtelStore(file);
+    try {
+      storeTelemetry(db, generateOtlp(fx, { seed, drop }).logs.flatMap((b) => parseLogs(b, 1).kept), [], Date.now());
+    } finally {
+      db.close();
+    }
+    return file;
+  }
+
+  it("uses Claude Code's reported cost when the events cover every request", async () => {
+    const fx = generateClaudeTranscript(claudeHome, { seed: 51, subagents: 1 });
+    const otel = generateOtlp(fx, { seed: 51 });
+    const id = await scoreHookSession(fx, { otelStore: storeFor(fx, 51, 0) });
+    withDb((db) => {
+      const s = get<{ cost_usd: number; cost_source: string; tokens: number }>(db, "SELECT cost_usd, cost_source, tokens FROM sessions WHERE id = ?", id)!;
+      expect(s.cost_source).toBe("reported");
+      expect(s.cost_usd).toBeCloseTo(otel.expected.costUsd!, 9);
+      // Tokens still come from the transcript.
+      const e = fx.expected;
+      expect(s.tokens).toBe(e.inputTokens! + e.outputTokens! + e.cacheReadTokens! + e.cacheWriteTokens!);
+      expect(getUsageRows(db, id).map((r) => [r.source, r.cost_source])).toEqual([
+        ["claude-code-otel", "reported"],
+        ["claude-code-transcript", "priced"],
+      ]);
+    });
+    expect(skryBytes()).not.toContain(CANARY);
+  });
+
+  it("prices the transcript when the receiver missed a request", async () => {
+    const fx = generateClaudeTranscript(claudeHome, { seed: 52 });
+    const id = await scoreHookSession(fx, { otelStore: storeFor(fx, 52, 2) });
+    withDb((db) => {
+      const s = get<{ cost_usd: number; cost_source: string }>(db, "SELECT cost_usd, cost_source FROM sessions WHERE id = ?", id)!;
+      expect(s.cost_source).toBe("priced");
+      expect(s.cost_usd).toBeCloseTo(fx.expected.costUsd!, 9);
+    });
   });
 });
 
