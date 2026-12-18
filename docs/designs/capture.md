@@ -415,7 +415,10 @@ Throughput budget: ≥ 20 MB/s on one core (DESIGN §9), measured on a generated
   the check compares the number of responses per model instead. Without a
   readable transcript there is nothing to compare with, and the events are
   used as they are. Metric sums carry no request ids; they are used only for
-  a session with no readable transcript and no events.
+  a session with no readable transcript and no events. A delta point counts
+  in the one window its interval ends in, so adjacent turns never both count
+  it; a point that starts inside the window and ends after it leaves the
+  window's sums short, and the cost is then not taken as complete.
 
 ### 7.2 Codex CLI, Gemini CLI and Aider (`skry run --agent <name>`)
 
