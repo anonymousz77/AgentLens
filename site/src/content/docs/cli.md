@@ -140,6 +140,23 @@ Serve the local web dashboard.
 | `-p, --port <number>` | Port. Default 4319, or `SKRY_DASHBOARD_PORT` |
 | `--demo` | Show 36 synthetic sessions instead of the database |
 
+## Team mode
+
+### `skry push`
+
+Send summaries of ended sessions to a [Skry Cloud](/docs/cloud/) deployment: scores, check counts, diff statistics,
+effort and regression descriptions. Never source, diffs, check output, file paths or commit SHAs. The endpoint and
+key come from `SKRY_CLOUD_URL` and `SKRY_CLOUD_KEY` or the user config file, never from the repository. Only
+sessions that are new or changed since the last push to that endpoint are sent, in batches of at most 50. Exits 1
+if a batch failed or the server rejected a session.
+
+| Option | Effect |
+|---|---|
+| `--dry-run` | Print the exact JSON that would be sent, one body per batch; send nothing |
+| `--all` | Send every ended session again, ignoring what was already pushed |
+| `--limit <n>` | Send at most n sessions (oldest first) |
+| `--json` | Machine-readable report |
+
 ## Finding causes
 
 ### `skry bisect <session-id>`

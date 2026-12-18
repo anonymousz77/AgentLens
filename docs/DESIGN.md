@@ -360,15 +360,25 @@ Optional, self-hostable ([ADR-0007](adr/0007-cloud-vercel-supabase.md),
 [ADR-0008](adr/0008-summaries-only-sync.md),
 [ADR-0009](adr/0009-rate-limiting-and-idempotency-in-postgres.md)).
 
-**Push client** (`skry push`): selects local sessions whose content hash
-differs from `sync_state`, maps them to `CloudSessionSummary` (scores, check
-counts, diff *statistics*, effort, agent, model, timestamps, regression
-descriptions without file paths), applies redaction, sends batches of ≤ 100
-with an `Idempotency-Key` derived from the batch contents, retries 429/5xx
-with exponential backoff + full jitter honouring `Retry-After`, and records
-acknowledged hashes. Never sent by default: patches, raw check output, file
-paths, repo paths, task text (sent only after secret-pattern redaction when
-`cloud.include.task` is enabled).
+**Push client** (`skry push`, `src/cloud/`): selects ended local sessions
+whose summary hash differs from `sync_state` for this endpoint, maps them to
+`CloudSessionSummary` (scores, check counts, diff *statistics*, effort, agent,
+model, timestamps, regression descriptions without file paths), applies the
+redaction policy, sends batches of ≤ 50 sessions and < 1 MiB with an
+`Idempotency-Key` derived from the batch's ids and summary hashes, retries
+timeouts/408/409/429/5xx (five attempts) with exponential backoff + full
+jitter honouring `Retry-After`, and records acknowledged hashes. Rejected
+sessions are reported and not recorded. Never sent: patches, raw check
+output, file paths, repo paths, commit SHAs, branch names (Skry does not
+record them). Task text is dropped by default; the user config can send it
+scrubbed (`redact`) or as a keyed hash; agent and model names can be hashed or
+dropped. Endpoint and key come from `SKRY_CLOUD_URL`/`SKRY_CLOUD_KEY` or the
+user config file only; a repository's `.skry/config.json` may only tighten
+redaction (`cloud.redact`).
+
+*Amended 2026-12-18 (implementation):* batches are ≤ 50 rather than ≤ 100 so a
+batch matches the load-test unit (§9) and stays far below the body limit; the
+`cloud.include.task` switch became the per-field redaction policy above.
 
 **Ingestion API** (Vercel Function, Node runtime, `POST /api/v1/ingest`):
 1. Reject bodies > 1 MiB; parse; validate with a strict schema (unknown keys
@@ -376,10 +386,20 @@ paths, repo paths, task text (sent only after secret-pattern redaction when
 2. Authenticate `Authorization: Bearer skry_<prefix>_<secret>`: look up the
    row by public prefix, compare `sha256(secret)` in constant time; revoked
    keys fail.
-3. Rate limit per key with a Postgres token bucket (atomic `UPDATE … RETURNING`
-   in one RPC); 429 + `Retry-After` when empty.
+3. Rate limit per key with a Postgres token bucket (atomic `INSERT … ON
+   CONFLICT DO UPDATE … RETURNING`); 429 + `Retry-After` when empty.
 4. Idempotency: `(org_id, idempotency_key)` receipt table; a replay returns the
-   stored response without re-writing.
+   stored response without re-writing; the same key with a different body is
+   a 422, and one still running a 409.
+
+Steps 3 to 6 run in one SQL function, `ingest_batch`, so a request costs one
+database round trip after the key lookup. Sessions that fail validation are
+returned in `rejected[]` while the valid ones in the batch are stored.
+
+Read endpoints (`GET /api/v1/orgs`, `sessions`, `session`, `stats`) call
+`SECURITY INVOKER` SQL functions with the caller's Supabase access token (or
+none, for public demo orgs), so RLS decides what is visible; a missing org
+and a forbidden one both answer 404. API keys cannot read.
 5. Upsert sessions `ON CONFLICT (org_id, id) DO UPDATE … WHERE content_hash IS
    DISTINCT FROM excluded.content_hash` — retried or overlapping batches are
    harmless.
@@ -388,13 +408,21 @@ paths, repo paths, task text (sent only after secret-pattern redaction when
 **Database**: `orgs`, `org_members`, `api_keys` (prefix + hash only),
 `cloud_sessions`, `ingest_receipts`, `rate_limit_buckets`. RLS on every table;
 members read their orgs' sessions; only the service role writes sessions; API
-keys are created through a `SECURITY DEFINER` RPC that returns the plaintext
-once. Retention: a daily `pg_cron` job deletes sessions older than the org's
+keys are created through a `SECURITY DEFINER` RPC, executable by the service
+role only (`cloud/scripts/admin.ts`), that returns the plaintext once.
+Retention: a daily `pg_cron` job deletes sessions older than the org's
 `retention_days` (default 90) and receipts older than 7 days.
 
-**Org dashboard**: the same dashboard build in `cloud` mode, Supabase Auth
-(email magic link), plus a public read-only demo org fed by real `skry push`
-runs of this repository.
+**Org dashboard**: the same dashboard build in `cloud` mode
+(`VITE_DATA_SOURCE=cloud`, served by the Cloud deployment at `/app`), Supabase
+Auth (email magic link), plus a public read-only demo org.
+
+*Amended 2026-12-18:* the demo org holds the dashboard demo's 36 synthetic
+sessions, labelled "Synthetic:" and sent through the real ingest API by
+`cloud/scripts/seed-demo.ts` with the real push mapping and client, instead of
+`skry push` runs of this repository: anything public must be clearly
+synthetic and must not carry anyone's real work, and the same data as the
+site's demo makes the two directly comparable.
 
 ## 6. Data model
 
@@ -412,13 +440,18 @@ runs of this repository.
 | `capture_events` | id, source, agent_session_id, event, received_at | v5; hook audit trail and activity signal, newest 10,000 kept |
 | `capture_worker` | owner, pid, heartbeat_at | v5; the single per-repository worker lock row |
 | `check_cache` | key, kind, result_json, created_at, last_used_at | separate file in the user cache directory, not `.skry/` ([ADR-0014](adr/0014-caches-outside-the-checkout.md)); LRU-pruned at 500 |
-| `sync_state` | session_id, content_hash, pushed_at | with Skry Cloud |
+| `sync_state` | session_id, endpoint, content_hash, pushed_at | with Skry Cloud; one cursor per endpoint, so pushing to a second deployment starts from nothing. Created with the base schema (no version bump) |
 
 ### 6.2 Cloud (Postgres)
 `cloud_sessions(org_id, id, agent_name, model, started_at, ended_at, score,
-checks jsonb, diff_stats jsonb, usage jsonb, tool_calls jsonb, regressions
-jsonb, task_redacted, repo_fingerprint, content_hash, ingested_at,
-updated_at)`; primary key `(org_id, id)`; index `(org_id, started_at desc)`.
+score_status, score_breakdown jsonb, checks jsonb, files_changed,
+lines_added, lines_removed, tokens, cost_usd, cost_source, usage jsonb,
+tool_calls jsonb, regressions jsonb, regressions_count, task_redacted,
+repo_fingerprint, content_hash, ingested_at, updated_at)`; primary key
+`(org_id, id)`; index `(org_id, started_at desc)`. Diff statistics, tokens and
+cost are columns rather than JSON (amended 2026-12-18) because the session
+list sorts and the overview aggregates on them. Schema in
+`cloud/supabase/migrations/`.
 `repo_fingerprint` is `sha256` of the normalised remote URL so sessions can be
 grouped by repository without storing its name.
 
@@ -517,7 +550,8 @@ session summaries (local; cloud when pushed), API keys, org membership.
   hooks have no visible terminal; `skry doctor` reports detection, hook
   installation, DB schema version, last capture per source.
 - **Cloud**: Sentry for the API (errors + traces, release tagged with the git
-  SHA) and the dashboard (errors, no session replay of org data); structured
+  SHA) and the dashboard (errors only, no session replay of org data), loaded
+  only when a DSN is set and with all personal-data collection off; structured
   JSON logs per request (`request_id`, org id, batch size, accepted, latency);
   `GET /api/v1/health` checks DB reachability.
 
@@ -532,6 +566,7 @@ session summaries (local; cloud when pushed), API keys, org membership.
 | E2E | Playwright against the built dashboard (demo + local server) | every PR |
 | Mutation | Stryker on `src/scoring`, `src/checks/parsers`, `src/capture` | weekly + on demand; score in README |
 | Load | k6 against Skry Cloud | manual/release; results committed |
+| Cloud SQL | Migrations applied to PGlite (RLS, roles, grants as each role) and, for concurrency, a real PostgreSQL 17 started by the tests | every PR |
 | Benchmarks | `bench/` | manual/release; results committed |
 | Coverage | V8 coverage, thresholds enforced in CI | every PR |
 

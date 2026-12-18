@@ -7,6 +7,7 @@ import {
   TailBuffer,
   cancelRunningChecks,
   descendantsOf,
+  windowsProcessSnapshot,
   execCheck,
   isOutsideDir,
   resolveTrustedExecutable,
@@ -191,6 +192,23 @@ describe("execCheck — descendants that outlive their parent", () => {
     await r.cleanup;
     expect(await waitUntilDead(Number(fs.readFileSync(pidFile, "utf8")), 10_000)).toBe(true);
   }, reapTimeout);
+
+  it("retries a process listing that finished empty, never one that ran out of time", async () => {
+    const proc = { pid: 7, ppid: 1, created: 0 };
+    const calls: string[] = [];
+    const lister = (...results: Array<{ procs: (typeof proc)[]; timedOut: boolean }>) => async () => {
+      calls.push("list");
+      return results.shift() ?? { procs: [], timedOut: false };
+    };
+    expect(await windowsProcessSnapshot(lister({ procs: [], timedOut: false }, { procs: [proc], timedOut: false }))).toEqual([proc]);
+    expect(calls).toHaveLength(2);
+    calls.length = 0;
+    expect(await windowsProcessSnapshot(lister({ procs: [], timedOut: true }, { procs: [proc], timedOut: false }))).toEqual([]);
+    expect(calls).toHaveLength(1);
+    calls.length = 0;
+    expect(await windowsProcessSnapshot(lister({ procs: [proc], timedOut: false }))).toEqual([proc]);
+    expect(calls).toHaveLength(1);
+  });
 
   it("descendantsOf follows dead parents and ignores PID reuse", () => {
     const t0 = 1_000_000;

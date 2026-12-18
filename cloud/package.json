@@ -1,0 +1,34 @@
+{
+  "name": "skry-cloud",
+  "version": "0.0.1",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22.13.0"
+  },
+  "dependencies": {
+    "@sentry/node": "^11.28.0",
+    "@supabase/supabase-js": "^2.120.1",
+    "@vercel/functions": "^4.0.4",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@electric-sql/pglite": "^0.6.3",
+    "@types/node": "^22.20.8",
+    "@types/pg": "^8.23.1",
+    "embedded-postgres": "17.12.0-beta.19",
+    "pg": "^8.23.1",
+    "tsx": "^4.23.16",
+    "typescript": "~6.0.3",
+    "vitest": "^5.1.2"
+  },
+  "description": "Skry Cloud: ingestion API (Vercel Functions), Supabase schema and the org dashboard build",
+  "scripts": {
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit",
+    "build": "npm run build:cloud --prefix ../dashboard",
+    "dev": "tsx scripts/dev-server.ts",
+    "admin": "tsx scripts/admin.ts",
+    "seed:demo": "tsx scripts/seed-demo.ts"
+  }
+}
