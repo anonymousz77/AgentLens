@@ -321,6 +321,20 @@ program
     });
   });
 
+program
+  .command("push")
+  .description("send session summaries (never code, diffs, check output or paths) to Skry Cloud")
+  .option("--dry-run", "print the exact JSON that would be sent; send nothing", false)
+  .option("--all", "send every ended session again, ignoring what was already pushed", false)
+  .option("--limit <n>", "send at most n sessions (oldest first)", (v) => parseInt(v, 10))
+  .option("--json", "print a machine-readable report", false)
+  .action(async (opts: { dryRun?: boolean; all?: boolean; limit?: number; json?: boolean }) => {
+    // Loaded on demand: commands that never push do not pay for it.
+    const { runPush } = await import("./commands/push");
+    const code = await runPush(process.cwd(), opts);
+    if (code !== 0) process.exitCode = code;
+  });
+
 program.parseAsync(process.argv).catch((err: unknown) => {
   if (err instanceof Error && err.name === "AbortError") {
     console.error(pc.yellow("skry: cancelled — no session was scored."));

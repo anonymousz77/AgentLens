@@ -10,6 +10,9 @@ import { useAppStore } from "./store/app";
 // The overview is the entry view and ships with the app; the others load on demand.
 const SessionsList = lazy(() => import("./pages/SessionsList"));
 const SessionDetail = lazy(() => import("./pages/SessionDetail"));
+const SignIn = lazy(() => import("./cloud/SignIn"));
+
+const CLOUD = import.meta.env.VITE_DATA_SOURCE === "cloud";
 
 function PageFallback() {
   return (
@@ -43,6 +46,7 @@ function AppShell() {
             <Route index element={<Overview />} />
             <Route path="sessions" element={<SessionsList />} />
             <Route path="sessions/:id" element={<SessionDetail />} />
+            {CLOUD && <Route path="signin" element={<SignIn />} />}
             <Route path="*" element={<Navigate to="/app" replace />} />
           </Routes>
         </Suspense>

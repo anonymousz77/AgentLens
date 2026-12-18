@@ -149,7 +149,16 @@ interface Props {
   patch: string | null;
 }
 
+const CLOUD = import.meta.env.VITE_DATA_SOURCE === "cloud";
+
 export default function DiffViewer({ patch }: Props) {
+  if (CLOUD) {
+    return (
+      <p className="text-sm" style={{ color: "var(--text-dim)" }}>
+        Source never leaves the developer's machine: Skry Cloud keeps diff statistics only.
+      </p>
+    );
+  }
   if (!patch || patch.trim() === "") {
     return (
       <p className="text-sm" style={{ color: "var(--text-dim)" }}>
