@@ -79,7 +79,7 @@ for (const [event, s] of Object.entries(summary)) console.log(`  ${event.padEnd(
 console.log(`  budget p95 ≤ ${BUDGET_MS} ms on every event: ${met ? "met" : "MISSED"}`);
 
 const file = writeResult({
-  bench: "hook",
+  bench: FILES === 1000 ? "hook" : `hook-${FILES / 1000}k`,
   budget: `skry hook wall time p95 <= ${BUDGET_MS} ms per event (new process, stdin JSON, exit)`,
   met,
   summary: {

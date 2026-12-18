@@ -46,6 +46,18 @@ skry check         # shows which checks were detected and their results
 
 Then pick how sessions start and end.
 
+**Let the agent's hooks do it (Claude Code, Cursor).** Skry snapshots the repository when each agent session starts
+and ends, and scores it in the background, so the agent never waits for your checks:
+
+```sh
+skry hooks install                        # Claude Code, this repository on this machine
+skry hooks install --granularity turn     # one Skry session per prompt instead of per agent session
+skry hooks install --agent cursor --scope project
+skry hooks status                         # where hooks are installed and whether they will run
+```
+
+`skry hooks uninstall` removes exactly what install added and leaves the rest of the settings file as it was.
+
 **Wrap the agent's command.** Skry takes the baseline, runs the command, and scores the result when it exits:
 
 ```sh
@@ -67,7 +79,7 @@ skry session start --agent claude-code --task "Add a refresh grace window"
 skry session end
 ```
 
-`skry adapter claude-code` and `skry adapter aider` print ready-made recipes for those tools.
+`skry adapter aider` prints a ready-made recipe for Aider.
 
 ## Read the result
 
