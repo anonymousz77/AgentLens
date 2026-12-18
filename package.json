@@ -1,6 +1,6 @@
 {
   "name": "skry",
-  "version": "0.0.1",
+  "version": "1.0.0",
   "description": "Quality scoring and observability for AI coding agents: did this agent session leave the codebase better or quietly worse, and what did it cost? (formerly AgentLens)",
   "keywords": [
     "ai",
