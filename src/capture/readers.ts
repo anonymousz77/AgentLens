@@ -64,8 +64,13 @@ export async function collectHookUsage(repoRoot: string, row: HookSessionRow, de
     }
   }
   if (row.capture_source === "claude-code" && row.agent_session_id !== null) {
-    const otel = await collectOtelUsage(row.agent_session_id, sessionWindow(row), transcript, deps);
-    if (otel !== null) out.push(otel);
+    try {
+      const otel = await collectOtelUsage(row.agent_session_id, sessionWindow(row), transcript, deps);
+      if (otel !== null) out.push(otel);
+    } catch (err) {
+      // A locked or damaged telemetry store: the source is left out, the session is still scored.
+      logHook(repoRoot, `worker ${row.id.slice(0, 8)} otel-read-failed ${errorCode(err)}`);
+    }
   }
   return out;
 }

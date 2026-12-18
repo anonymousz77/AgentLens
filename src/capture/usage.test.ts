@@ -9,7 +9,7 @@ import { generateOtlp } from "../../test/fixtures/capture/otlp";
 import { parseLogs } from "../otel/otlp";
 import { openOtelStore, storeTelemetry } from "../otel/store";
 import { openDatabase } from "../db/database";
-import { all, get, type Db } from "../db/driver";
+import { all, get, openSqlite, type Db } from "../db/driver";
 import { insertSession } from "../db/sessions";
 import { takeSnapshot } from "../git/snapshot";
 import type { PreCheckResult } from "../pipeline";
@@ -175,6 +175,21 @@ describe("worker: transcript usage and cost for a Claude Code hook session", () 
     const log = fs.readFileSync(path.join(repo, ".skry", "logs", "hooks.log"), "utf8");
     expect(log).toContain("transcript-read-failed ENOENT");
     expect(log).not.toContain(path.basename(deleted));
+  });
+
+  it("still scores the session when the telemetry store cannot be read", async () => {
+    const fx = generateClaudeTranscript(claudeHome, { seed: 12 });
+    // A store from another version: the table exists but not the columns the reader queries.
+    const store = path.join(claudeHome, "otel.db");
+    const foreign = openSqlite(store);
+    foreign.exec("CREATE TABLE otel_events (x INTEGER)");
+    foreign.close();
+    const id = await scoreHookSession(fx, { otelStore: store });
+    withDb((db) => {
+      expect(getUsageRows(db, id).map((u) => u.source)).toEqual(["claude-code-transcript"]);
+      expect(get(db, "SELECT capture_state, cost_source FROM sessions WHERE id = ?", id)).toEqual({ capture_state: "done", cost_source: "priced" });
+    });
+    expect(fs.readFileSync(path.join(repo, ".skry", "logs", "hooks.log"), "utf8")).toMatch(/otel-read-failed/);
   });
 
   it("leaves usage out and logs a code when the transcript path points outside the projects directory", async () => {
