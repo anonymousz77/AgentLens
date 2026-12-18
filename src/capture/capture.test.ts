@@ -293,6 +293,8 @@ describe("hook entry", () => {
     workspaceRoots: [],
     toolName: null,
     durationMs: null,
+    toolUseId: null,
+    interrupted: false,
   });
 
   it("does nothing in a repository that was never initialised, or needs a migration", () => {
@@ -339,6 +341,8 @@ describe("turn granularity", () => {
     workspaceRoots: [],
     toolName: null,
     durationMs: null,
+    toolUseId: null,
+    interrupted: false,
   });
   const setTurn = () => {
     withDb(() => undefined);

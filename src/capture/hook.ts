@@ -16,7 +16,7 @@ import { SCHEMA_VERSION } from "../db/schema";
 import { snapshotWithHead } from "../git/snapshot";
 import { isEnrolled } from "./enrolment";
 import { HookInputError, parseHookInput, readLimited, type HookAgent, type HookInput } from "./hookInput";
-import { closeHookSession, latestAbandoned, openHookSession, recordCaptureEvent } from "./store";
+import { closeHookSession, latestAbandoned, openHookSession, recordCaptureEvent, recordToolUse } from "./store";
 import { readGranularity, type Granularity } from "./granularity";
 import { logHook } from "./log";
 import { spawnWorker } from "./spawn";
@@ -36,6 +36,9 @@ const CLOSES: Record<HookAgent, Record<Granularity, readonly string[]>> = {
 };
 
 /** Whether two commits hold the same tree: one git process for both. */
+/** Cursor events that add to the open session's tool-call counts (§7.3). */
+const TOOL_EVENTS = new Set(["postToolUse", "postToolUseFailure"]);
+
 export function sameTree(repoRoot: string): (a: string, b: string) => boolean {
   return (a, b) => {
     const [ta, tb] = execFileSync("git", ["rev-parse", `${a}^{tree}`, `${b}^{tree}`], {
@@ -175,6 +178,19 @@ export function handleHookEvent(
       });
       if (out.action === "closed" || out.action === "continuation") startWorker(repoRoot);
       return { result: out.action, repoRoot };
+    }
+    if (input.agent === "cursor" && TOOL_EVENTS.has(input.event) && input.toolName !== null) {
+      const failed = input.event === "postToolUseFailure";
+      const out = recordToolUse(db, {
+        source: input.agent,
+        agentSessionId: input.agentSessionId,
+        toolName: input.toolName,
+        toolUseId: input.toolUseId,
+        // A call the user interrupted is counted, but not as a tool error.
+        failed: failed && !input.interrupted,
+        durationMs: input.durationMs,
+      });
+      return { result: `tool-${out}`, repoRoot };
     }
     return { result: "recorded", repoRoot };
   } finally {
