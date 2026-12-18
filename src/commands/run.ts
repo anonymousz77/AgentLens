@@ -32,6 +32,7 @@ export async function runAgentRun(cwd: string, command: string[], opts: RunOptio
     agentName: opts.agent,
     task: opts.task ?? null,
     notes: null,
+    livePid: process.pid,
   });
 
   console.log(

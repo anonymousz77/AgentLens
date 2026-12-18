@@ -98,7 +98,7 @@ describe("where the cache lives", () => {
   it("is outside the repository and shared by its worktrees", () => {
     const repo = path.join(tmp, "repo");
     fs.mkdirSync(repo);
-    const git = (...a: string[]) => execFileSync("git", a, { cwd: repo, stdio: "pipe" });
+    const git = (...a: string[]) => execFileSync("git", a, { cwd: repo, stdio: "pipe", windowsHide: true });
     git("init", "-q");
     git("-c", "user.email=t@example.com", "-c", "user.name=t", "commit", "-q", "--allow-empty", "-m", "i");
     const wt = path.join(tmp, "wt");

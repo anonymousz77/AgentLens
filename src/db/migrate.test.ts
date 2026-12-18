@@ -4,6 +4,7 @@ import fs from "node:fs";
 import path from "node:path";
 import os from "node:os";
 import { openDatabase } from "./database";
+import { V5_SESSION_COLUMNS } from "./schema";
 
 // Builds a v2-schema DB (sessions table without task/cost_estimated) to simulate
 // a database created before Phase 7c (schema v3).
@@ -133,14 +134,14 @@ describe("schema migration v2 → v3", () => {
     db.close();
   });
 
-  it("updates schema_version to 4 in meta", () => {
+  it("updates schema_version to 5 in meta", () => {
     const db = openDatabase(tmpDir);
 
     const meta = db
       .prepare("SELECT value FROM meta WHERE key = 'schema_version'")
       .get() as { value: string } | undefined;
 
-    expect(meta?.value).toBe("4");
+    expect(meta?.value).toBe("5");
 
     db.close();
   });
@@ -151,6 +152,97 @@ describe("schema migration v2 → v3", () => {
     expect(cols.map((c) => c.name)).toContain("cached");
     const rows = db.prepare("SELECT cached FROM checks").all() as Array<{ cached: number }>;
     expect(rows.every((r) => r.cached === 0)).toBe(true);
+    db.close();
+  });
+});
+
+describe("schema v5 (session capture)", () => {
+  let tmpDir: string;
+
+  beforeEach(() => {
+    tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "skry-migrate-v5-"));
+    fs.mkdirSync(path.join(tmpDir, ".skry"));
+  });
+
+  afterEach(() => {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  });
+
+  const columns = (db: ReturnType<typeof openDatabase>, table: string) =>
+    (db.prepare(`PRAGMA table_info(${table})`).all() as Array<{ name: string }>).map((c) => c.name);
+  const tables = (db: ReturnType<typeof openDatabase>) =>
+    (db.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all() as Array<{ name: string }>).map((t) => t.name);
+
+  for (const [label, prepare] of [
+    ["an older database", () => buildV2Db(path.join(tmpDir, ".skry", "skry.db"))],
+    ["a new database", () => {}],
+  ] as const) {
+    it(`gives ${label} the capture columns, tables and indexes`, () => {
+      prepare();
+      const db = openDatabase(tmpDir);
+      const sessionCols = columns(db, "sessions");
+      for (const [name] of V5_SESSION_COLUMNS) expect(sessionCols).toContain(name);
+      expect(columns(db, "checks")).toEqual(expect.arrayContaining(["timed_out", "start_failed"]));
+      expect(tables(db)).toEqual(expect.arrayContaining(["agent_usage", "tool_calls", "capture_events", "capture_worker"]));
+      const indexes = (db.prepare("SELECT name FROM sqlite_master WHERE type = 'index'").all() as Array<{ name: string }>).map(
+        (i) => i.name
+      );
+      expect(indexes).toEqual(expect.arrayContaining(["idx_sessions_open_hook", "idx_sessions_capture_queue"]));
+      db.close();
+    });
+  }
+
+  it("is idempotent", () => {
+    buildV2Db(path.join(tmpDir, ".skry", "skry.db"));
+    openDatabase(tmpDir).close();
+    const db = openDatabase(tmpDir);
+    expect(columns(db, "sessions").filter((c) => c === "capture_state")).toHaveLength(1);
+    db.close();
+  });
+
+  it("keeps existing sessions as non-hook sessions", () => {
+    buildV2Db(path.join(tmpDir, ".skry", "skry.db"));
+    const db = openDatabase(tmpDir);
+    const row = db
+      .prepare("SELECT capture_source, capture_state, capture_attempts, overlapped, score_status FROM sessions WHERE id = 'test-session-001'")
+      .get();
+    expect({ ...row }).toEqual({ capture_source: null, capture_state: null, capture_attempts: 0, overlapped: 0, score_status: null });
+    db.close();
+  });
+
+  it("allows one open hook session per source and agent session", () => {
+    const db = openDatabase(tmpDir);
+    const insert = (id: string, source: string, agentId: string, state: string) =>
+      db
+        .prepare(
+          "INSERT INTO sessions (id, repo_path, started_at, capture_source, agent_session_id, capture_state) VALUES (?, '/r', '2026-01-01', ?, ?, ?)"
+        )
+        .run(id, source, agentId, state);
+    insert("a", "claude-code", "s1", "open");
+    expect(() => insert("b", "claude-code", "s1", "open")).toThrow(/UNIQUE/);
+    insert("c", "claude-code", "s1", "pending"); // a closed turn of the same agent session
+    insert("d", "cursor", "s1", "open"); // another agent
+    insert("e", "claude-code", "s2", "open");
+    db.close();
+  });
+
+  it("rejects unknown capture states, score statuses and cost sources", () => {
+    const db = openDatabase(tmpDir);
+    const insert = (col: string, value: string) =>
+      db.prepare(`INSERT INTO sessions (id, repo_path, started_at, ${col}) VALUES (?, '/r', '2026-01-01', ?)`).run(`${col}-${value}`, value);
+    expect(() => insert("capture_state", "running")).toThrow(/CHECK/);
+    expect(() => insert("score_status", "great")).toThrow(/CHECK/);
+    expect(() => insert("cost_source", "guess")).toThrow(/CHECK/);
+    insert("capture_state", "pending");
+    insert("score_status", "checks-unrunnable");
+    insert("cost_source", "unknown");
+    db.close();
+  });
+
+  it("keeps a single worker lock row", () => {
+    const db = openDatabase(tmpDir);
+    db.prepare("INSERT INTO capture_worker (id, owner, pid, heartbeat_at) VALUES (1, 'o', 1, 't')").run();
+    expect(() => db.prepare("INSERT INTO capture_worker (id, owner, pid, heartbeat_at) VALUES (2, 'o', 1, 't')").run()).toThrow(/CHECK/);
     db.close();
   });
 });

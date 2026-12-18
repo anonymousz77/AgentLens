@@ -3,6 +3,7 @@ import { computeDiff } from "./git/diff";
 import { takeSnapshot, currentHead } from "./git/snapshot";
 import {
   insertSession,
+  setLivePid,
   updateSession,
   insertDiff,
   insertCheck,
@@ -51,6 +52,10 @@ export interface PreCheckResult {
   raw_output: string; // always populated from runCommand
   /** True when the result came from the check cache (ADR-0006) instead of a run. */
   cached?: boolean;
+  /** The run hit its timeout (capture design §5.4): the result says nothing about the tree. */
+  timed_out?: boolean;
+  /** The check's program could not be started (missing tool, exit 127). */
+  start_failed?: boolean;
 }
 
 export interface WatchPreBaseline {
@@ -231,6 +236,8 @@ export async function runChecks(repoRoot: string, opts: RunChecksOptions = {}): 
           const key = keyOf(task);
           const hit = lookup(key);
           let run: CachedRun;
+          let timedOut = false;
+          let startFailed = false;
           if (hit !== null) {
             run = hit;
           } else {
@@ -241,6 +248,8 @@ export async function runChecks(repoRoot: string, opts: RunChecksOptions = {}): 
               return null;
             }
             run = { exitCode: res.exitCode, output: res.output, runtime_ms: res.runtime_ms };
+            timedOut = res.timedOut;
+            startFailed = !res.timedOut && res.exitCode === 127;
             // A timeout, a missing tool or a process killed from outside (exit
             // codes above 127: a signal, the OOM killer, a Windows crash code)
             // says more about the machine than the tree.
@@ -257,6 +266,8 @@ export async function runChecks(repoRoot: string, opts: RunChecksOptions = {}): 
             runtime_ms: run.runtime_ms,
             raw_output: run.output,
             ...(hit !== null ? { cached: true } : {}),
+            ...(timedOut ? { timed_out: true } : {}),
+            ...(startFailed ? { start_failed: true } : {}),
           };
         } catch (e) {
           console.warn(pc.yellow(`  ⚠ ${task.kind} check failed: ${String(e)}`));
@@ -342,6 +353,7 @@ export function touchedSince(repoRoot: string, sinceMs: number): boolean {
     encoding: "utf8",
     stdio: ["ignore", "pipe", "pipe"],
     maxBuffer: 256 * 1024 * 1024,
+    windowsHide: true,
   });
   for (const rel of new Set(listed.split("\0"))) {
     if (rel === "") continue;
@@ -363,6 +375,7 @@ function gitLocation(dir: string): { prefix: string; top: string } {
     cwd: dir,
     encoding: "utf8",
     stdio: ["ignore", "pipe", "pipe"],
+    windowsHide: true,
   }).split(/\r?\n/);
   return { prefix: prefix.trim(), top: path.resolve(top.trim()) };
 }
@@ -373,10 +386,11 @@ function treeOf(repoRoot: string, sha: string): string {
     cwd: repoRoot,
     encoding: "utf8",
     stdio: ["ignore", "pipe", "pipe"],
+    windowsHide: true,
   }).trim();
 }
 
-function storeChecks(
+export function storeChecks(
   db: Db,
   sessionId: string,
   results: PreCheckResult[],
@@ -394,6 +408,8 @@ function storeChecks(
       runtime_ms: r.runtime_ms,
       raw_output: r.raw_output,
       cached: r.cached === true,
+      timed_out: r.timed_out === true,
+      start_failed: r.start_failed === true,
     });
   }
 }
@@ -412,7 +428,8 @@ export function openSessionFromPreBaseline(
   db: Db,
   repoRoot: string,
   pre: WatchPreBaseline,
-  agentName: string | null = null
+  agentName: string | null = null,
+  livePid?: number
 ): BaselineHandle {
   const sessionId = insertSession(db, {
     repo_path: repoRoot,
@@ -421,6 +438,7 @@ export function openSessionFromPreBaseline(
     notes: null,
     task: null,
   });
+  if (livePid !== undefined) setLivePid(db, sessionId, livePid);
   storeChecks(db, sessionId, pre.checkResults, "baseline");
   return { sessionId, s0Sha: pre.s0Sha };
 }
@@ -428,7 +446,14 @@ export function openSessionFromPreBaseline(
 export async function captureBaseline(
   repoRoot: string,
   db: Db,
-  opts?: { agentName?: string | null; notes?: string | null; task?: string | null; signal?: AbortSignal }
+  opts?: {
+    agentName?: string | null;
+    notes?: string | null;
+    task?: string | null;
+    signal?: AbortSignal;
+    /** PID of the process that keeps this session open (`skry run`). */
+    livePid?: number;
+  }
 ): Promise<BaselineHandle> {
   const pre = await captureWatchPreBaseline(repoRoot, { signal: opts?.signal });
   const sessionId = insertSession(db, {
@@ -438,6 +463,7 @@ export async function captureBaseline(
     notes: opts?.notes ?? null,
     task: opts?.task ?? null,
   });
+  if (opts?.livePid !== undefined) setLivePid(db, sessionId, opts.livePid);
   storeChecks(db, sessionId, pre.checkResults, "baseline");
   return { sessionId, s0Sha: pre.s0Sha };
 }
@@ -556,4 +582,82 @@ export async function finalizeSession(
     final,
     next: { s0Sha: s1Sha, headSha, checkResults: finalCheckResults },
   };
+}
+
+/** Why a hook session's score is what it is (capture design §5.4). */
+export type ScoreStatus = "scored" | "partial" | "no-baseline" | "checks-unrunnable";
+
+/**
+ * Which check kinds a hook session is scored on. A kind whose baseline timed
+ * out or could not start says nothing about the tree, so it is left out
+ * (`partial`); with none left there is no baseline (`no-baseline`). A test
+ * run that found no tests on either side usually needs a gitignored file the
+ * worktree lacks (`.env`, generated code): the session is not scored
+ * (`checks-unrunnable`), so it never looks clean by default. (Lint and types
+ * legitimately report zero problems, so only tests count here.)
+ */
+export function comparableKinds(baseline: Check[], final: Check[]): { kinds: Set<CheckKind>; status: ScoreStatus } {
+  const ran = (c: Check): boolean => c.timed_out !== 1 && c.start_failed !== 1;
+  const kinds = new Set<CheckKind>();
+  let excluded = false;
+  for (const b of baseline) {
+    if (ran(b)) kinds.add(b.kind);
+    else excluded = true;
+  }
+  const test = { b: baseline.find((c) => c.kind === "test"), f: final.find((c) => c.kind === "test") };
+  if (test.b && test.f && kinds.has("test") && test.b.total === 0 && test.f.total === 0) {
+    return { kinds: new Set(), status: "checks-unrunnable" };
+  }
+  if (kinds.size === 0) return { kinds, status: "no-baseline" };
+  return { kinds, status: excluded ? "partial" : "scored" };
+}
+
+export interface HookFinalizeParams {
+  sessionId: string;
+  s0Sha: string;
+  s1Sha: string;
+  /** Checks of `s1`, run by the caller in a worktree. */
+  finalChecks: PreCheckResult[];
+}
+
+/**
+ * Stores the final checks, diff, score, regressions and estimated cost of a
+ * hook session whose baseline is already stored. Unlike `finalizeSession`, it
+ * never reads the live tree: both snapshots were written by the hooks.
+ */
+export function finalizeHookSession(repoRoot: string, db: Db, p: HookFinalizeParams): { score: number | null; status: ScoreStatus } {
+  const { filesChanged, linesAdded, linesRemoved, patch } = computeDiff(repoRoot, p.s0Sha, p.s1Sha);
+  const scoringConfig = loadScoringConfig(repoRoot);
+  const costConfig = loadCostConfig(repoRoot);
+  return transaction(db, () => {
+    db.prepare("DELETE FROM checks WHERE session_id = ? AND phase = 'final'").run(p.sessionId);
+    db.prepare("DELETE FROM diffs WHERE session_id = ?").run(p.sessionId);
+    db.prepare("DELETE FROM regressions WHERE session_id = ?").run(p.sessionId);
+    storeChecks(db, p.sessionId, p.finalChecks, "final");
+    insertDiff(db, { session_id: p.sessionId, files_changed: filesChanged, lines_added: linesAdded, lines_removed: linesRemoved, patch });
+
+    const baselineAll = getChecksByPhase(db, p.sessionId, "baseline");
+    const finalAll = getChecksByPhase(db, p.sessionId, "final");
+    const { kinds, status } = comparableKinds(baselineAll, finalAll);
+    let score: number | null = null;
+    if (kinds.size > 0) {
+      const baseline = baselineAll.filter((c) => kinds.has(c.kind));
+      const final = finalAll.filter((c) => kinds.has(c.kind));
+      const result = computeScore({ baseline, final }, scoringConfig);
+      score = result.score;
+      updateSessionScore(db, p.sessionId, result.score);
+      for (const reg of detectRegressions(baseline, final, patch)) {
+        insertRegression(db, { session_id: p.sessionId, description: reg.description, file: reg.file, hunk: reg.hunk, severity: reg.severity });
+      }
+    } else {
+      db.prepare("UPDATE sessions SET score = NULL WHERE id = ?").run(p.sessionId);
+    }
+    const { tokens, cost_usd, cost_estimated } = resolveCost({ linesAdded, linesRemoved }, costConfig);
+    updateSessionCost(db, p.sessionId, tokens, cost_usd, cost_estimated);
+    db.prepare("UPDATE sessions SET score_status = ?, cost_source = 'estimated', capture_state = 'done' WHERE id = ?").run(
+      status,
+      p.sessionId
+    );
+    return { score, status };
+  });
 }

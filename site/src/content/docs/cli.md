@@ -21,7 +21,40 @@ Initialise Skry in the current repository: creates `.skry/` with the SQLite data
 
 ### `skry adapter <tool>`
 
-Print an integration recipe for a supported agent: `aider` or `claude-code`.
+Print an integration recipe for a supported agent: `aider` or `claude-code` (which points to `skry hooks install`).
+
+## Agent hooks
+
+### `skry hooks install`
+
+Install Skry's hooks so every session of the agent in this repository is recorded and scored. Install is
+idempotent: Skry owns only the hook entries whose command runs `skry hook`, replaces those, and keeps the file's
+indentation, key order and line endings. A settings file that is not valid JSON is left untouched.
+
+| Option | Effect |
+|---|---|
+| `--agent <agent>` | `claude-code` (default) or `cursor` |
+| `--scope <scope>` | `local`: `.claude/settings.local.json`, this repository on this machine (default for Claude Code, and added to `.git/info/exclude`). `project`: the committed settings file. `user`: your user settings, active only in repositories you enrol |
+| `--granularity <mode>` | `session` (default): one Skry session per agent session. `turn`: one per prompt; a turn that changed nothing is discarded |
+| `--replace-legacy` | Remove the older `skry session end` hook from earlier recipes |
+| `--json` | Machine-readable output |
+
+Claude Code's settings honour `CLAUDE_CONFIG_DIR` for the user scope. Hooks never write to the agent's output and
+always exit 0; errors go to `.skry/logs/hooks.log` as codes, never as prompt or file content.
+
+### `skry hooks uninstall`
+
+Remove Skry's entries from one scope (`--agent`, `--scope`, `--json`). Install followed by uninstall returns the
+settings file to its original bytes.
+
+### `skry hooks status`
+
+Show, per agent and scope, whether Skry's hooks are installed, whether this repository is enrolled for user-scope
+hooks, and the granularity.
+
+### `skry hooks unenrol`
+
+Stop user-scope hooks from recording in this repository.
 
 ## Recording sessions
 

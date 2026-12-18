@@ -88,7 +88,7 @@ function realEnumerateCommits(
   const out = execFileSync(
     "git",
     ["rev-list", "--reverse", `${baseSha}..${finalSha}`],
-    { cwd: repoRoot, encoding: "utf8", stdio: ["pipe", "pipe", "pipe"] }
+    { cwd: repoRoot, encoding: "utf8", stdio: ["pipe", "pipe", "pipe"], windowsHide: true }
   ).trim();
   return out ? out.split("\n").map((s) => s.trim()).filter(Boolean) : [];
 }
@@ -101,14 +101,14 @@ function realGetCommitInfo(sha: string, repoRoot: string): CommitInfo {
   const log = execFileSync(
     "git",
     ["log", "-1", "--format=%H%n%s%n%an <%ae>%n%ai", sha],
-    { cwd: repoRoot, encoding: "utf8", stdio: ["pipe", "pipe", "pipe"] }
+    { cwd: repoRoot, encoding: "utf8", stdio: ["pipe", "pipe", "pipe"], windowsHide: true }
   ).trim();
   const [fullSha = sha, subject = "", author = "", date = ""] = log.split("\n");
 
   const filesOut = execFileSync(
     "git",
     ["diff-tree", "--no-commit-id", "-r", "--name-only", sha],
-    { cwd: repoRoot, encoding: "utf8", stdio: ["pipe", "pipe", "pipe"] }
+    { cwd: repoRoot, encoding: "utf8", stdio: ["pipe", "pipe", "pipe"], windowsHide: true }
   ).trim();
   const files = filesOut ? filesOut.split("\n").filter(Boolean) : [];
 

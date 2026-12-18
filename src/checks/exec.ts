@@ -373,6 +373,7 @@ function installLifecycleHandlers(): void {
         spawnSync(windowsSystemTool("taskkill.exe"), ["/pid", String(pid), "/T", "/F"], {
           ...systemToolOptions(),
           stdio: "ignore",
+          windowsHide: true,
         });
       } else {
         signalGroup(pid, "SIGKILL");

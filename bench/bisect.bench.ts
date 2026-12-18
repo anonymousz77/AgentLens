@@ -16,7 +16,7 @@ const SKRY_NODE_MODULES = path.resolve(BENCH_ROOT, "..", "node_modules");
 process.env["SKRY_NO_CACHE"] = "1"; // measure real probes, never cached results
 
 function git(cwd: string, args: string[], input?: string): string {
-  return execFileSync("git", args, { cwd, input, encoding: "utf8", stdio: ["pipe", "pipe", "pipe"], maxBuffer: 1 << 28 });
+  return execFileSync("git", args, { cwd, input, encoding: "utf8", stdio: ["pipe", "pipe", "pipe"], maxBuffer: 1 << 28, windowsHide: true });
 }
 
 /**

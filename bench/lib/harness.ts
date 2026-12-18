@@ -70,7 +70,7 @@ export interface Machine {
 export function machine(): Machine {
   let git = "unknown";
   try {
-    git = execFileSync("git", ["--version"], { encoding: "utf8" }).trim();
+    git = execFileSync("git", ["--version"], { encoding: "utf8", windowsHide: true }).trim();
   } catch {
     /* git missing: reported as unknown */
   }

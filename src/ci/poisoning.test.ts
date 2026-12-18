@@ -19,7 +19,7 @@ vi.setConfig({ testTimeout: 120_000, hookTimeout: 60_000 });
 let tmp: string;
 let repo: string;
 const saved: Record<string, string | undefined> = {};
-const git = (...args: string[]) => execFileSync("git", args, { cwd: repo, stdio: "pipe" }).toString().trim();
+const git = (...args: string[]) => execFileSync("git", args, { cwd: repo, stdio: "pipe", windowsHide: true }).toString().trim();
 
 /** A test "runner" that prints a vitest-style summary. */
 const testScript = (passed: number, failed: number) =>

@@ -81,8 +81,16 @@ export function updateSession(
   params: UpdateSessionParams
 ): void {
   db.prepare(
-    "UPDATE sessions SET ended_at = ?, git_head_sha = ? WHERE id = ?"
+    "UPDATE sessions SET ended_at = ?, git_head_sha = ?, live_pid = NULL WHERE id = ?"
   ).run(params.ended_at, params.git_head_sha, params.id);
+}
+
+/**
+ * Marks a session as held open by a running `skry run` or `skry watch`
+ * process, so agent hooks leave it alone (capture design §5.2).
+ */
+export function setLivePid(db: Db, id: string, pid: number): void {
+  db.prepare("UPDATE sessions SET live_pid = ? WHERE id = ?").run(pid, id);
 }
 
 export function insertDiff(
@@ -116,6 +124,8 @@ export interface InsertCheckParams {
   raw_output: string;
   /** True when the result came from the check cache. */
   cached?: boolean;
+  timed_out?: boolean;
+  start_failed?: boolean;
 }
 
 export function insertCheck(
@@ -124,8 +134,8 @@ export function insertCheck(
 ): string {
   const id = crypto.randomUUID();
   db.prepare(
-    "INSERT INTO checks (id, session_id, kind, phase, passed, failed, total, coverage_pct, runtime_ms, raw_output, cached) " +
-      "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+    "INSERT INTO checks (id, session_id, kind, phase, passed, failed, total, coverage_pct, runtime_ms, raw_output, cached, timed_out, start_failed) " +
+      "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
   ).run(
     id,
     params.session_id,
@@ -137,7 +147,9 @@ export function insertCheck(
     params.coverage_pct ?? null,
     params.runtime_ms,
     params.raw_output,
-    params.cached ? 1 : 0
+    params.cached ? 1 : 0,
+    params.timed_out ? 1 : 0,
+    params.start_failed ? 1 : 0
   );
   return id;
 }

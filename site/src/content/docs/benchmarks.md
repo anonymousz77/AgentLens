@@ -1,6 +1,6 @@
 ---
 title: Benchmarks
-description: Measured latencies for scoring, the dashboard API and bisection, with raw samples and how to reproduce them.
+description: Measured latencies for scoring, the dashboard API, bisection, snapshots and agent hooks, with raw samples and how to reproduce them.
 order: 6
 ---
 
@@ -31,6 +31,24 @@ The session list did not always meet its budget. The first measurement, before t
 p95 of 207 ms; building it from three set-based queries brought that to 81 ms, and pagination to 6.9 ms. Both earlier
 result files are kept next to the current one.
 
+### Session capture
+
+`skry hook` is timed as an agent runs it: a new process of the built CLI, the event JSON on stdin, exit. Session
+boundaries also write a git snapshot of the working tree.
+
+| Benchmark | Budget | Linux runner (`ubuntu-latest`, 4 vCPUs) | Windows laptop |
+|---|---|---|---|
+| Hook, PostToolUse (recorded only), 1,000 files, 50 runs | p95 ≤ 250 ms | p95 63.9 ms, met | p95 154.5 ms, met |
+| Hook, SessionStart (snapshot + session row) | p95 ≤ 250 ms | p95 143.4 ms, met | p95 473.8 ms, **missed** |
+| Hook, SessionEnd | p95 ≤ 250 ms | p95 104.5 ms, met | p95 437.4 ms, **missed** |
+| Snapshot, 50,000 files | — | p95 117.9 ms | p95 457 ms |
+
+On Windows, starting Node and git processes costs several times more than on Linux, and a boundary event runs four
+git processes. Checks never run inside the hook: a detached worker runs them afterwards, so the agent waits only for
+the times above. Linux numbers come from workflow run
+[50248343564](https://github.com/anonymousz77/AgentLens/actions/runs/50248343564); every raw sample is in
+`bench/results/linux-ci/` and `bench/results/win32-local/`.
+
 ## What each benchmark does
 
 - **scoring.** One session that regresses tests, coverage, types and lint, scored against a generated 1 MiB diff over
@@ -49,10 +67,12 @@ From a clone of the repository:
 
 ```sh
 npm ci
-npm run bench            # all three
+npm run bench            # all five
 npm run bench:scoring
 npm run bench:api
 npm run bench:bisect
+npm run bench:snapshot
+npm run bench:hook
 ```
 
 | Variable | Effect |

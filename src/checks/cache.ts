@@ -92,6 +92,7 @@ export function repoCacheDir(repoRoot: string, env: NodeJS.ProcessEnv = process.
       cwd: repoRoot,
       encoding: "utf8",
       stdio: ["ignore", "pipe", "ignore"],
+      windowsHide: true,
     }).trim();
     identity = fs.realpathSync.native(common);
   } catch {

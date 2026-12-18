@@ -1,249 +1,29 @@
 #!/usr/bin/env node
-import { Command } from "commander";
+/**
+ * Entry point. `skry hook` and `skry internal` run inside an agent's turn or
+ * right after it, so they are dispatched before the rest of the command line
+ * (commander, the dashboard, the judge and their dependencies) is imported
+ * (docs/designs/capture.md §5.1). Both always exit 0: a hook must never fail
+ * the agent, and the worker reports through the database.
+ */
 import { hardenProcessEnv } from "./bootstrap";
-import pc from "picocolors";
-import { runInit } from "./commands/init";
-import { runSessionStart, runSessionEnd } from "./commands/session";
-import { runSessions } from "./commands/sessions";
-import { runCheck } from "./commands/check";
-import { runScore } from "./commands/score";
-import { runStats } from "./commands/stats";
-import { runDashboard } from "./commands/dashboard";
-import { runWatch } from "./commands/watch";
-import { runJudge, runJudgeCalibrate } from "./commands/judge";
-import { runCI, runCIInit, parseCICommandOpts } from "./commands/ci";
-import { runAgentRun } from "./commands/run";
-import { runAdapter } from "./commands/adapter";
-import { runBisect } from "./commands/bisect";
-import { runCompare, type CompareOptions } from "./compare/run";
-import type { CheckKind } from "./types";
-import { VERSION } from "./version";
-import { ENV_VARS, readIntEnv } from "./env";
 
 hardenProcessEnv();
 
-const program = new Command();
+const [command, ...rest] = process.argv.slice(2);
 
-program
-  .name("skry")
-  .description(
-    "Observability & evaluation for AI coding agents — measure whether an agent session improved or quietly degraded your codebase."
-  )
-  .version(VERSION, "-v, --version", "print version")
-  .option("--no-cache", "re-run every check instead of reusing cached results (also SKRY_NO_CACHE=1)")
-  .hook("preAction", (thisCommand) => {
-    // Read by the check runner (src/checks/cache.ts), including in workers.
-    if ((thisCommand.opts() as { cache?: boolean }).cache === false) process.env["SKRY_NO_CACHE"] = "1";
-  });
-
-program
-  .command("init")
-  .description("initialize Skry in the current repository")
-  .option("-f, --force", "reset config (session data is preserved)", false)
-  .action((opts: { force?: boolean }) => {
-    runInit(process.cwd(), { force: opts.force });
-  });
-
-const sessionCmd = program
-  .command("session")
-  .description("start or end a tracked agent session");
-
-sessionCmd
-  .command("start")
-  .description("snapshot the repo and begin a session")
-  .option("--agent <name>", "name of the agent (e.g. claude-code)")
-  .option("--task <description>", "task description for this session")
-  .option("--notes <text>", "free-form notes for this session")
-  .action((opts: { agent?: string; task?: string; notes?: string }) => {
-    return runSessionStart(process.cwd(), opts);
-  });
-
-sessionCmd
-  .command("end")
-  .description("snapshot the repo, compute diff, and close the session")
-  .option("--tokens-in <n>", "actual input token count — overrides diff-based cost estimate", parseInt)
-  .option("--tokens-out <n>", "actual output token count — overrides diff-based cost estimate", parseInt)
-  .action((opts: { tokensIn?: number; tokensOut?: number }) => {
-    return runSessionEnd(process.cwd(), opts);
-  });
-
-program
-  .command("sessions")
-  .description("list all recorded sessions")
-  .option("--json", "output machine-readable JSON", false)
-  .action((opts: { json?: boolean }) => {
-    runSessions(process.cwd(), opts);
-  });
-
-program
-  .command("check")
-  .description("detect and run checks once (no session) — for debugging detection")
-  .action(() => {
-    const interrupt = new AbortController();
-    process.once("SIGINT", () => interrupt.abort());
-    return runCheck(process.cwd(), interrupt.signal);
-  });
-
-program
-  .command("score [session-id]")
-  .description("recompute and display score for a session (default: latest)")
-  .option("--json", "output machine-readable JSON", false)
-  .action((sessionId: string | undefined, opts: { json?: boolean }) => {
-    runScore(process.cwd(), sessionId, opts);
-  });
-
-program
-  .command("stats")
-  .description("aggregate stats across all recorded sessions")
-  .option("--json", "output machine-readable JSON", false)
-  .action((opts: { json?: boolean }) => {
-    runStats(process.cwd(), opts);
-  });
-
-program
-  .command("watch")
-  .description("watch the repo and auto-record sessions when an agent works")
-  .option("--agent <name>", "name of the agent (e.g. claude-code)")
-  .option("--quiet <seconds>", "quiet period before session close (default: 45, env SKRY_WATCH_QUIET)")
-  .action((opts: { agent?: string; quiet?: string }) => {
-    runWatch(process.cwd(), {
-      agent: opts.agent,
-      quiet: opts.quiet ? parseInt(opts.quiet, 10) : readIntEnv(ENV_VARS.WATCH_QUIET, 45),
-    }).catch((err: unknown) => {
-      console.error(pc.red("skry watch: " + String(err)));
-      process.exit(1);
-    });
-  });
-
-const judgeCmd = program
-  .command("judge")
-  .description(
-    "run the LLM judge on a session diff (qualitative scores — separate from deterministic score)"
-  )
-  .argument("[session-id]", "session to judge (default: latest)")
-  .option("--task <description>", "task description — activates task_match scoring dimension")
-  .action((sessionId: string | undefined, opts: { task?: string }) => {
-    runJudge(process.cwd(), sessionId, opts).catch((err: unknown) => {
-      console.error(pc.red("skry judge: " + String(err)));
-      process.exit(1);
-    });
-  });
-
-judgeCmd
-  .command("calibrate")
-  .description(
-    "measure judge reliability against hand-labeled fixtures (runs offline with MockProvider if no provider configured)"
-  )
-  .action(() => {
-    runJudgeCalibrate(process.cwd()).catch((err: unknown) => {
-      console.error(pc.red("skry judge calibrate: " + String(err)));
-      process.exit(1);
-    });
-  });
-
-const ciCmd = program
-  .command("ci")
-  .description("score the current PR/commit and gate the build (CI mode)")
-  .option("--base <ref>", "base ref for delta mode (default: GITHUB_BASE_REF env var)")
-  .option("--min-score <n>", "minimum passing score (default: 70)")
-  .option("--comment", "post a sticky PR comment (requires GITHUB_TOKEN)", false)
-  .option("--no-fail", "always exit 0 — report-only mode")
-  .option("--json", "output machine-readable JSON", false)
-  .option("--working-tree-config", "use the uncommitted .skry/config.json (local runs only; refused in CI)", false)
-  .action((opts: { base?: string; minScore?: string; comment?: boolean; fail?: boolean; json?: boolean; workingTreeConfig?: boolean }) => {
-    runCI(process.cwd(), parseCICommandOpts(opts)).catch((err: unknown) => {
-      console.error(pc.red("skry ci: " + String(err)));
-      process.exit(1);
-    });
-  });
-
-ciCmd
-  .command("init")
-  .description("write a starter .github/workflows/skry.yml")
-  .option("-f, --force", "overwrite an existing workflow file", false)
-  .action((opts: { force?: boolean }) => {
-    runCIInit(process.cwd(), { force: opts.force });
-  });
-
-program
-  .command("run")
-  .description("wrap a CLI agent command and auto-record the session (baseline → run → finalize)")
-  .requiredOption("--agent <name>", "agent name (e.g. aider, claude-code)")
-  .option("--task <description>", "task description for this session")
-  .option("--tokens-in <n>", "actual input token count — overrides diff-based cost estimate", parseInt)
-  .option("--tokens-out <n>", "actual output token count — overrides diff-based cost estimate", parseInt)
-  .argument("[args...]", "command to run (pass after --)")
-  .action((args: string[], opts: { agent: string; task?: string; tokensIn?: number; tokensOut?: number }) => {
-    return runAgentRun(process.cwd(), args, opts);
-  });
-
-program
-  .command("adapter <tool>")
-  .description("print integration recipe for a supported agent tool (aider, claude-code)")
-  .action((tool: string) => {
-    runAdapter(process.cwd(), tool);
-  });
-
-program
-  .command("bisect <session-id>")
-  .description(
-    "binary-search git history to find the first commit that introduced a check regression"
-  )
-  .option(
-    "--check <name>",
-    "check kind to bisect: test, type, or lint (default: auto-select by severity)"
-  )
-  .option(
-    "--retries <n>",
-    "retry count per commit to guard against flaky checks (default: 1)",
-    "1"
-  )
-  .option("--json", "output machine-readable JSON", false)
-  .action(
-    (
-      sessionId: string,
-      opts: { check?: string; retries?: string; json?: boolean }
-    ) => {
-      runBisect(process.cwd(), sessionId, {
-        checkFilter: opts.check as CheckKind | undefined,
-        retries: opts.retries ? parseInt(opts.retries, 10) : 1,
-        json: opts.json ?? false,
-      }).catch((err: unknown) => {
-        console.error(pc.red("skry bisect: " + String(err)));
-        process.exit(1);
-      });
-    }
-  );
-
-program
-  .command("compare")
-  .description("compare agent quality statistics across recorded sessions")
-  .option("--agent <name>", "first agent for pairwise comparison")
-  .option("--vs <name>", "second agent for pairwise comparison")
-  .option("--metric <m>", "score or cost (default: score)", "score")
-  .option("--json", "output structured JSON")
-  .action((opts: CompareOptions) => {
-    runCompare(process.cwd(), opts);
-  });
-
-program
-  .command("dashboard")
-  .description("launch the local web dashboard")
-  .option("-p, --port <number>", "port to listen on (default: 4319, env SKRY_DASHBOARD_PORT)")
-  .option("--demo", "show ~36 synthetic sessions instead of real DB data", false)
-  .action((opts: { port?: string; demo?: boolean }) => {
-    runDashboard(process.cwd(), {
-      port: opts.port ? parseInt(opts.port, 10) : readIntEnv(ENV_VARS.DASHBOARD_PORT, 4319),
-      demo: opts.demo,
-    });
-  });
-
-program.parseAsync(process.argv).catch((err: unknown) => {
-  if (err instanceof Error && err.name === "AbortError") {
-    console.error(pc.yellow("skry: cancelled — no session was scored."));
-    process.exit(130);
+if (command === "hook") {
+  const { runHook } = await import("./capture/hook");
+  await runHook(rest, process.stdin);
+  process.exit(0);
+} else if (command === "internal" && rest[0] === "drain" && rest[1] !== undefined) {
+  const { drain } = await import("./capture/worker");
+  try {
+    await drain(rest[1]);
+  } catch {
+    /* rows stay queued; the next hook starts another worker */
   }
-  console.error(pc.red("skry: " + (err instanceof Error ? err.message : String(err))));
-  if (process.env["SKRY_DEBUG"]) console.error(err);
-  process.exit(1);
-});
+  process.exit(0);
+} else {
+  await import("./cli");
+}

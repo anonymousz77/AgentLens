@@ -2,7 +2,7 @@ import path from "node:path";
 import fs from "node:fs";
 import { openSqlite, transaction, type Db } from "./driver";
 import { dataDir } from "./paths";
-import { SCHEMA_SQL, SCHEMA_VERSION } from "./schema";
+import { SCHEMA_SQL, SCHEMA_VERSION, V5_INDEX_SQL, V5_SESSION_COLUMNS } from "./schema";
 
 export { DB_FILENAME, SKRY_DIR } from "./paths";
 
@@ -76,6 +76,19 @@ function applySchema(db: Db): void {
   if (!hasColumn(db, "checks", "cached")) {
     db.exec("ALTER TABLE checks ADD COLUMN cached INTEGER NOT NULL DEFAULT 0");
   }
+
+  // v5: session capture (docs/designs/capture.md §8). New tables come from
+  // SCHEMA_SQL; columns of existing tables are added here.
+  for (const [name, type] of V5_SESSION_COLUMNS) {
+    if (!hasColumn(db, "sessions", name)) db.exec(`ALTER TABLE sessions ADD COLUMN ${name} ${type}`);
+  }
+  if (!hasColumn(db, "checks", "timed_out")) {
+    db.exec("ALTER TABLE checks ADD COLUMN timed_out INTEGER NOT NULL DEFAULT 0");
+  }
+  if (!hasColumn(db, "checks", "start_failed")) {
+    db.exec("ALTER TABLE checks ADD COLUMN start_failed INTEGER NOT NULL DEFAULT 0");
+  }
+  db.exec(V5_INDEX_SQL);
 
   db.prepare(
     "INSERT INTO meta (key, value) VALUES ('schema_version', ?) " +
