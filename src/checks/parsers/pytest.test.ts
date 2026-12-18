@@ -152,3 +152,13 @@ describe("pytest parser: LF output", () => {
     expect(parse(out, 1)).toMatchObject({ passed: 2, failed: 1, total: 3 });
   });
 });
+
+describe("pytest parser: long lines", () => {
+  it("skips a huge line instead of backtracking over it, and still finds the real summary", () => {
+    const huge = "1 passed | ".repeat(50_000);
+    const start = Date.now();
+    const r = parse(`${huge}\n2 failed, 3 passed in 1.0s\n`, 1);
+    expect(Date.now() - start).toBeLessThan(1000);
+    expect(r).toMatchObject({ passed: 3, failed: 2, total: 5 });
+  });
+});
