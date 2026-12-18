@@ -17,6 +17,7 @@ export function computeDiff(
       cwd: repoRoot,
       encoding: "utf8",
       stdio: ["pipe", "pipe", "pipe"],
+      windowsHide: true,
     }).trim();
 
   const numstatRaw = git(["diff", "--numstat", s0Sha, s1Sha]);

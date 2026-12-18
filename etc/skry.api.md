@@ -36,6 +36,8 @@ export interface Check {
     runtime_ms: number | null;
     // (undocumented)
     session_id: string;
+    start_failed?: number;
+    timed_out?: number;
     // (undocumented)
     total: number;
 }

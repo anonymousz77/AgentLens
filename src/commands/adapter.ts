@@ -32,57 +32,22 @@ skry run --agent aider --task "describe the task here" -- \\
 `.trim();
 
 const CLAUDE_CODE_RECIPE = `
-# ─── Skry × Claude Code Integration ────────────────────────────────────
+# ─── Skry × Claude Code ────────────────────────────────────────────────
 #
-# RECOMMENDED: Universal wrapper (works with any Claude Code version)
-# ────────────────────────────────────────────────────────────────────────────
-# Wrap your claude invocation with \`skry run\`. Skry captures a
-# baseline before claude runs, then diffs/scores/stores the session when it exits.
+# Claude Code is recorded through its hooks. In the repository:
 #
-# TEMPLATE — verify claude flags against your installed Claude Code version:
-#   claude --help
-
-skry run --agent claude-code --task "describe the task here" -- \\
-  claude --print "describe the task here" [other claude flags]
-
-# Examples:
-#   skry run --agent claude-code --task "refactor auth module" -- \\
-#     claude --print "refactor the auth module to use JWT"
-
-#   skry run --agent claude-code --task "fix failing tests" -- \\
-#     claude --print "fix the failing tests in src/auth/"
-
-# ─── Optional: Claude Code hooks (advanced, tool-specific) ───────────────────
-# Claude Code supports hooks in ~/.claude/settings.json (or project-level
-# .claude/settings.json). You can use PreToolUse/PostToolUse hooks to add
-# lightweight instrumentation, but these fire per-tool-call, not per session.
-# The wrapper above is simpler for session-level tracking.
+skry hooks install                       # this repository, this machine
+skry hooks install --scope project       # committed in .claude/settings.json
+skry hooks install --scope user          # every repository you enrol
+skry hooks install --granularity turn    # one Skry session per prompt
 #
-# TEMPLATE — verify this schema against your installed Claude Code version
-# before using. Hook schemas change across releases.
+# Each Claude Code session (or turn) is snapshotted when it starts and
+# ends and scored in the background; the agent never waits for checks.
+# \`skry hooks status\` shows where hooks are installed, and
+# \`skry hooks uninstall\` restores the settings file exactly.
 #
-# ~/.claude/settings.json:
-# {
-#   "hooks": {
-#     "Stop": [
-#       {
-#         "matcher": "",
-#         "hooks": [
-#           {
-#             "type": "command",
-#             "command": "skry session end"
-#           }
-#         ]
-#       }
-#     ]
-#   }
-# }
-#
-# If using hooks, start the session manually first:
-#   skry session start --agent claude-code --task "your task"
-#   claude [flags]
-#   # hook fires skry session end on Stop
-# ─────────────────────────────────────────────────────────────────────────────
+# Without hooks, wrap a one-off run instead:
+#   skry run --agent claude-code -- claude --print "describe the task"
 `.trim();
 
 const GENERIC_RECIPE = (tool: string) => `

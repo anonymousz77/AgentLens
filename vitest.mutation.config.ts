@@ -6,6 +6,7 @@ export default defineConfig({
   test: {
     include: ["src/scoring/**/*.test.ts", "src/checks/parsers/**/*.test.ts", "src/bisect/bisect*.test.ts"],
     environment: "node",
+    setupFiles: ["src/test/isolateConfig.ts"],
     maxWorkers: 2,
   },
 });

@@ -3,6 +3,7 @@ import fs from "node:fs";
 import pc from "picocolors";
 import { openDatabase, skryDir, isInitialized } from "../db/database";
 import { DEFAULT_CONFIG } from "../types";
+import { enrol } from "../capture/enrolment";
 
 const CONFIG_FILENAME = "config.json";
 
@@ -38,6 +39,8 @@ export function runInit(cwd: string, opts: InitOptions = {}): void {
   // Open (creates dir + db + schema).
   const db = openDatabase(repoRoot);
   db.close();
+  // User-scope hooks act only in repositories the user enrolled (capture.md §4.1).
+  enrol(repoRoot);
 
   ensureSkryGitignore(dir);
 

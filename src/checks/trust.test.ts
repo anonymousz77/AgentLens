@@ -60,7 +60,7 @@ describe("env allow-list trust levels", () => {
 
 describe("loadChecksConfig trust model", () => {
   let repo: string;
-  const git = (...args: string[]) => execFileSync("git", args, { cwd: repo, stdio: "pipe" }).toString().trim();
+  const git = (...args: string[]) => execFileSync("git", args, { cwd: repo, stdio: "pipe", windowsHide: true }).toString().trim();
   const writeConfig = (checks: unknown) => {
     fs.mkdirSync(path.join(repo, ".skry"), { recursive: true });
     fs.writeFileSync(path.join(repo, ".skry", "config.json"), JSON.stringify({ version: 1, checks }));

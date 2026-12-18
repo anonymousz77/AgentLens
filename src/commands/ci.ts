@@ -141,7 +141,7 @@ export function runCIInit(cwd: string, opts: { force?: boolean } = {}): void {
     const lock = spawnSync(
       "npm",
       ["install", "--package-lock-only", "--ignore-scripts", "--no-audit", "--no-fund"],
-      { cwd: staging, encoding: "utf8", shell: process.platform === "win32" }
+      { cwd: staging, encoding: "utf8", shell: process.platform === "win32", windowsHide: true }
     );
     if (lock.status !== 0 || !fs.existsSync(path.join(staging, "package-lock.json"))) {
       console.error(

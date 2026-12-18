@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const spawnSync = vi.fn();
 vi.mock("node:child_process", async (orig) => ({
   ...(await orig<typeof import("node:child_process")>()),
-  spawnSync: (...args: unknown[]) => spawnSync(...args),
+  spawnSync: (...args: unknown[]) => spawnSync(...args, { windowsHide: true }),
 }));
 
 const { runCIInit } = await import("./ci");

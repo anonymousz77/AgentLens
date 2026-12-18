@@ -25,11 +25,19 @@ skry dashboard         # open the local dashboard (http://localhost:4319)
 skry dashboard --demo  # explore with synthetic data — no setup required
 ```
 
+To record Claude Code or Cursor sessions automatically, install Skry's hooks in the repository:
+
+```bash
+skry hooks install                      # Claude Code: snapshot at session start and end, score in the background
+skry hooks install --granularity turn   # or one Skry session per prompt
+skry hooks status                       # where hooks are installed; `skry hooks uninstall` removes exactly them
+```
+
 **Site and docs:** [agent-lens-one.vercel.app](https://agent-lens-one.vercel.app) · **Live demo:** [agent-lens-one.vercel.app/app](https://agent-lens-one.vercel.app/app/) (36 synthetic sessions, scored by the real engine)
 
 ## Features
 
-- **Session Capture** — git-based before/after snapshots and diffs of each agent session.
+- **Session Capture** — git-based before/after snapshots and diffs of each agent session, recorded automatically through Claude Code and Cursor hooks (`skry hooks install`), by wrapping a command (`skry run`) or by watching the files (`skry watch`).
 - **Test · Type · Lint** — auto-detects and runs your project's own test, type-check, and lint commands (pytest, vitest, tsc, eslint, mypy, ruff) and parses the results.
 - **Deterministic Scoring** — a transparent, config-weighted 0–100 score; same inputs always yield the same number.
 - **Regression Attribution** — `O(log n)` git bisection pinpoints the exact commit that introduced a check regression.
@@ -87,7 +95,7 @@ Every pull request runs on Ubuntu, macOS and Windows with Node 22, 24 and 26. Wh
 | Check | Result | Evidence |
 |---|---|---|
 | Mutation score (Stryker) on scoring, check parsers and bisection | **95.40 %** (516 killed, 3 timed out, 24 survived, 1 not covered) | [`reports/mutation/SUMMARY.md`](reports/mutation/SUMMARY.md), [`mutation.json`](reports/mutation/mutation.json), [`mutation.html`](reports/mutation/mutation.html) |
-| Line coverage (V8), enforced in CI | 68.67 % lines, 69.46 % statements, 64.21 % branches, 76.13 % functions; the build fails below 68 / 69 / 64 / 76 | `vitest.config.ts`, `coverage` artifact of each CI run |
+| Line coverage (V8), enforced in CI | 71.19 % lines, 71.45 % statements, 65.84 % branches, 77.65 % functions; the build fails below 71 / 71 / 65 / 77 | `vitest.config.ts`, `coverage` artifact of each CI run |
 | Property tests (fast-check) | scoring bounds, determinism and monotonicity; parsers never throw and round-trip generated summaries; bisection finds the first bad commit in at most ceil(log2 n) probes | `src/**/*.property.test.ts` |
 | Browser tests (Playwright) | the public demo and the local dashboard against a seeded 130-session database: filter, sort, Load more, keyboard, 375 px | `site/e2e/`, `e2e/` |
 | Public API | `import { computeScore } from "skry"`; API Extractor report checked in, CI fails when it drifts | [`etc/skry.api.md`](etc/skry.api.md) |
