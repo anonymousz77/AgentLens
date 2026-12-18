@@ -1,0 +1,12 @@
+{"sessionId":"5f0c7a52-2b8e-4c1d-9a3e-7d6b1e0f4c21","projectHash":"9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08","startTime":"2026-12-18T10:00:00.000Z","lastUpdated":"2026-12-18T10:00:00.000Z","kind":"main"}
+{"id":"u1","timestamp":"2026-12-18T10:00:02.000Z","type":"user","content":[{"text":"SKRY-CANARY-7f3a9c"}]}
+{"id":"g1","timestamp":"2026-12-18T10:00:05.000Z","type":"gemini","content":"SKRY-CANARY-7f3a9c","model":"gemini-3-pro-preview"}
+{"id":"g1","timestamp":"2026-12-18T10:00:05.000Z","type":"gemini","content":"SKRY-CANARY-7f3a9c","thoughts":[{"subject":"SKRY-CANARY-7f3a9c","description":"SKRY-CANARY-7f3a9c","timestamp":"2026-12-18T10:00:04.000Z"}],"tokens":{"input":10000,"output":400,"cached":6000,"thoughts":200,"tool":0,"total":10600},"model":"gemini-3-pro-preview","toolCalls":[{"id":"t1","name":"read_file","args":{"absolute_path":"SKRY-CANARY-7f3a9c"},"status":"success","timestamp":"2026-12-18T10:00:06.000Z"},{"id":"t2","name":"run_shell_command","args":{"command":"SKRY-CANARY-7f3a9c"},"status":"error","timestamp":"2026-12-18T10:00:07.000Z"}]}
+{"$set":{"lastUpdated":"2026-12-18T10:00:07.000Z","summary":"SKRY-CANARY-7f3a9c"}}
+{"$patch":{"updates":[{"id":"g1","toolCalls":[{"id":"t1","result":[{"functionResponse":{"response":{"output":"SKRY-CANARY-7f3a9c"}}}]}]}]}}
+{"id":"u2","timestamp":"2026-12-18T10:01:00.000Z","type":"user","content":[{"text":"SKRY-CANARY-7f3a9c"}]}
+{"id":"g2","timestamp":"2026-12-18T10:01:04.000Z","type":"gemini","content":"SKRY-CANARY-7f3a9c","tokens":{"input":12000,"output":500,"cached":11000,"thoughts":0,"tool":300,"total":12800},"model":"gemini-3-flash-preview","toolCalls":[{"id":"t3","name":"replace","args":{"old_string":"SKRY-CANARY-7f3a9c"},"status":"success","timestamp":"2026-12-18T10:01:05.000Z"}]}
+{"id":"u3","timestamp":"2026-12-18T10:02:00.000Z","type":"user","content":[{"text":"SKRY-CANARY-7f3a9c"}]}
+{"id":"g3","timestamp":"2026-12-18T10:02:06.000Z","type":"gemini","content":"SKRY-CANARY-7f3a9c","tokens":{"input":13000,"output":900,"cached":0,"thoughts":100,"tool":0,"total":14000},"model":"gemini-3-pro-preview"}
+{"$rewindTo":"u3"}
+{"id":"i1","timestamp":"2026-12-18T10:02:10.000Z","type":"info","content":"SKRY-CANARY-7f3a9c"}

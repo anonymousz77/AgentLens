@@ -37,6 +37,22 @@ describe("generateAdapterRecipe", () => {
     expect(recipe).toContain("some-unknown-tool");
   });
 
+  it("aider recipe explains the reported cost and the backfill command", () => {
+    const recipe = generateAdapterRecipe("aider");
+    expect(recipe).toContain("--agent aider");
+    expect(recipe).toContain(".aider.chat.history.md");
+    expect(recipe).toContain("skry ingest aider");
+  });
+
+  it("codex and gemini have their own recipes that read the agent's records", () => {
+    for (const tool of ["codex", "gemini"]) {
+      const recipe = generateAdapterRecipe(tool);
+      expect(recipe).toContain(`skry run --agent ${tool}`);
+      expect(recipe).toContain(`skry ingest ${tool}`);
+      expect(recipe).toContain("unknown rather than estimated");
+    }
+  });
+
   it("two different tools return different recipes", () => {
     const aider = generateAdapterRecipe("aider");
     const claudeCode = generateAdapterRecipe("claude-code");

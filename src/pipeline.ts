@@ -419,11 +419,12 @@ export function storeChecks(
 
 export async function captureWatchPreBaseline(
   repoRoot: string,
-  opts: RunChecksOptions = {}
+  opts: RunChecksOptions & { exclude?: readonly string[] } = {}
 ): Promise<WatchPreBaseline> {
-  const s0Sha = takeSnapshot(repoRoot);
+  const { exclude, ...checkOpts } = opts;
+  const s0Sha = takeSnapshot(repoRoot, { exclude });
   const headSha = currentHead(repoRoot);
-  const checkResults = await runChecks(repoRoot, { cacheAt: s0Sha, ...opts });
+  const checkResults = await runChecks(repoRoot, { cacheAt: s0Sha, ...checkOpts });
   return { s0Sha, headSha, checkResults };
 }
 
@@ -456,9 +457,11 @@ export async function captureBaseline(
     signal?: AbortSignal;
     /** PID of the process that keeps this session open (`skry run`). */
     livePid?: number;
+    /** Repository-relative paths left out of the snapshot (files an agent writes for itself). */
+    exclude?: readonly string[];
   }
 ): Promise<BaselineHandle> {
-  const pre = await captureWatchPreBaseline(repoRoot, { signal: opts?.signal });
+  const pre = await captureWatchPreBaseline(repoRoot, { signal: opts?.signal, exclude: opts?.exclude });
   const sessionId = insertSession(db, {
     repo_path: repoRoot,
     agent_name: opts?.agentName ?? null,
@@ -478,8 +481,8 @@ export interface SessionEndSnapshot {
   endedAt: string;
 }
 
-export function snapshotSessionEnd(repoRoot: string): SessionEndSnapshot {
-  return { s1Sha: takeSnapshot(repoRoot), headSha: currentHead(repoRoot), endedAt: new Date().toISOString() };
+export function snapshotSessionEnd(repoRoot: string, exclude?: readonly string[]): SessionEndSnapshot {
+  return { s1Sha: takeSnapshot(repoRoot, { exclude }), headSha: currentHead(repoRoot), endedAt: new Date().toISOString() };
 }
 
 export interface FinalizeOptions extends RunChecksOptions {
@@ -493,6 +496,8 @@ export interface FinalizeOptions extends RunChecksOptions {
    * cost unknown instead of estimated (capture design §9).
    */
   usage?: (span: { startedAt: string | null; endedAt: string }) => Promise<{ rows: AgentUsage[]; agentIdentified: boolean }>;
+  /** Repository-relative paths left out of the end snapshot, as they were of the baseline. */
+  exclude?: readonly string[];
 }
 
 /**
@@ -516,7 +521,7 @@ export async function finalizeSession(
   costOverride?: { tokensIn: number; tokensOut: number },
   opts: FinalizeOptions = {}
 ): Promise<SessionFinalResult> {
-  const { s1Sha, headSha, endedAt } = opts.snapshot ?? snapshotSessionEnd(repoRoot);
+  const { s1Sha, headSha, endedAt } = opts.snapshot ?? snapshotSessionEnd(repoRoot, opts.exclude);
   const { filesChanged, linesAdded, linesRemoved, patch } = computeDiff(
     repoRoot,
     handle.s0Sha,
