@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import crypto from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
@@ -7,7 +8,7 @@ import { CANARY } from "../../test/fixtures/capture/generate";
 import { generateAiderHistory, generateCodexRollout, generateGeminiChat, type ExpectedUsage } from "../../test/fixtures/capture/agents";
 import { aiderHistoryFile, aiderUsage, parseAiderCount, readAiderHistory } from "./aider";
 import { listAgentSessions, readableAgent, trackAgent } from "./agentRun";
-import { listRollouts, readCodexRollout } from "./codex";
+import { isInside, listRollouts, readCodexRollout } from "./codex";
 import { fingerprints, geminiUsage, listGeminiChats, replayGeminiFile } from "./gemini";
 import type { AgentUsage } from "./usage";
 
@@ -156,6 +157,28 @@ describe("Codex rollouts (generated)", () => {
     write(path.join(home, "sessions/2026/12/18/rollout-2026-12-18T09-00-00-def.jsonl.zst"), ["x"]);
     write(path.join(home, "sessions/2026/12/18/notes.jsonl"), ["{}"]);
     expect([...listRollouts(home).keys()].map((f) => path.basename(f))).toEqual(["rollout-2026-12-18T10-00-00-abc.jsonl"]);
+  });
+});
+
+describe("isInside", () => {
+  it("resolves a missing path through its nearest existing ancestor, like the existing side", () => {
+    const repo = path.join(dir, "repo");
+    fs.mkdirSync(repo);
+    expect(isInside(repo, path.join(repo, "gone", "deeper"))).toBe(true);
+    expect(isInside(path.join(repo, "gone"), path.join(repo, "gone", "x"))).toBe(true);
+    expect(isInside(repo, path.join(dir, "repo-other", "x"))).toBe(false);
+    expect(isInside(repo, dir)).toBe(false);
+  });
+
+  it.runIf(process.platform === "win32")("matches a Windows short (8.3) name against the long name", () => {
+    const long = path.join(dir, "a long directory name");
+    fs.mkdirSync(path.join(long, "sub"), { recursive: true });
+    const short = execFileSync("cmd.exe", ["/d", "/c", `for %I in ("${long}") do @echo %~sI`], { windowsHide: true, windowsVerbatimArguments: true })
+      .toString()
+      .trim();
+    if (short === long || !short.includes("~")) return; // short names disabled on this volume
+    expect(isInside(long, path.join(short, "sub", "missing"))).toBe(true);
+    expect(isInside(short, path.join(long, "missing"))).toBe(true);
   });
 });
 
