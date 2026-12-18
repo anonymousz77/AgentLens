@@ -89,6 +89,7 @@ function getRefDiff(repoRoot: string, baseRef: string): string {
       encoding: "utf8",
       stdio: ["pipe", "pipe", "pipe"],
       maxBuffer: 10 * 1024 * 1024,
+      windowsHide: true,
     });
   } catch {
     return "";
@@ -101,12 +102,14 @@ function getLastCommitDiff(repoRoot: string): string {
     execFileSync("git", ["rev-parse", "HEAD~1"], {
       cwd: repoRoot,
       stdio: ["pipe", "pipe", "pipe"],
+      windowsHide: true,
     });
     return execFileSync("git", ["diff", "HEAD~1", "HEAD"], {
       cwd: repoRoot,
       encoding: "utf8",
       stdio: ["pipe", "pipe", "pipe"],
       maxBuffer: 10 * 1024 * 1024,
+      windowsHide: true,
     });
   } catch {
     return "";
@@ -159,6 +162,7 @@ export async function scorePR(repoRoot: string, opts: ScorePROptions = {}): Prom
         cwd: repoRoot,
         encoding: "utf8",
         stdio: ["pipe", "pipe", "pipe"],
+        windowsHide: true,
       }).trim();
     } catch {
       console.warn(
@@ -307,6 +311,7 @@ function headCommit(repoRoot: string): string | undefined {
       cwd: repoRoot,
       encoding: "utf8",
       stdio: ["ignore", "pipe", "ignore"],
+      windowsHide: true,
     }).trim();
   } catch {
     return undefined;

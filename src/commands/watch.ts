@@ -101,7 +101,7 @@ export async function runWatch(cwd: string, opts: WatchOptions = {}): Promise<vo
             if (pre === null) return null;
             const db = openDatabase(cwd);
             try {
-              const handle = openSessionFromPreBaseline(db, cwd, pre, agentName);
+              const handle = openSessionFromPreBaseline(db, cwd, pre, agentName, process.pid);
               console.log(pc.green("▶") + " session started");
               return handle;
             } finally {

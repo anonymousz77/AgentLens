@@ -470,7 +470,13 @@ as such, not silently relaxed.
 | `computeScore` + `detectRegressions` | p95 ≤ 2 ms per session (1 MiB patch) | `bench/scoring.bench.ts`, 10k iterations |
 | Bisection on a 1,000-commit repo | ≤ 11 probes; wall time reported | `bench/bisect.bench.ts` with a generated repo |
 | Dashboard `/api/sessions` with 10k sessions, any page the API accepts (default 100 rows, at most 500) | p95 ≤ 50 ms | `bench/api.bench.ts`, three list shapes |
+| `git` snapshot at a session boundary | inside the hook budget | `bench/snapshot.bench.ts`, 1k/10k/50k files, seeded and unseeded |
 | Cloud ingest, 50-session batch | p95 ≤ 800 ms at 10 req/s sustained | k6 (`cloud/load/ingest.k6.js`), results committed |
+
+Status (December 2026, `bench/README.md`): the hook budget is met on the Linux
+CI runner for every event (p95 64–143 ms at 1,000 files) and on Windows for
+events that only record (p95 155 ms), but **missed on Windows for session
+boundaries** (p95 437–474 ms), where Node and git process start-up dominate.
 
 ## 10. Security and threat model
 

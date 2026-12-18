@@ -1,0 +1,76 @@
+{
+  "bench": "bisect",
+  "budget": "<= 11 probes on a 1,000-commit range; correct culprit; wall time reported",
+  "met": true,
+  "summary": {
+    "commits": 1000,
+    "probe": "detached git worktree + Skry runChecksAt + vitest run (one test), cache disabled",
+    "runs": [
+      {
+        "culprit": 1,
+        "correct": true,
+        "probes": 10,
+        "wallMs": 6088.345695,
+        "msPerProbe": 608.8345695,
+        "generateMs": 276.14856
+      },
+      {
+        "culprit": 250,
+        "correct": true,
+        "probes": 9,
+        "wallMs": 5625.0056460000005,
+        "msPerProbe": 625.0006273333333,
+        "generateMs": 217.80188999999973
+      },
+      {
+        "culprit": 500,
+        "correct": true,
+        "probes": 9,
+        "wallMs": 5532.4823430000015,
+        "msPerProbe": 614.7202603333335,
+        "generateMs": 237.47805300000073
+      },
+      {
+        "culprit": 777,
+        "correct": true,
+        "probes": 10,
+        "wallMs": 6167.6687249999995,
+        "msPerProbe": 616.7668725,
+        "generateMs": 232.10976399999709
+      },
+      {
+        "culprit": 1000,
+        "correct": true,
+        "probes": 9,
+        "wallMs": 5567.68678,
+        "msPerProbe": 618.6318644444444,
+        "generateMs": 233.83889099999942
+      }
+    ],
+    "maxProbes": 10,
+    "wallMs": {
+      "n": 5,
+      "min": 5532.4823430000015,
+      "p50": 5625.0056460000005,
+      "p95": 6167.6687249999995,
+      "p99": 6167.6687249999995,
+      "max": 6167.6687249999995,
+      "mean": 5796.2378378
+    }
+  },
+  "measuredAt": "2026-12-18T07:29:13.493Z",
+  "machine": {
+    "platform": "linux",
+    "release": "7.0.0-1024-azure",
+    "arch": "x64",
+    "cpu": "AMD EPYC 9V74 80-Core Processor",
+    "cores": 4,
+    "memoryGiB": 15.6,
+    "node": "v22.24.0",
+    "git": "git version 2.56.1",
+    "ci": true,
+    "runner": "Linux/X64",
+    "powerScheme": null,
+    "loadAvg1m": 1.85
+  }
+}

@@ -6,10 +6,12 @@ summary, the time of the run and the machine it ran on, so you can recompute eve
 committed files. If a budget is missed, the miss is reported. Budgets are never relaxed to make a result pass.
 
 ```sh
-npm run bench            # scoring, api, bisect
+npm run bench            # scoring, api, bisect, snapshot, hook
 npm run bench:scoring
 npm run bench:api
 npm run bench:bisect
+npm run bench:snapshot   # SKRY_BENCH_SNAPSHOT_SIZES (default 1000,10000,50000), SKRY_BENCH_SNAPSHOT_RUNS (50)
+npm run bench:hook       # builds the CLI first; SKRY_BENCH_HOOK_FILES (1000), SKRY_BENCH_HOOK_RUNS (50)
 ```
 
 | Variable | Effect |
@@ -81,8 +83,55 @@ as a SQL function, so the server matches names the way the demo does. Re-measure
 ([`api.unicode-filter.json`](results/win32-local/api.unicode-filter.json)). The table above keeps the earlier run,
 so every row comes from one set of conditions.
 
+## Session capture: snapshot and hook
+
+The hook budget (DESIGN §9) is p95 ≤ 250 ms of wall time for `skry hook`, measured as an agent runs it: a new Node
+process of the built CLI, the event JSON on stdin, exit. Session boundaries also write a git snapshot, so the
+snapshot is measured on its own as well, on generated repositories of 1,000, 10,000 and 50,000 files, with one
+edited tracked file and one new untracked file per run. "Seeded" is the shipped path, which starts the snapshot's
+temporary index from the user's index; "unseeded" builds it from scratch, for comparison.
+
+**Linux, GitHub-hosted runner** (`ubuntu-latest`, AMD EPYC 9V74, 4 vCPUs, Node 22.24.0, Git 2.56.1; run
+[50248343564](https://github.com/anonymousz77/AgentLens/actions/runs/50248343564), files in
+[`results/linux-ci/`](results/linux-ci/)):
+
+| Benchmark | Budget | Result | Status |
+|---|---|---|---|
+| `skry hook` PostToolUse (recorded only), 1,000 files, 50 runs | p95 ≤ 250 ms | p50 45.5 ms, p95 63.9 ms | met |
+| `skry hook` SessionStart (snapshot + session row + worker start) | p95 ≤ 250 ms | p50 69.7 ms, p95 143.4 ms | met |
+| `skry hook` SessionEnd | p95 ≤ 250 ms | p50 72.4 ms, p95 104.5 ms | met |
+| Snapshot, 1,000 files, seeded | (part of the hook) | p50 13.7 ms, p95 17.6 ms | — |
+| Snapshot, 10,000 files, seeded | | p50 32.0 ms, p95 44.7 ms | — |
+| Snapshot, 50,000 files, seeded (unseeded: p95 409.8 ms) | | p50 107.7 ms, p95 117.9 ms | — |
+
+**Windows, the laptop above** (Node 24.24.0, Git 2.55.0, power scheme "Balanced"; files in
+[`results/win32-local/`](results/win32-local/)):
+
+| Benchmark | Budget | Result | Status |
+|---|---|---|---|
+| `skry hook` PostToolUse, 1,000 files, 50 runs | p95 ≤ 250 ms | p50 106.1 ms, p95 154.5 ms | met |
+| `skry hook` SessionStart | p95 ≤ 250 ms | p50 341.7 ms, p95 473.8 ms | **missed** |
+| `skry hook` SessionEnd | p95 ≤ 250 ms | p50 348.1 ms, p95 437.4 ms | **missed** |
+| `skry hook` PostToolUse, 50,000 files, 50 runs (`hook-50k.json`)¹ | p95 ≤ 250 ms | p50 76 ms, p95 86 ms | met |
+| `skry hook` SessionStart, 50,000 files¹ | p95 ≤ 250 ms | p50 582 ms, p95 647 ms | **missed** |
+| `skry hook` SessionEnd, 50,000 files¹ | p95 ≤ 250 ms | p50 580 ms, p95 656 ms | **missed** |
+| Snapshot, 1,000 files, seeded | | p50 278 ms, p95 415 ms | — |
+| Snapshot, 10,000 files, seeded (unseeded: p95 992 ms) | | p50 318 ms, p95 513 ms | — |
+| Snapshot, 50,000 files, seeded (unseeded: p95 3,071 ms) | | p50 366 ms, p95 457 ms | — |
+
+¹ The 50,000-file hook run shared the laptop with other development work (dependency installs and test runs), so
+treat it as an upper bound; the 1,000-file runs had the machine to themselves.
+
+On Windows the boundary hooks miss the budget, and process start-up is the cost. PostToolUse starts Node and writes
+one row but runs no git, and it already takes p50 106 ms on the laptop against 45.5 ms on the runner. A boundary
+event adds a snapshot, which runs four git processes: p50 278 ms on Windows at 1,000 files against 13.7 ms on
+Linux. Work already done to get here: the snapshot reuses the user's index (at 50,000 files, p95 6.7 times faster
+than rebuilding it on Windows and 3.5 times on Linux), the repository root and `HEAD` are read without git, and the
+hook loads neither the CLI nor the check runner. The agent is not blocked for longer than
+this: checks run later in a detached worker. The remaining options are git's untracked cache and fsmonitor for the
+temporary index (capture design §15, step 0).
+
 ## Not yet measured
 
-The hook wall time (`skry hook`, p95 ≤ 250 ms) and transcript ingest throughput (≥ 20 MB/s) budgets cover code
-that ships with session capture ([docs/designs/capture.md](../docs/designs/capture.md)). Their benchmarks come in
-the same pull requests as that code.
+Transcript ingest throughput (≥ 20 MB/s) covers the transcript reader, which ships in a later pull request with
+its benchmark.

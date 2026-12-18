@@ -24,9 +24,10 @@ describe("generateAdapterRecipe", () => {
     expect(recipe).toContain("skry run");
   });
 
-  it("claude-code recipe includes a TEMPLATE notice", () => {
+  it("claude-code recipe points to skry hooks install, not a hand-written hook", () => {
     const recipe = generateAdapterRecipe("claude-code");
-    expect(recipe).toContain("TEMPLATE");
+    expect(recipe).toContain("skry hooks install");
+    expect(recipe).not.toContain("skry session end");
   });
 
   it("unknown tool returns a non-empty generic recipe", () => {

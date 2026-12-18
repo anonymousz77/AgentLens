@@ -43,7 +43,7 @@ function openBrowser(url: string): void {
         : process.platform === "darwin"
         ? `open "${url}"`
         : `xdg-open "${url}"`;
-    execSync(cmd, { stdio: "ignore" });
+    execSync(cmd, { stdio: "ignore", windowsHide: true });
   } catch {
     // Silently skip — the URL is already printed
   }

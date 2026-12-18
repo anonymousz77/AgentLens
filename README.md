@@ -25,11 +25,19 @@ skry dashboard         # open the local dashboard (http://localhost:4319)
 skry dashboard --demo  # explore with synthetic data — no setup required
 ```
 
+To record Claude Code or Cursor sessions automatically, install Skry's hooks in the repository:
+
+```bash
+skry hooks install                      # Claude Code: snapshot at session start and end, score in the background
+skry hooks install --granularity turn   # or one Skry session per prompt
+skry hooks status                       # where hooks are installed; `skry hooks uninstall` removes exactly them
+```
+
 **Site and docs:** [agent-lens-one.vercel.app](https://agent-lens-one.vercel.app) · **Live demo:** [agent-lens-one.vercel.app/app](https://agent-lens-one.vercel.app/app/) (36 synthetic sessions, scored by the real engine)
 
 ## Features
 
-- **Session Capture** — git-based before/after snapshots and diffs of each agent session.
+- **Session Capture** — git-based before/after snapshots and diffs of each agent session, recorded automatically through Claude Code and Cursor hooks (`skry hooks install`), by wrapping a command (`skry run`) or by watching the files (`skry watch`).
 - **Test · Type · Lint** — auto-detects and runs your project's own test, type-check, and lint commands (pytest, vitest, tsc, eslint, mypy, ruff) and parses the results.
 - **Deterministic Scoring** — a transparent, config-weighted 0–100 score; same inputs always yield the same number.
 - **Regression Attribution** — `O(log n)` git bisection pinpoints the exact commit that introduced a check regression.

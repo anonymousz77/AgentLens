@@ -248,6 +248,7 @@ export function createWorktree(repoRoot: string, sha: string, opts: CreateWorktr
   execFileSync("git", ["worktree", "add", "--detach", wtPath, sha], {
     cwd: repoRoot,
     stdio: ["pipe", "pipe", "pipe"],
+    windowsHide: true,
   });
 
   const links: string[] = [];
@@ -326,13 +327,14 @@ export function removeWorktree(repoRoot: string, wtPath: string): void {
     execFileSync("git", ["worktree", "remove", wtPath, "--force"], {
       cwd: repoRoot,
       stdio: ["pipe", "pipe", "pipe"],
+      windowsHide: true,
     });
   } catch {
     // fall through to manual removal
   }
   try {
     if (fs.existsSync(wtPath)) fs.rmSync(wtPath, { recursive: true, force: true });
-    execFileSync("git", ["worktree", "prune"], { cwd: repoRoot, stdio: "ignore" });
+    execFileSync("git", ["worktree", "prune"], { cwd: repoRoot, stdio: "ignore", windowsHide: true });
   } catch {
     // cleanup failure is non-fatal
   }
