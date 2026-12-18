@@ -1,0 +1,122 @@
+/** The write-path SQL functions on their own: token bucket, receipts, retention. */
+import { beforeEach, describe, expect, it } from "vitest";
+import type { PGlite } from "@electric-sql/pglite";
+import { createTestDb, serviceRpc } from "./db.js";
+
+let db: PGlite;
+let key: { id: string };
+
+beforeEach(async () => {
+  db = await createTestDb();
+  await serviceRpc(db, "select public.admin_create_org('acme', 'Acme', 30) as r");
+  await serviceRpc(db, "select public.admin_create_org('long', 'Long retention', 365) as r");
+  key = await serviceRpc(db, "select public.create_api_key('acme', 'ci', 3, 2) as r");
+});
+
+async function consume(capacity = 3, refill = 2, cost = 1) {
+  const res = await db.query<{ allowed: boolean; remaining: number; retry_after_ms: number }>(
+    "select * from public.consume_rate_limit($1, $2, $3, $4)",
+    [key.id, capacity, refill, cost]
+  );
+  return res.rows[0]!;
+}
+
+const session = (id: string, startedAt: string, hash = "c".repeat(64)) => ({
+  id,
+  started_at: startedAt,
+  content_hash: hash,
+});
+
+describe("consume_rate_limit", () => {
+  it("starts full, empties, and says how long to wait", async () => {
+    expect((await consume()).allowed).toBe(true);
+    expect((await consume()).allowed).toBe(true);
+    const third = await consume();
+    expect(third.allowed).toBe(true);
+    expect(third.remaining).toBeLessThan(0.1);
+    const fourth = await consume();
+    expect(fourth.allowed).toBe(false);
+    // One token at 2 tokens/s is at most 500 ms away.
+    expect(fourth.retry_after_ms).toBeGreaterThan(0);
+    expect(fourth.retry_after_ms).toBeLessThanOrEqual(500);
+  });
+
+  it("refills by elapsed time, never above capacity", async () => {
+    for (let i = 0; i < 3; i++) await consume();
+    expect((await consume()).allowed).toBe(false);
+    await db.query("update public.rate_limit_buckets set updated_at = updated_at - interval '1 hour'");
+    const after = await consume();
+    expect(after.allowed).toBe(true);
+    expect(after.remaining).toBeCloseTo(2, 5);
+  });
+
+  it("refuses a cost larger than the bucket and rejects bad parameters", async () => {
+    expect((await consume(3, 2, 5)).allowed).toBe(false);
+    await expect(consume(0, 1, 1)).rejects.toThrow(/invalid rate limit/);
+    await expect(consume(3, 0, 1)).rejects.toThrow(/invalid rate limit/);
+  });
+});
+
+describe("ingest_batch", () => {
+  const call = (idem: string, hash: string, sessions: unknown[]) =>
+    serviceRpc<{ status: number; body?: { accepted: number; unchanged: number }; replayed?: boolean; error?: string }>(
+      db,
+      "select public.ingest_batch($1, $2, $3, $4::jsonb) as r",
+      [key.id, idem, hash, JSON.stringify(sessions)]
+    );
+
+  it("stores one receipt per key and replays it", async () => {
+    const first = await call("idem-0001", "a".repeat(64), [session("s1", "2026-12-01T00:00:00Z")]);
+    expect(first).toMatchObject({ status: 200, replayed: false, body: { accepted: 1, unchanged: 0 } });
+    const replay = await call("idem-0001", "a".repeat(64), [session("s1", "2026-12-01T00:00:00Z", "d".repeat(64))]);
+    expect(replay).toMatchObject({ status: 200, replayed: true, body: { accepted: 1, unchanged: 0 } });
+    // The replay wrote nothing: the stored hash is still the first one.
+    const stored = await db.query<{ content_hash: string }>("select content_hash from public.cloud_sessions");
+    expect(stored.rows[0]!.content_hash).toBe("c".repeat(64));
+    expect((await db.query("select * from public.ingest_receipts")).rows).toHaveLength(1);
+  });
+
+  it("refuses a reused key with another body, a revoked key and an empty bucket", async () => {
+    // Two tokens that refill too slowly to matter during the test.
+    await db.query("update public.api_keys set rate_capacity = 2, rate_refill_per_sec = 0.0001");
+    await call("idem-0002", "a".repeat(64), []);
+    expect(await call("idem-0002", "b".repeat(64), [])).toMatchObject({ status: 422 });
+    expect(await call("idem-0003", "a".repeat(64), [])).toMatchObject({ status: 429 });
+    await db.query("update public.rate_limit_buckets set updated_at = updated_at - interval '1 hour'");
+    await db.query("update public.api_keys set revoked_at = now()");
+    expect(await call("idem-0004", "a".repeat(64), [])).toMatchObject({ status: 401 });
+  });
+});
+
+describe("skry_retention", () => {
+  it("deletes sessions past each org's retention, old receipts and idle buckets", async () => {
+    const longKey = await serviceRpc<{ id: string }>(db, "select public.create_api_key('long', 'ci') as r");
+    const now = Date.now();
+    const daysAgo = (d: number) => new Date(now - d * 86_400_000).toISOString();
+    await serviceRpc(db, "select public.ingest_batch($1, 'ret-0001', $2, $3::jsonb) as r", [
+      key.id,
+      "a".repeat(64),
+      JSON.stringify([session("new", daysAgo(1)), session("old", daysAgo(45))]),
+    ]);
+    await serviceRpc(db, "select public.ingest_batch($1, 'ret-0002', $2, $3::jsonb) as r", [
+      longKey.id,
+      "a".repeat(64),
+      JSON.stringify([session("kept", daysAgo(45)), session("ancient", daysAgo(400))]),
+    ]);
+    await db.query("update public.ingest_receipts set created_at = now() - interval '8 days' where idempotency_key = 'ret-0001'");
+    await db.query("update public.rate_limit_buckets set updated_at = now() - interval '2 days' where key_id = $1", [key.id]);
+
+    const result = await serviceRpc(db, "select public.skry_retention() as r");
+    expect(result).toEqual({ sessions: 2, receipts: 1, buckets: 1 });
+    const left = await db.query<{ id: string }>("select id from public.cloud_sessions order by id");
+    expect(left.rows.map((r) => r.id)).toEqual(["kept", "new"]);
+  });
+
+  it("is scheduled only where pg_cron exists, and the migration still applies without it", async () => {
+    const ext = await db.query("select 1 from pg_extension where extname = 'pg_cron'");
+    expect(ext.rows).toHaveLength(0);
+    // createTestDb applied every migration, including the cron one, without error.
+    const fn = await db.query("select 1 from pg_proc where proname = 'skry_retention'");
+    expect(fn.rows).toHaveLength(1);
+  });
+});
