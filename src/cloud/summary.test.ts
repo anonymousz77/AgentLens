@@ -38,7 +38,7 @@ function insert(id: string, extra = "") {
 }
 
 describe("loadLocalSessions + toSummary", () => {
-  it("summarises a schema-v4 database: no usage rows, estimated cost source", () => {
+  it("summarises a session without capture data (as recorded before v5): estimated cost source", () => {
     insert("v4");
     db.prepare("UPDATE sessions SET tokens = 900, cost_usd = 0.01 WHERE id = 'v4'").run();
     const [s] = loadLocalSessions(db);
@@ -54,24 +54,19 @@ describe("loadLocalSessions + toSummary", () => {
     expect(sum.usage?.cost_source).toBe("estimated");
   });
 
-  it("reads capture tables (schema v5) when present, and skips unfinished capture sessions", () => {
-    db.exec(`ALTER TABLE sessions ADD COLUMN capture_state TEXT;
-             ALTER TABLE sessions ADD COLUMN score_status TEXT;
-             ALTER TABLE sessions ADD COLUMN cost_source TEXT;
-             CREATE TABLE agent_usage (id TEXT PRIMARY KEY, session_id TEXT, source TEXT, agent_session_id TEXT, model TEXT,
-               input_tokens INTEGER, output_tokens INTEGER, cache_read_tokens INTEGER, cache_write_tokens INTEGER,
-               cost_usd REAL, cost_source TEXT, started_at TEXT, ended_at TEXT, active_ms INTEGER, parse_stats TEXT);
-             CREATE TABLE tool_calls (session_id TEXT, source TEXT, tool_name TEXT, count INTEGER, errors INTEGER, total_ms INTEGER);`);
+  it("reads the capture tables (schema v5), and skips unfinished capture sessions", () => {
     insert("done");
     insert("pending");
     db.prepare("UPDATE sessions SET capture_state = 'pending' WHERE id = 'pending'").run();
     db.prepare("UPDATE sessions SET capture_state = 'done', score_status = 'partial', cost_source = 'reported' WHERE id = 'done'").run();
     db.prepare(
-      `INSERT INTO agent_usage VALUES ('u1', 'done', 'claude-code', 'a', 'claude-opus-4-1', 1000, 200, 5000, 100, 0.5, 'reported', NULL, NULL, 60000, '{}'),
-                                      ('u2', 'done', 'otlp', 'b', NULL, 10, 2, NULL, NULL, 0.25, 'reported', NULL, NULL, NULL, '{}')`
+      `INSERT INTO agent_usage (id, session_id, source, agent_session_id, model, input_tokens, output_tokens,
+                               cache_read_tokens, cache_write_tokens, cost_usd, cost_source, started_at, ended_at, active_ms, parse_stats)
+       VALUES ('u1', 'done', 'claude-code', 'a', 'claude-opus-4-1', 1000, 200, 5000, 100, 0.5, 'reported', NULL, NULL, 60000, '{}'),
+              ('u2', 'done', 'otlp', 'b', NULL, 10, 2, NULL, NULL, 0.25, 'reported', NULL, NULL, NULL, '{}')`
     ).run();
     db.prepare(
-      `INSERT INTO tool_calls VALUES ('done', 'claude-code', 'Bash', 3, 1, 1200), ('done', 'otlp', 'Bash', 2, 0, 300), ('done', 'claude-code', 'Edit', 5, 0, NULL)`
+      `INSERT INTO tool_calls (session_id, source, tool_name, count, errors, total_ms) VALUES ('done', 'claude-code', 'Bash', 3, 1, 1200), ('done', 'otlp', 'Bash', 2, 0, 300), ('done', 'claude-code', 'Edit', 5, 0, NULL)`
     ).run();
 
     const sessions = loadLocalSessions(db);
