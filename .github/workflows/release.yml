@@ -1,6 +1,14 @@
-# Releases (ADR-0011). Changesets opens a "Version Packages" pull request when
-# changesets land on main; merging it publishes `skry` to npm and creates the
-# GitHub Release with a CycloneDX SBOM attached.
+# Releases (ADR-0011). The version is bumped in an ordinary pull request
+# (`npm run changeset:version` turns the pending changesets into the new version
+# and its CHANGELOG.md section), reviewed and merged like any other change. When
+# `main` then carries a version that has no GitHub Release yet, this workflow:
+#   1. builds the package and a CycloneDX SBOM of its runtime dependencies,
+#   2. publishes `skry` to npm with provenance, if npm trusted publishing is set
+#      up (repository variable NPM_TRUSTED_PUBLISHING = true) and that version is
+#      not on npm yet,
+#   3. tags the commit `v<version>` and creates the GitHub Release with the
+#      CHANGELOG.md section as notes and the SBOM attached.
+# Nothing runs while changesets are pending, so no release is cut by accident.
 #
 # npm trusted publishing (OIDC): no npm token is stored. On npmjs.com the package
 # `skry` must list this repository and this exact workflow file name, `release.yml`
@@ -23,24 +31,47 @@ permissions:
 
 jobs:
   release:
-    name: version or publish
+    name: release
     # Forks cannot publish: the trusted publisher is bound to this repository.
     if: github.repository == 'anonymousz77/AgentLens'
     runs-on: ubuntu-latest
     permissions:
-      contents: write # version commit, tags, GitHub Release
-      pull-requests: write # "Version Packages" pull request
+      contents: write # tag and GitHub Release
       id-token: write # npm trusted publishing (OIDC) and provenance
     steps:
-      - uses: actions/checkout@v7
+      # Pinned to commits: this job can publish to npm.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
           registry-url: https://registry.npmjs.org
           package-manager-cache: false
+      - name: Decide whether this commit is a release
+        id: state
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version="$(node -p 'require("./package.json").version')"
+          echo "version=${version}" >> "$GITHUB_OUTPUT"
+          pending="$(find .changeset -maxdepth 1 -name '*.md' ! -name 'README.md' | wc -l)"
+          if [ "$pending" -gt 0 ]; then
+            echo "::notice::${pending} pending changeset(s): run 'npm run changeset:version' in a release pull request to cut a release."
+            echo "release=false" >> "$GITHUB_OUTPUT"
+          elif gh release view "v${version}" > /dev/null 2>&1; then
+            echo "v${version} is already released."
+            echo "release=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "release=true" >> "$GITHUB_OUTPUT"
+          fi
+          if npm view "skry@${version}" version > /dev/null 2>&1; then
+            echo "on_npm=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "on_npm=false" >> "$GITHUB_OUTPUT"
+          fi
       - name: Check the npm version supports trusted publishing
+        if: steps.state.outputs.release == 'true' && steps.state.outputs.on_npm == 'false' && vars.NPM_TRUSTED_PUBLISHING == 'true'
         run: |
           node -e '
             const [maj, min, pat] = process.argv[1].split(".").map(Number);
@@ -49,28 +80,36 @@ jobs:
               process.exit(1);
             }
           ' "$(npm --version)"
-      - run: npm ci
-      - id: changesets
-        uses: changesets/action@v2.2.0
-        with:
-          version-script: npm run changeset:version
-          publish-script: npm run release
-          create-github-releases: true
-          commit-message: "chore: version packages"
-          pr-title: "chore: version packages"
-      - name: Attach the CycloneDX SBOM to the GitHub Release
-        if: steps.changesets.outputs.published == 'true'
+      - if: steps.state.outputs.release == 'true'
+        run: npm ci
+      - if: steps.state.outputs.release == 'true'
+        run: npm run build
+      - name: CycloneDX SBOM and release notes
+        if: steps.state.outputs.release == 'true'
         env:
-          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.state.outputs.version }}
         run: |
-          version="$(node -p 'require("./package.json").version')"
           # npm names the root component after the checkout directory; use the package name.
           npm sbom --sbom-format cyclonedx --sbom-type application --omit dev \
             | node -e '
               const bom = JSON.parse(require("node:fs").readFileSync(0, "utf8"));
               bom.metadata.component.name = "skry";
               process.stdout.write(JSON.stringify(bom, null, 2) + "\n");
-            ' > "skry-${version}.cdx.json"
-          tag="v${version}"
-          gh release view "$tag" > /dev/null 2>&1 || tag="skry@${version}"
-          gh release upload "$tag" "skry-${version}.cdx.json" --clobber
+            ' > "skry-${VERSION}.cdx.json"
+          # The CHANGELOG.md section of this version, without its heading.
+          awk -v v="## ${VERSION}" '$0 == v {on=1; next} on && /^## / {exit} on {print}' CHANGELOG.md > release-notes.md
+          if [ ! -s release-notes.md ]; then
+            echo "CHANGELOG.md has no '## ${VERSION}' section" >&2
+            exit 1
+          fi
+      - name: Publish to npm with provenance
+        if: steps.state.outputs.release == 'true' && steps.state.outputs.on_npm == 'false' && vars.NPM_TRUSTED_PUBLISHING == 'true'
+        run: npm publish --provenance --access public
+      - name: Tag and create the GitHub Release
+        if: steps.state.outputs.release == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.state.outputs.version }}
+        run: |
+          gh release create "v${VERSION}" "skry-${VERSION}.cdx.json" \
+            --target "$GITHUB_SHA" --title "v${VERSION}" --notes-file release-notes.md

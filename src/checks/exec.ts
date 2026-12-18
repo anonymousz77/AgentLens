@@ -247,38 +247,54 @@ function systemToolOptions(): { cwd: string; env: NodeJS.ProcessEnv; windowsHide
 }
 
 /** Runs a system tool asynchronously (never blocks the event loop). */
-function runSystemTool(relative: string, args: string[], timeoutMs: number): Promise<string> {
+function runSystemTool(relative: string, args: string[], timeoutMs: number): Promise<{ out: string; timedOut: boolean }> {
   return new Promise((resolve) => {
     let out = "";
+    let timedOut = false;
     const child = nodeSpawn(windowsSystemTool(relative), args, { ...systemToolOptions(), stdio: ["ignore", "pipe", "ignore"] });
-    const timer = setTimeout(() => child.kill(), timeoutMs);
+    const timer = setTimeout(() => {
+      timedOut = true;
+      child.kill();
+    }, timeoutMs);
     timer.unref();
     child.stdout?.setEncoding("utf8");
     child.stdout?.on("data", (c: string) => (out += c));
     child.on("error", () => {
       clearTimeout(timer);
-      resolve("");
+      resolve({ out: "", timedOut });
     });
     child.on("close", () => {
       clearTimeout(timer);
-      resolve(out);
+      resolve({ out, timedOut });
     });
   });
 }
 
 /**
- * Every process with its parent and creation time. A live system always has
- * processes, so an empty result means the listing failed or timed out (a
- * loaded machine can take tens of seconds to start PowerShell): it is tried
- * once more before leftovers are given up on.
+ * How long one process listing may take. Starting PowerShell and a cold WMI
+ * provider on a loaded machine has been seen to exceed a minute; killing the
+ * listing and starting another only starts that wait again, so one listing
+ * gets the whole budget. The reap runs in the background and never delays a
+ * check's result.
  */
-async function windowsProcessSnapshot(): Promise<WinProcess[]> {
-  const first = await windowsProcessListing();
-  return first.length > 0 ? first : windowsProcessListing();
+export const WINDOWS_LISTING_TIMEOUT_MS = 180_000;
+
+/**
+ * Every process with its parent and creation time. A live system always has
+ * processes, so a listing that finished empty failed (PowerShell could not
+ * start, WMI refused): it is tried once more. A listing that ran out of time
+ * is not retried.
+ */
+export async function windowsProcessSnapshot(
+  list: () => Promise<{ procs: WinProcess[]; timedOut: boolean }> = windowsProcessListing
+): Promise<WinProcess[]> {
+  const first = await list();
+  if (first.procs.length > 0 || first.timedOut) return first.procs;
+  return (await list()).procs;
 }
 
-async function windowsProcessListing(): Promise<WinProcess[]> {
-  const out = await runSystemTool(
+async function windowsProcessListing(): Promise<{ procs: WinProcess[]; timedOut: boolean }> {
+  const { out, timedOut } = await runSystemTool(
     path.win32.join("WindowsPowerShell", "v1.0", "powershell.exe"),
     [
       "-NoProfile",
@@ -286,14 +302,15 @@ async function windowsProcessListing(): Promise<WinProcess[]> {
       "-Command",
       "Get-CimInstance -ClassName Win32_Process -Property ProcessId,ParentProcessId,CreationDate | ForEach-Object { '{0},{1},{2}' -f $_.ProcessId,$_.ParentProcessId,([DateTimeOffset]$_.CreationDate).ToUnixTimeMilliseconds() }",
     ],
-    60_000
+    WINDOWS_LISTING_TIMEOUT_MS
   );
-  return out
+  const procs = out
     .split(/\r?\n/)
     .map((l) => l.trim().split(","))
     .filter((f) => f.length === 3)
     .map(([pid, ppid, created]) => ({ pid: Number(pid), ppid: Number(ppid), created: Number(created) }))
     .filter((x) => Number.isFinite(x.pid) && Number.isFinite(x.ppid) && Number.isFinite(x.created));
+  return { procs, timedOut };
 }
 
 /** Transitive descendants of `rootPid` created at/after `rootStart` (PID-reuse guard). */
@@ -394,8 +411,8 @@ function installLifecycleHandlers(): void {
   }
 }
 
-function taskkill(pid: number): Promise<string> {
-  return runSystemTool("taskkill.exe", ["/pid", String(pid), "/T", "/F"], 15_000);
+async function taskkill(pid: number): Promise<void> {
+  await runSystemTool("taskkill.exe", ["/pid", String(pid), "/T", "/F"], 15_000);
 }
 
 /**

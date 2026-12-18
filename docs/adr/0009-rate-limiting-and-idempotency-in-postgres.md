@@ -28,3 +28,12 @@ twice, possibly concurrently.
 ## Consequences
 - One extra round trip per request (~a few ms in-region).
 - Buckets and receipts are pruned by the retention job.
+
+## Amendment (2026-12-18, implementation)
+`consume_rate_limit` is called inside `ingest_batch`, together with the
+receipt claim and the upserts, so a request is one round trip after the key
+lookup rather than two. A request whose `Idempotency-Key` is still being
+processed gets 409 (the client retries); the same key with a different body
+gets 422. Without the header the server uses a hash of the body as the key.
+Both behaviours, and that the bucket admits exactly its capacity under
+concurrent requests, are tested against a real PostgreSQL 17.

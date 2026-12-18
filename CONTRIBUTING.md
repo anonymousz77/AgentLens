@@ -56,8 +56,9 @@ Two rules the suite enforces: every `child_process` call in `src/` and `bench/` 
 
 Releases use [Changesets](https://github.com/changesets/changesets), npm trusted publishing and provenance ([ADR-0011](docs/adr/0011-release-changesets-trusted-publishing.md)); no npm token is stored anywhere.
 
-1. Changesets accumulate on `main`. The `Release` workflow opens or updates a "chore: version packages" pull request that bumps the version and writes `CHANGELOG.md`.
-2. Merging that pull request makes the workflow run `npm run release` (build, then `changeset publish`) on a GitHub-hosted runner. npm verifies the run through OIDC, publishes with provenance, and the workflow creates the git tag and GitHub Release and attaches a CycloneDX SBOM (`skry-<version>.cdx.json`).
+1. Changesets accumulate on `main` (`npx changeset` in each pull request with a user-visible change).
+2. To cut a release, open a pull request that runs `npm run changeset:version`: it consumes the changesets, bumps `package.json` and writes the new `CHANGELOG.md` section. It goes through CI and review like any change.
+3. When it merges, the `Release` workflow sees a version with no GitHub Release and no pending changesets. On a GitHub-hosted runner it builds the package, creates a CycloneDX SBOM (`skry-<version>.cdx.json`), publishes to npm with provenance through OIDC (when the repository variable `NPM_TRUSTED_PUBLISHING` is `true` and the version is not on npm yet), then tags the commit `v<version>` and creates the GitHub Release with the changelog section as notes and the SBOM attached.
 
 ### First publish of the package (one time, by the package owner)
 
@@ -66,11 +67,10 @@ npm lets you configure a trusted publisher only for a package that already exist
 ```bash
 npm login                                   # opens the browser; the account that will own `skry`
 git checkout main && git pull && npm ci
-npm run release                             # builds the CLI and dashboard, publishes skry@<version>, tags it locally
-git push --follow-tags
+npm run release                             # builds, then publishes the version on main (the GitHub Release already exists)
 ```
 
-Then, once, on npmjs.com open the `skry` package, Settings, Trusted Publisher, GitHub Actions, and enter: organization or user `anonymousz77`, repository `AgentLens`, workflow filename `release.yml` (no path), environment empty. npm does not validate this when you save it, so check the first automated run. From then on every release is made by the workflow. Requirements on the runner: GitHub-hosted, npm 11.5.1 or newer, Node 22.14 or newer, `id-token: write` (all set in `.github/workflows/release.yml`).
+Then, once, on npmjs.com open the `skry` package, Settings, Trusted Publisher, GitHub Actions, and enter: organization or user `anonymousz77`, repository `AgentLens`, workflow filename `release.yml` (no path), environment empty. npm does not validate this when you save it, so check the first automated run. Finally set the repository variable that turns on publishing from the workflow: `gh variable set NPM_TRUSTED_PUBLISHING --body true -R anonymousz77/AgentLens`. From then on every release is made by the workflow. Requirements on the runner: GitHub-hosted, npm 11.5.1 or newer, Node 22.14 or newer, `id-token: write` (all set in `.github/workflows/release.yml`).
 
 ### Checking a release
 
