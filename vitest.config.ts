@@ -16,8 +16,8 @@ export default defineConfig({
       exclude: ["src/**/*.test.ts", "src/test/**", "src/types.ts", "src/api/types.ts"],
       reporter: ["text-summary", "json-summary", "lcov", "html"],
       reportsDirectory: "coverage",
-      // Measured 2026-12-18 on main with the capture hooks: statements 71.45, branches 65.84, functions 77.65, lines 71.19. Set just below; raise them when coverage rises, never lower them to land a change.
-      thresholds: { statements: 71, branches: 65, functions: 77, lines: 71 },
+      // Measured on the CI leg (ubuntu, Node 24) 2026-12-18: statements 70.96, branches 65.72, functions 76.52, lines 70.77 (Windows measures about 0.5 points higher: platform-specific code). Set just below; raise them when coverage rises, never lower them to land a change.
+      thresholds: { statements: 70, branches: 65, functions: 76, lines: 70 },
     },
   },
 });
