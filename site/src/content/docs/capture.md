@@ -24,6 +24,14 @@ again and starts a background worker that checks both snapshots in temporary wor
 its usage. Hooks never write to the agent's output and always exit 0, so a problem in Skry never interrupts the agent.
 The [CLI reference](/docs/cli/) lists every option, including the `project` and `user` scopes.
 
+### Cursor
+
+`skry hooks install --agent cursor` installs the same session hooks in `.cursor/hooks.json`, plus Cursor's
+`postToolUse` and `postToolUseFailure` hooks. Each tool call Cursor makes is added to the open session as it happens:
+the tool's name, how long it took and whether it failed (a call you interrupt counts, but not as a failure). Cursor
+does not report tokens or cost through its hooks, so a Cursor session's cost shows as "not reported by Cursor"
+instead of an estimate. Skry reads only the tool's name and timing, never its input or output.
+
 ## Claude Code transcripts
 
 Claude Code writes a transcript of every session, and Skry reads it after the session ends:
