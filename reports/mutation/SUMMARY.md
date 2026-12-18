@@ -1,28 +1,28 @@
 # Mutation testing report
 
 Stryker 10.1.1 with the Vitest runner, run on 2026-12-18 on Node 24.24.0 (`npm run mutation`, concurrency 2,
-about 1 min 48 s from a cold start). Mutated modules: `src/scoring/score.ts`, `src/scoring/regressions.ts`,
+1 min 48 s from a cold start before the last two test additions). Mutated modules: `src/scoring/score.ts`, `src/scoring/regressions.ts`,
 `src/checks/parsers/*.ts`, `src/bisect/bisect.ts`. Tests run: the suites listed in `vitest.mutation.config.ts`.
 
-**Mutation score: 95.40 %** (516 killed, 3 timed out, 24 survived, 1 not covered; 544 mutants).
+**Mutation score: 95.46 %** (523 killed, 3 timed out, 24 survived, 1 not covered; 551 mutants).
 The run fails below 90 % (`thresholds.break` in `stryker.config.json`).
 
 ```
                  | % Mutation score |          |           |            |          |          |
 File             |  total | covered | # killed | # timeout | # survived | # no cov | # errors |
 -----------------|--------|---------|----------|-----------|------------|----------|----------|
-All files        |  95.40 |   95.58 |      516 |         3 |         24 |        1 |        0 |
+All files        |  95.46 |   95.64 |      523 |         3 |         24 |        1 |        0 |
  bisect          |  85.00 |   89.47 |       16 |         1 |          2 |        1 |        0 |
   bisect.ts      |  85.00 |   89.47 |       16 |         1 |          2 |        1 |        0 |
- checks          |  95.63 |   95.63 |      195 |         2 |          9 |        0 |        0 |
-  parsers        |  95.63 |   95.63 |      195 |         2 |          9 |        0 |        0 |
+ checks          |  95.77 |   95.77 |      202 |         2 |          9 |        0 |        0 |
+  parsers        |  95.77 |   95.77 |      202 |         2 |          9 |        0 |        0 |
    eslint.ts     |  92.31 |   92.31 |       23 |         1 |          2 |        0 |        0 |
    index.ts      | 100.00 |  100.00 |        8 |         0 |          0 |        0 |        0 |
    mypy.ts       | 100.00 |  100.00 |       25 |         0 |          0 |        0 |        0 |
-   pytest.ts     |  91.49 |   91.49 |       43 |         0 |          4 |        0 |        0 |
+   pytest.ts     |  92.45 |   92.45 |       49 |         0 |          4 |        0 |        0 |
    ruff.ts       |  96.88 |   96.88 |       30 |         1 |          1 |        0 |        0 |
    tsc.ts        | 100.00 |  100.00 |       13 |         0 |          0 |        0 |        0 |
-   vitest.ts     |  96.36 |   96.36 |       53 |         0 |          2 |        0 |        0 |
+   vitest.ts     |  96.43 |   96.43 |       54 |         0 |          2 |        0 |        0 |
  scoring         |  95.91 |   95.91 |      305 |         0 |         13 |        0 |        0 |
   regressions.ts |  98.82 |   98.82 |      168 |         0 |          2 |        0 |        0 |
   score.ts       |  92.57 |   92.57 |      137 |         0 |         11 |        0 |        0 |
@@ -40,7 +40,8 @@ The first run, before any test was added for it, found two real defects and many
 - `src/checks/parsers/tsc.ts`: a `tsc` crash (non-zero exit, no diagnostics) was reported as a clean check. Fixed.
 - `src/checks/parsers/vitest.ts` (found by the property tests): vitest prints failures before passes
   (`Tests  1 failed | 4 passed (5)`) and may add `skipped` and `todo`; the old pattern only matched
-  `passed | failed`, so any failing run was reported as one failure out of one test. Fixed by reading each count by name.
+  `passed | failed`, so any failing run was reported as one failure out of one test. Fixed by reading each count by name; skipped and todo tests are left out of the total (as pytest's are), because a clean-baseline comparison treats a smaller `passed` than `total` as regressions.
+- `src/checks/parsers/pytest.ts` (found on CI by the adversarial-input property test): a megabyte-long line of repeated `1 passed` took seconds to scan (quadratic backtracking). Lines over 500 characters are now skipped.
 
 ## Surviving mutants (24) and why they stay
 

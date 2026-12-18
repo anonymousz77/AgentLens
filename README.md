@@ -94,7 +94,7 @@ Every pull request runs on Ubuntu, macOS and Windows with Node 22, 24 and 26. Wh
 
 | Check | Result | Evidence |
 |---|---|---|
-| Mutation score (Stryker) on scoring, check parsers and bisection | **95.40 %** (516 killed, 3 timed out, 24 survived, 1 not covered) | [`reports/mutation/SUMMARY.md`](reports/mutation/SUMMARY.md), [`mutation.json`](reports/mutation/mutation.json), [`mutation.html`](reports/mutation/mutation.html) |
+| Mutation score (Stryker) on scoring, check parsers and bisection | **95.46 %** (523 killed, 3 timed out, 24 survived, 1 not covered) | [`reports/mutation/SUMMARY.md`](reports/mutation/SUMMARY.md), [`mutation.json`](reports/mutation/mutation.json), [`mutation.html`](reports/mutation/mutation.html) |
 | Line coverage (V8), enforced in CI | 71.19 % lines, 71.45 % statements, 65.84 % branches, 77.65 % functions; the build fails below 71 / 71 / 65 / 77 | `vitest.config.ts`, `coverage` artifact of each CI run |
 | Property tests (fast-check) | scoring bounds, determinism and monotonicity; parsers never throw and round-trip generated summaries; bisection finds the first bad commit in at most ceil(log2 n) probes | `src/**/*.property.test.ts` |
 | Browser tests (Playwright) | the public demo and the local dashboard against a seeded 130-session database: filter, sort, Load more, keyboard, 375 px | `site/e2e/`, `e2e/` |

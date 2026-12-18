@@ -67,9 +67,9 @@ describe("vitest parser: real output shapes", () => {
     expect(parse("      Tests  3 failed (3)\n", 1)).toMatchObject({ passed: 0, failed: 3, total: 3 });
   });
 
-  it("counts skipped and todo tests in the total only", () => {
+  it("leaves skipped and todo tests out of the total", () => {
     const r = parse("      Tests  1 failed | 1 passed | 1 skipped | 1 todo (4)\n", 1);
-    expect(r).toMatchObject({ passed: 1, failed: 1, total: 4 });
+    expect(r).toMatchObject({ passed: 1, failed: 1, total: 2 });
   });
 
   it("ignores the Test Files line", () => {

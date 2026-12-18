@@ -117,11 +117,10 @@ describe("parsers round-trip generated summaries", () => {
         if (skipped) parts.push(`${skipped} skipped`);
         if (todo) parts.push(`${todo} todo`);
         fc.pre(parts.length > 0);
-        const total = failed + passed + skipped + todo;
-        const body = `${parts.join(" | ")} (${total})`;
+        const body = `${parts.join(" | ")} (${failed + passed + skipped + todo})`;
         const output = ` Test Files  1 passed (1)\n      Tests  ${colour ? ansi(body) : body}\n   Duration  1.2s\n`;
         const r = vitest(output, failed > 0 ? 1 : 0);
-        expect(r).toEqual({ passed, failed, total, coverage_pct: null });
+        expect(r).toEqual({ passed, failed, total: passed + failed, coverage_pct: null });
       })
     );
   });

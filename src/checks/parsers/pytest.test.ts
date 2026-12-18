@@ -162,3 +162,13 @@ describe("pytest parser: long lines", () => {
     expect(r).toMatchObject({ passed: 3, failed: 2, total: 5 });
   });
 });
+
+describe("pytest parser: summary line length limit", () => {
+  const summary = "1 passed in 1.0s";
+  it("reads a summary line of exactly 500 characters", () => {
+    expect(parse(" ".repeat(500 - summary.length) + summary, 0)).toMatchObject({ passed: 1, total: 1 });
+  });
+  it("ignores one of 501 characters", () => {
+    expect(parse(" ".repeat(501 - summary.length) + summary, 0)).toMatchObject({ passed: 0, total: 0 });
+  });
+});

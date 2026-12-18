@@ -22,7 +22,10 @@ export function parse(output: string, exitCode: number): ParseResult {
   };
   const passed = outcome("passed");
   const failed = outcome("failed");
-  const total = parseInt(m[2]!, 10);
+  // Skipped and todo tests did not run, so they are not part of the total: a run that skips
+  // some tests must not look like a run in which they regressed (clean baselines assume
+  // passed + failed = total, as the pytest parser reports).
+  const total = passed + failed;
 
   const coverage_pct = parseCoverage(plain);
   return { passed, failed, total, coverage_pct };
