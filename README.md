@@ -122,10 +122,10 @@ Mutation testing is slow, so it runs weekly and on demand ([`mutation.yml`](.git
 - [x] Agent comparison statistics
 - [x] Calibrated LLM judge
 - [x] Site, docs and in-browser demo ([ADR-0015](docs/adr/0015-site-event-display-one-deployment.md))
-- [ ] npm publish (next)
 - [x] Paginated session list in the dashboard API: p95 6.9 ms at 10,000 sessions ([measured](bench/README.md#how-the-api-budget-was-met))
-- [ ] Opt-in telemetry (next)
 - [x] Skry Cloud: self-hosted team mode with `skry push` ([docs](https://agent-lens-one.vercel.app/docs/cloud/))
+- [x] Session capture from agent hooks, with tokens and cost from transcripts, OpenTelemetry, Codex, Gemini CLI and Aider ([docs](https://agent-lens-one.vercel.app/docs/capture/))
+- [ ] npm publish (next)
 
 ## Upgrading from AgentLens
 
