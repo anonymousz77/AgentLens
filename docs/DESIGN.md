@@ -143,7 +143,7 @@ Public surface (`skry --help`):
 | `judge`, `judge calibrate` | Optional LLM judge |
 | `dashboard [--demo]` | Local web UI |
 | `push`, `cloud login/status` | Skry Cloud sync |
-| `doctor` | Environment diagnostics (detected checks, hook status, versions) |
+| `doctor` | Capture diagnostics: last hook event per agent, worker queue, failed captures, sessions whose checks could not run, reader parse statistics, the capture log |
 
 ### 5.2 Session lifecycle and git capture (`src/pipeline.ts`, `src/git`)
 A session is the interval between a **baseline** and a **finalize**:
@@ -217,12 +217,13 @@ interface AgentUsage {
           "cursor-hooks" | "aider" | "manual" | "diff-estimate";
   agentSessionId: string | null;   // the agent's own id
   model: string | null;            // dominant model by output tokens
-  inputTokens: number; outputTokens: number;
-  cacheReadTokens: number; cacheWriteTokens: number;
+  inputTokens: number | null; outputTokens: number | null;   // null: not reported (Cursor)
+  cacheReadTokens: number | null; cacheWriteTokens: number | null;
   costUsd: number | null;          // null when not derivable — never invented
-  costSource: "reported" | "priced" | "estimated" | null;
+  costSource: "reported" | "priced" | null;
   toolCalls: ToolCallStat[];       // name, count, errors, total duration
   startedAt: string | null; endedAt: string | null; activeMs: number | null;
+  parseStats: ParseStats | null;   // lines read, malformed, oversize, skipped by type
 }
 ```
 
@@ -246,9 +247,13 @@ Codex, Gemini and Aider usage is attached by `skry run --agent <name>`, which
 records the agent's session files and offsets before the run and reads what
 the run added; nothing is attached by time overlap.
 
-Pricing (`src/capture/pricing.ts`) is a versioned table per model id with
-input / output / cache-read / cache-write rates; unknown models yield
-`costUsd: null` rather than a guess.
+Pricing (`src/capture/pricing.ts`) is a dated table per Claude API model id
+with input, 5-minute and 1-hour cache-write, cache-read and output rates, plus
+the published modifiers (Claude Haiku 5.5's long-prompt rates, fast mode, the
+1.1x US-only inference multiplier). Each response is priced on its own; an
+unknown model, service tier, speed or inference region yields `costUsd: null`
+rather than a guess. `sessions.tokens` is the sum of the four token counts of
+the preferred source.
 
 ### 5.4 Check engine (`src/checks`)
 - **Detection** finds test / type / lint commands per ecosystem (JS/TS:
@@ -477,6 +482,8 @@ Status (December 2026, `bench/README.md`): the hook budget is met on the Linux
 CI runner for every event (p95 64–143 ms at 1,000 files) and on Windows for
 events that only record (p95 155 ms), but **missed on Windows for session
 boundaries** (p95 437–474 ms), where Node and git process start-up dominate.
+Transcript ingest is met: the slowest of 10 reads of a generated 50 MB
+transcript ran at 281.9 MB/s (median 335.6 MB/s) on the Windows laptop.
 
 ## 10. Security and threat model
 
@@ -567,8 +574,9 @@ Each is detailed in its ADR.
   `skry doctor` surfaces unknown-line counts.
 - OTLP sees only requests made while `skry otel serve` ran; reported cost is
   used only when its events cover every request in the window, else the
-  transcript is priced. Whether the transcript itself carries Claude Code's
-  cost is checked when its reader is built.
+  transcript is priced. The transcript carries Claude Code's cost only as a
+  running session total with no timestamp (`cost-state` lines), which cannot
+  be limited to a session's window, so it is not used (capture design §6).
 - Pricing tables go stale. Mitigation: dated table, `cost_source` shown, OTLP
   reported cost preferred.
 - Windows process-tree kill and `.cmd` shim resolution are subtle; covered by

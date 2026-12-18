@@ -56,6 +56,18 @@ hooks, and the granularity.
 
 Stop user-scope hooks from recording in this repository.
 
+### `skry doctor`
+
+Show how session capture is doing in this repository: the last hook event per agent, the worker queue, sessions
+whose capture failed (`capture-failed`, after three attempts), sessions whose checks could not run in a worktree,
+the parse statistics of the agents' records for the latest sessions (lines read, malformed, oversize, outside the
+session, line types not used), and the last lines of `.skry/logs/hooks.log`. A reader that could not parse more than
+half of a file says so here instead of reporting partial numbers. See [Recording sessions](/docs/capture/).
+
+| Option | Effect |
+|---|---|
+| `--json` | Machine-readable output |
+
 ## Recording sessions
 
 ### `skry run [options] -- <command…>`
@@ -66,7 +78,7 @@ Wrap a command-line agent: take the baseline, run the command, and finalise the 
 |---|---|
 | `--agent <name>` | Agent name, for example `aider` or `claude-code` |
 | `--task <description>` | What the agent was asked to do |
-| `--tokens-in <n>`, `--tokens-out <n>` | Actual token counts, overriding the diff-based cost estimate |
+| `--tokens-in <n>`, `--tokens-out <n>` | Token counts you know, used when no agent record gives a cost (cost source `manual`) |
 
 ### `skry watch`
 
@@ -87,7 +99,7 @@ again, computes the diff and scores the session.
 | `start` | `--agent <name>` | Agent name |
 | `start` | `--task <description>` | Task description |
 | `start` | `--notes <text>` | Free-form notes |
-| `end` | `--tokens-in <n>`, `--tokens-out <n>` | Actual token counts |
+| `end` | `--tokens-in <n>`, `--tokens-out <n>` | Token counts you know (cost source `manual`) |
 
 ## Inspecting results
 
