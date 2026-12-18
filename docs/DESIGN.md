@@ -131,11 +131,11 @@ Public surface (`skry --help`):
 |---|---|
 | `init` | Create `.skry/` (DB, config, `.gitignore`), migrating `.agentlens/` if present |
 | `session start/end` | Manual session boundaries |
-| `run --agent X -- cmd` | Wrap any CLI agent: baseline → run → finalize |
+| `run --agent X -- cmd` | Wrap any CLI agent: baseline → run → finalize; for `codex`, `gemini` and `aider`, also read the run's usage from the agent's records |
 | `watch` | File-activity boundaries with a quiet period |
 | `hooks install/uninstall/status/unenrol` | Install Claude Code (and Cursor) hooks per scope ([capture design](designs/capture.md) §4) |
 | `hook <agent> <event> --scope S` | Hook entry point (reads event JSON on stdin) |
-| `ingest <agent> --session <id>` | Attach an agent log to a session not run through `skry run` |
+| `ingest <agent> --session <id> [file]` | Attach a Codex, Gemini CLI or Aider session's usage to a session not run through `skry run` (`--dry-run` lists the candidates) |
 | `otel serve` | Local OTLP/HTTP (JSON) receiver for Claude Code events and metrics |
 | `check`, `score`, `sessions`, `stats`, `compare` | Inspect |
 | `bisect <session>` | Find the first commit that introduced a check regression |
@@ -231,10 +231,10 @@ interface AgentUsage {
 |---|---|---|---|
 | Claude Code transcript | `~/.claude/projects/<cwd-slug>/<session_id>.jsonl` (+ `<id>/subagents/*.jsonl`) | per-request usage, model, tool_use / tool_result, timestamps | One API response is split across several lines that **repeat the same `message.id` and `usage`** — usage is de-duplicated by `message.id` or it is double-counted. Subagent transcripts are included. |
 | Claude Code OTLP | `POST /v1/logs`, `/v1/metrics` on `127.0.0.1:14318`, `http/json` only; a per-user store keyed by `session.id` | `api_request` (`cost_usd_micros`/`cost_usd`, tokens, `request_id`) and `tool_result` events; `claude_code.cost.usage` / `token.usage` sums | Cost is Claude Code's own (`costSource: "reported"`), used when the events cover every request of the window ([capture design](designs/capture.md) §7.1). `skry hooks install --otel` writes the exporter variables into user settings, the only non-managed settings file Claude Code reads them from. |
-| Codex CLI | `~/.codex/sessions/YYYY/MM/DD/rollout-*.jsonl` | `token_count` events (`last_token_usage` deltas; `total_token_usage` is cumulative), `token_usage_record`, `function_call` / `custom_tool_call` / `local_shell_call` items, `turn_context.model` | Totals summed from per-response usage, never from repeated cumulative snapshots. |
-| Gemini CLI | `~/.gemini/tmp/<project_hash>/chats/session-*.jsonl` (legacy `.json`) | per-message `tokens {input, output, cached, thoughts, tool, total}`, `toolCalls[]`, `model` | JSONL is append-only: first line = metadata, later lines with the same message `id` replace earlier ones, `{"$set":…}` updates metadata, `{"$rewindTo": id}` truncates. |
+| Codex CLI | `$CODEX_HOME/sessions/YYYY/MM/DD/rollout-*.jsonl` (default `~/.codex`) | `token_usage_record` (per response: `usage`, `response_id`, `model`), else `token_count` events (`last_token_usage`; `total_token_usage` is cumulative); `function_call` / `custom_tool_call` / `local_shell_call` / `web_search_call` / `tool_search_call` items; `session_meta.cwd`, `turn_context.model` | Totals summed from per-response usage, never from cumulative snapshots; a `token_count` that repeats an unchanged total (a rate-limit update) is not counted again. `input_tokens` includes cached and cache-write input, which are split out. Only rollouts whose `cwd` is inside the repository count. Rollouts record no tool result or duration, so tool calls are counts only. No cost. |
+| Gemini CLI | `~/.gemini/tmp/<project>/chats/session-*.jsonl` and `chats/<parent>/*.jsonl` (legacy `.json`); `<project>` is a slug with a `.project_root` marker, or the SHA-256 of the project path | per-message `tokens {input, output, cached, thoughts, tool, total}`, `toolCalls[] {name, status}`, `model` | JSONL is replayed: a record with the same message `id` replaces the earlier one, `{"$set":…}` updates metadata (and a `messages` list replaces them all), `{"$rewindTo": id}` truncates, `{"$patch":…}` removes and reorders. Input excludes `cached`; output includes `thoughts`. No cost. |
 | Cursor | `.cursor/hooks.json` → `skry hook cursor <event>` | `sessionStart`/`sessionEnd` boundaries, `postToolUse`/`postToolUseFailure` tool name + duration | Cursor does not expose token usage locally; tokens/cost stay `null` (not estimated) and the UI says so. |
-| Aider | `<repo>/.aider.chat.history.md` | per-message `Tokens: N sent, M received. Cost: $a message, $b session.`, sessions delimited by `# aider chat started at …` | Handles `1,234` and `1.2k` forms. |
+| Aider | `<repo>/.aider.chat.history.md` (or `--chat-history-file`, `AIDER_CHAT_HISTORY_FILE`) | per-message `Tokens: N sent[, N cache write][, N cache hit], M received.` and `Cost: $a message, $b session.` (same line, or the next when both cache counts show), runs delimited by `# aider chat started at …`, model from `Model:` / `Main model:` | Handles `950`, `1.2k`, `12k` and `1,234` forms (counts are rounded as printed). The cost is the sum of message costs (`reported`); a run without cost lines has no cost. The history and Aider's own files are excluded from snapshots. |
 
 Cost for a session, in order: reported (complete OTLP for the window, else
 Aider's own session cost) > priced (transcript tokens × the pricing table) >
@@ -245,7 +245,9 @@ visible in every view ([capture design](designs/capture.md) §9).
 
 Codex, Gemini and Aider usage is attached by `skry run --agent <name>`, which
 records the agent's session files and offsets before the run and reads what
-the run added; nothing is attached by time overlap.
+the run added; nothing is attached by time overlap. `skry ingest <agent>
+--session <id> [file]` attaches one agent session to a session recorded
+another way, chosen by the user (`--dry-run` lists them).
 
 Pricing (`src/capture/pricing.ts`) is a dated table per Claude API model id
 with input, 5-minute and 1-hour cache-write, cache-read and output rates, plus

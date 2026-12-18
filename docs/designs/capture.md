@@ -424,27 +424,55 @@ files and their sizes before the command starts, and compares after it ends:
 
 - **Codex:** `$CODEX_HOME/sessions/**/rollout-*.jsonl` (default `~/.codex`),
   shared by all of the user's repositories. A rollout counts only if its
-  recorded working directory is inside this repository; a file that existed
-  before is read only from the recorded offset on, so a resumed rollout's
-  earlier usage is not counted again. Per-response usage, never cumulative
-  totals summed; cached input separated from input; tool calls matched by call
-  id. Cost `null`.
-- **Gemini:** `~/.gemini/tmp/<project>/chats/session-*.jsonl` (and the legacy
-  `.json`) for this project. The file is replayed (later records replace
-  earlier ones with the same id; metadata updates; rewinds) as it was before
-  and after the run; the messages that are new or changed by id are this
-  run's. Cost `null`.
-- **Aider:** `<repo>/.aider.chat.history.md`, from the recorded offset. Aider's
-  session cost is the reported cost. The history file is excluded from
-  snapshots, so it never shows up in the session's diff.
+  recorded working directory (`session_meta.cwd`) is inside this repository; a
+  file that existed before is read only from the recorded offset on, so a
+  resumed rollout's earlier usage is not counted again. Lines before the
+  offset are still read for the working directory and the running cumulative
+  total. Idle rollouts may be compressed to `.jsonl.zst` and written back as
+  plain `.jsonl` on resume, so counted lines must also carry a timestamp
+  inside the session's span (with a 5 s margin). Per-response usage
+  (`token_usage_record`, else `token_count.last_token_usage` when the
+  cumulative total moved), never cumulative totals summed; a response id seen
+  in another rollout of the run (a subagent's thread) is counted once;
+  `input_tokens` includes cached and cache-write input, which are split out;
+  tool calls matched by call id. Rollouts persist no tool result, success flag
+  or duration, so Codex tool calls are counts with no errors or durations.
+  Cost `null`.
+- **Gemini:** `~/.gemini/tmp/<project>/chats/session-*.jsonl`, subagent chats
+  in `chats/<parent>/`, and the legacy `.json` (`GEMINI_CLI_HOME` replaces the
+  home directory). A project directory is this repository's when its
+  `.project_root` marker names a path inside it, or when its name is the
+  SHA-256 of the repository path (before Gemini CLI's slugs). The file is
+  replayed the way Gemini CLI loads it (later records replace earlier ones
+  with the same id; `$set` metadata updates, whose `messages` list replaces
+  all; `$rewindTo`; `$patch` removals and reordering; content and tool-result
+  patches carry no usage) as it was before and after the run; the Gemini
+  messages that are new, or whose usage changed, are this run's. Input is
+  `input − cached + tool`, output `output + thoughts`; a tool call with
+  `status: "error"` counts as an error. Cost `null`.
+- **Aider:** `<repo>/.aider.chat.history.md` (or the file named by
+  `--chat-history-file` in the wrapped command or `AIDER_CHAT_HISTORY_FILE`),
+  from the recorded offset. The run's cost is the sum of its `Cost: $a
+  message` figures (`reported`); a reply without a cost line (a model Aider
+  has no prices for) makes the cost `null`. Token counts are as printed
+  (`1.2k`, `12k`), so they are rounded. `sent` already includes cache writes,
+  which are split out. The history file, `.aider.input.history` and the
+  `.aider.tags.cache.v3`/`v4` directories are excluded from both snapshots,
+  so they never show up in the session's diff.
 
 The exact field paths for each format live in the reader modules and their
 fixtures.
 
 `skry ingest <agent> --session <skry-id> [file]` attaches a log to a session
 that was not run through `skry run` (backfill). `--dry-run` lists the agent
-sessions found for the repository with their time spans, for the user to pick
-from. Nothing is attached automatically by time overlap.
+sessions found for the repository (or in the file) with their time spans, for
+the user to pick from, and what the cost would become. An agent session is a
+Codex rollout, a Gemini chat file or an Aider run; with several, the user
+names one with `--agent-session`. Nothing is attached automatically by time
+overlap. Attaching replaces the session's earlier usage from that agent, so it
+can be repeated, and re-resolves the cost by §9, except that a manual cost
+stays unless the agent reports one and a reported OTLP cost always stays (its
+completeness is decided at capture and not stored).
 
 ### 7.3 Cursor
 
@@ -588,8 +616,8 @@ Made in the pull request that landed this design.
 
 ## 14. Testing
 
-- **Generated fixtures** (`test/fixtures/capture/generate.ts`, seeded) for
-  every source: Claude Code transcripts with split responses, subagents,
+- **Generated fixtures** (`test/fixtures/capture/generate.ts`,
+  `otlp.ts` and `agents.ts`, seeded) for every source: Claude Code transcripts with split responses, subagents,
   unknown line types and a truncated last line; Codex rollouts, including a
   resumed one; Gemini files with replacements and rewinds; Aider histories;
   Cursor and Claude Code hook payloads; OTLP JSON bodies. The generator writes

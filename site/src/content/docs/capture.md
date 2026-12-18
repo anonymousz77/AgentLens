@@ -66,6 +66,38 @@ cost and request id and each tool call's name, result and duration, for 30 days;
 and tool input, is dropped. A session's reported cost is used only when the receiver saw every request the
 transcript lists, so a session that started before `skry otel serve` falls back to the priced transcript.
 
+## Codex, Gemini CLI and Aider
+
+These agents have no hooks Skry can use, so wrap them with `skry run` and name the agent:
+
+```sh
+skry run --agent codex  -- codex exec "fix the failing test"
+skry run --agent gemini -- gemini --prompt "fix the failing test"
+skry run --agent aider  -- aider --message "fix the failing test"
+```
+
+Before the command starts, Skry notes which of the agent's files exist and how long they are. When it exits, Skry reads
+only what the run added:
+
+| Agent | Where Skry reads | What it records |
+|---|---|---|
+| Codex CLI | Rollouts under `$CODEX_HOME/sessions` (default `~/.codex/sessions`) whose working directory is inside the repository | Tokens per response (cached input apart), model, tool-call counts. Codex records no tool results or durations, and no cost |
+| Gemini CLI | This project's chats under `~/.gemini/tmp/<project>/chats` | Tokens per reply (cached input apart, thinking counted as output), model, tool calls and failed tool calls. No cost |
+| Aider | `.aider.chat.history.md` (or `--chat-history-file`) | Aider's own cost per reply, which becomes the session's `reported` cost, and its token counts, which Aider prints rounded (`1.2k`) |
+
+A resumed Codex session's earlier turns are not counted again, and a Gemini chat is replayed the way Gemini CLI loads
+it, so a rewound exchange does not count. Aider's history and its other files (`.aider.input.history`, the tag caches)
+are left out of the session's diff. Codex and Gemini CLI report no cost, so their sessions show the cost as not
+reported, with the token counts, rather than a diff estimate.
+
+For a session recorded another way, attach the agent's usage afterwards:
+
+```sh
+skry ingest aider --session 1a2b3c4d --dry-run   # list the runs in the history and their times
+skry ingest aider --session 1a2b3c4d --agent-session "aider 2026-12-18 10:00:00"
+skry ingest codex --session 1a2b3c4d ~/.codex/sessions/2026/12/18/rollout-2026-12-18T10-00-00-….jsonl
+```
+
 ## Cost sources
 
 Every session's cost carries a label saying where it came from. The dashboard shows it next to the cost, and

@@ -21,7 +21,8 @@ Initialise Skry in the current repository: creates `.skry/` with the SQLite data
 
 ### `skry adapter <tool>`
 
-Print an integration recipe for a supported agent: `aider` or `claude-code` (which points to `skry hooks install`).
+Print an integration recipe for a supported agent: `aider`, `codex` or `gemini` (wrapped with `skry run --agent`, with
+the matching `skry ingest` command), or `claude-code` (which points to `skry hooks install`).
 
 ## Agent hooks
 
@@ -92,9 +93,24 @@ Wrap a command-line agent: take the baseline, run the command, and finalise the 
 
 | Option | Effect |
 |---|---|
-| `--agent <name>` | Agent name, for example `aider` or `claude-code` |
+| `--agent <name>` | Agent name, for example `aider` or `claude-code`. With `codex`, `gemini` or `aider`, Skry reads the run's tokens, model and tool calls from the agent's own records ([Recording sessions](/docs/capture/#codex-gemini-cli-and-aider)) |
 | `--task <description>` | What the agent was asked to do |
 | `--tokens-in <n>`, `--tokens-out <n>` | Token counts you know, used when no agent record gives a cost (cost source `manual`) |
+
+### `skry ingest <agent> --session <id> [file]`
+
+Attach a Codex, Gemini CLI or Aider session's usage to a Skry session that was recorded without
+`skry run --agent` (for example with `skry session start`/`end`). `<agent>` is `codex`, `gemini` or `aider`. Without
+`[file]`, Skry looks in the agent's usual place for this repository: Codex rollouts whose working directory is inside
+it, this project's Gemini CLI chats, or `.aider.chat.history.md`. Nothing is attached by time overlap: if more than one
+agent session is found, Skry lists them and you pick one. Attaching again replaces the earlier usage from that agent.
+
+| Option | Effect |
+|---|---|
+| `--session <id>` | The Skry session, by id or a unique prefix such as `1a2b3c4d` |
+| `--agent-session <id>` | Which agent session to attach when several are found (a Codex or Gemini session id, or `aider <start time>`) |
+| `--dry-run` | List the agent sessions found, with their time spans, and what the cost would become; write nothing |
+| `--json` | Machine-readable output |
 
 ### `skry watch`
 

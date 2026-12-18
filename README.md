@@ -32,6 +32,7 @@ skry hooks install                      # Claude Code: snapshot at session start
 skry hooks install --granularity turn   # or one Skry session per prompt
 skry hooks status                       # where hooks are installed; `skry hooks uninstall` removes exactly them
 skry hooks install --otel && skry otel serve   # optional: record Claude Code's own reported cost
+skry run --agent codex -- codex exec "fix the failing test"   # Codex, Gemini CLI and Aider: wrap the command
 ```
 
 **Site and docs:** [agent-lens-one.vercel.app](https://agent-lens-one.vercel.app) · **Live demo:** [agent-lens-one.vercel.app/app](https://agent-lens-one.vercel.app/app/) (36 synthetic sessions, scored by the real engine)
@@ -39,7 +40,7 @@ skry hooks install --otel && skry otel serve   # optional: record Claude Code's 
 ## Features
 
 - **Session Capture** — git-based before/after snapshots and diffs of each agent session, recorded automatically through Claude Code and Cursor hooks (`skry hooks install`), by wrapping a command (`skry run`) or by watching the files (`skry watch`).
-- **Real Usage and Cost** — tokens, model and tool calls from Claude Code's transcripts, priced at Anthropic's published rates or taken from Claude Code's own OpenTelemetry cost (`skry otel serve`); every cost is labelled with where it came from, and an unknown cost stays unknown instead of being guessed.
+- **Real Usage and Cost** — tokens, model and tool calls from Claude Code's transcripts, priced at Anthropic's published rates or taken from Claude Code's own OpenTelemetry cost (`skry otel serve`); Codex rollouts, Gemini CLI chats and Aider's history (with Aider's own cost) through `skry run --agent`, or attached later with `skry ingest`; every cost is labelled with where it came from, and an unknown cost stays unknown instead of being guessed.
 - **Test · Type · Lint** — auto-detects and runs your project's own test, type-check, and lint commands (pytest, vitest, tsc, eslint, mypy, ruff) and parses the results.
 - **Deterministic Scoring** — a transparent, config-weighted 0–100 score; same inputs always yield the same number.
 - **Regression Attribution** — `O(log n)` git bisection pinpoints the exact commit that introduced a check regression.
