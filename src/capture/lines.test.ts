@@ -69,7 +69,8 @@ describe("readLines", () => {
       }),
       { numRuns: 100 }
     );
-  });
+    // 100 file writes: hosted Windows runners scan each one and take seconds.
+  }, 30_000);
 });
 
 describe("waitForQuiet", () => {
