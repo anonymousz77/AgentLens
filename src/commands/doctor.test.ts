@@ -6,7 +6,8 @@ import { openDatabase } from "../db/database";
 import { insertSession } from "../db/sessions";
 import { recordCaptureEvent } from "../capture/store";
 import { storeUsage } from "../capture/usage";
-import { collectDoctor, formatParseStats } from "./doctor";
+import { openOtelStore, storeTelemetry } from "../otel/store";
+import { collectDoctor, collectOtel, formatParseStats } from "./doctor";
 
 let repo: string;
 beforeEach(() => {
@@ -62,8 +63,20 @@ describe("skry doctor", () => {
       expect(r.parse).toMatchObject([{ session_id: unrunnable, source: "claude-code-transcript", stats }]);
       expect(r.log).toEqual(["2026-12-18T10:00:00.000Z worker 1234abcd transcript-missing"]);
       expect(formatParseStats(stats)).toBe("2 files, 1,200 lines, 3 malformed, 1 oversize, 40 outside the session; not used: ai-title 9, cost-state 4");
+      // The test setup points the data directory at an empty temporary one.
+      expect(r.otel).toBeNull();
     } finally {
       db.close();
     }
+  });
+
+  it("summarises the OTLP store when the receiver has run", () => {
+    const file = path.join(repo, "otel.db");
+    expect(collectOtel(file)).toBeNull();
+    const db = openOtelStore(file);
+    const tool = (key: string) => ({ kind: "tool_result" as const, sessionId: "s1", timeMs: 1, key, toolName: "Bash", success: true, durationMs: 5 });
+    storeTelemetry(db, [tool("a"), tool("b")], [], 1_766_000_000_000);
+    db.close();
+    expect(collectOtel(file)).toEqual({ file, events: 2, points: 0, sessions: 1, lastReceivedMs: 1_766_000_000_000 });
   });
 });

@@ -356,34 +356,69 @@ Throughput budget: ≥ 20 MB/s on one core (DESIGN §9), measured on a generated
 - **Setup.** `skry hooks install --otel` writes `CLAUDE_CODE_ENABLE_TELEMETRY=1`,
   `OTEL_LOGS_EXPORTER=otlp`, `OTEL_METRICS_EXPORTER=otlp`,
   `OTEL_EXPORTER_OTLP_PROTOCOL=http/json` and
-  `OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:14318` into local-scope
-  settings. It refuses, and says why, if any `OTEL_*` or
-  `CLAUDE_CODE_ENABLE_TELEMETRY` variable is already set in any settings file
-  Claude Code merges (user, including `$CLAUDE_CONFIG_DIR`, project and
-  local) or in the environment: Skry never redirects telemetry someone else
-  configured. Without `--otel`, `serve` prints the block to paste.
+  `OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:14318` (`--otel-port`
+  changes it) into the `env` block of the **user** settings
+  (`$CLAUDE_CONFIG_DIR/settings.json` or `~/.claude/settings.json`). An
+  earlier revision of this design said local-scope settings; Claude Code
+  2.1.282 and later ignore these variables in project and local settings
+  (apart from values that turn telemetry off), so user settings are the only
+  place a non-managed install can put them. The block then applies to every
+  Claude Code session of the user, which matches a per-user receiver; while
+  `serve` is not running, Claude Code's exports fail quietly. Install refuses,
+  naming each variable and where it is set but never its value, if any
+  `OTEL_*` or `CLAUDE_CODE_ENABLE_TELEMETRY` variable is already set in the
+  environment or in any settings file Claude Code merges (user, project,
+  local, and the file-based managed settings with their `managed-settings.d`
+  drop-ins), other than the values Skry itself wrote: Skry never redirects
+  telemetry someone else configured. MDM and server-managed policies cannot
+  be read from a file and are not checked. What was written is recorded in
+  `<Skry config dir>/otel-settings.json`; `skry hooks uninstall --otel`
+  removes exactly the keys that still hold Skry's values, and the `env` object
+  when that emptied it. Without `--otel`, `serve` prints the block to paste.
 - **Requests.** `POST /v1/logs` and `POST /v1/metrics` with
   `Content-Type: application/json` only; protobuf gets `415` with the variable
   to set. `Host` must be `127.0.0.1:<port>` or `localhost:<port>` (DNS
-  rebinding); no CORS headers; body limit 4 MiB (`413`); `400` on bad JSON.
+  rebinding); a request with an `Origin` header is refused (`403`); no CORS
+  headers; body limit 4 MiB (`413`), also after gzip decompression; `400` on
+  bad JSON. The response is `{}` (full success), also when every record was
+  dropped.
+- **Format.** Checked against Claude Code's monitoring documentation
+  (December 2026, Claude Code 2.1.351): events carry the short name in the
+  `event.name` attribute (`api_request`) and are documented as
+  `claude_code.api_request`; the reader also accepts the name in the
+  record's `eventName` field or body. Numbers arrive as strings or as OTLP
+  numbers. Metrics are delta sums by default
+  (`OTEL_EXPORTER_OTLP_METRICS_TEMPORALITY_PREFERENCE`); cumulative series
+  are also read.
 - **What is kept.** Log records `claude_code.api_request` (`model`,
-  `cost_usd`, `duration_ms`, `input_tokens`, `output_tokens`,
-  `cache_read_tokens`, `cache_creation_tokens`, `request_id`) and
-  `claude_code.tool_result` (tool name, success, duration), keyed by the
-  `session.id` attribute. Every other event, including
-  `claude_code.user_prompt`, is dropped unread. From metrics, the
+  `cost_usd_micros`, else `cost_usd`, `duration_ms`, `input_tokens`,
+  `output_tokens`, `cache_read_tokens`, `cache_creation_tokens`,
+  `request_id`) and `claude_code.tool_result` (`tool_name`, `success`,
+  `duration_ms`), keyed by the `session.id` attribute, each value checked
+  against a strict pattern. Every other event, including
+  `claude_code.user_prompt`, and every other attribute (prompt, tool input,
+  error text, e-mail) are dropped unread. From metrics, the
   `claude_code.cost.usage` and `claude_code.token.usage` sums per
-  `session.id`.
-- **Store.** Telemetry is per machine, not per repository: rows go to a
-  per-user database in Skry's data directory, keyed by `session.id`, deleted
-  after 30 days. The worker reads the rows for its agent session id and
-  window into an `AgentUsage` with `source = 'claude-code-otel'`.
+  `session.id`. Retried exports are de-duplicated by request id (else client
+  request id, else event sequence) and tool use id.
+- **Store.** Telemetry is per machine, not per repository: rows go to
+  `otel.db` in Skry's per-user data directory (`SKRY_DATA_DIR`, else
+  `%LOCALAPPDATA%\skry`, `~/Library/Application Support/skry` or
+  `$XDG_DATA_HOME/skry`), keyed by `session.id`, deleted after 30 days. The
+  worker reads the rows for its agent session id and window into an
+  `AgentUsage` with `source = 'claude-code-otel'`. Claude Code exports events
+  every 5 s, so when the store already has events for the session but not all
+  of the transcript's requests, the worker polls it for up to 7 s.
 - **Coverage.** The receiver sees only requests made while it ran. OTLP cost
   counts as complete when every request id the transcript lists for the
   window has an `api_request` event. If the transcript carries no request ids,
-  the check compares the number of responses per model instead. Metric sums
-  carry no request ids; they are used only for a session with no transcript
-  and no events.
+  the check compares the number of responses per model instead. Without a
+  readable transcript there is nothing to compare with, and the events are
+  used as they are. Metric sums carry no request ids; they are used only for
+  a session with no readable transcript and no events. A delta point counts
+  in the one window its interval ends in, so adjacent turns never both count
+  it; a point that starts inside the window and ends after it leaves the
+  window's sums short, and the cost is then not taken as complete.
 
 ### 7.2 Codex CLI, Gemini CLI and Aider (`skry run --agent <name>`)
 
@@ -548,7 +583,7 @@ Made in the pull request that landed this design.
 - **DESIGN §15:** turn granularity is no longer an open risk; OTLP coverage
   and the transcript's reported cost are.
 - **ADR-0004:** `hooks install --otel` also writes OTLP variables into the
-  `env` block of local-scope settings (recorded and restored exactly; no
+  `env` block of user settings (§7.1; recorded and removed exactly; no
   backup file); the cost order is the one in §9; readers ship with generated
   fixtures.
 - `skry adapter claude-code` (a manual `Stop`-hook recipe) is removed in

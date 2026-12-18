@@ -7,6 +7,7 @@ import fs from "node:fs";
 import path from "node:path";
 import pc from "picocolors";
 import { unenrol } from "../capture/enrolment";
+import { installOtel, otelStatus, uninstallOtel, type OtelInstallResult, type OtelUninstallResult } from "../otel/settings";
 import type { HookAgent } from "../capture/hookInput";
 import {
   hooksStatus,
@@ -21,7 +22,16 @@ export interface HooksCommandOptions {
   scope?: string;
   granularity?: string;
   replaceLegacy?: boolean;
+  /** Also point Claude Code's telemetry at `skry otel serve` (user settings). */
+  otel?: boolean;
+  otelPort?: string;
   json?: boolean;
+}
+
+function parseOtelPort(v: string | undefined): number | undefined {
+  if (v === undefined) return undefined;
+  if (!/^\d{1,5}$/.test(v) || Number(v) < 1 || Number(v) > 65535) throw new Error(`--otel-port must be a number from 1 to 65535, not ${v}`);
+  return Number(v);
 }
 
 function repoRootOf(cwd: string): string {
@@ -84,10 +94,15 @@ export function runHooksInstall(cwd: string, opts: HooksCommandOptions): void {
   const repoRoot = repoRootOf(cwd);
   const agent = parseAgent(opts.agent);
   const scope = parseScope(opts.scope, agent);
-  const result = installHooks({ repoRoot }, { agent, scope, granularity: parseGranularity(opts.granularity), replaceLegacy: opts.replaceLegacy });
+  const granularity = parseGranularity(opts.granularity);
+  const otelPort = parseOtelPort(opts.otelPort);
+  if (opts.otel && agent !== "claude-code") throw new Error("--otel is for Claude Code; Cursor has no telemetry export");
+  // Telemetry first: when it refuses, nothing has been written.
+  const otel: OtelInstallResult | null = opts.otel ? installOtel({ repoRoot }, otelPort) : null;
+  const result = installHooks({ repoRoot }, { agent, scope, granularity, replaceLegacy: opts.replaceLegacy });
   const excluded = agent === "claude-code" && scope === "local" ? excludeLocalSettings(repoRoot) : false;
   if (opts.json) {
-    console.log(JSON.stringify({ ...result, excludedFromGit: excluded }, null, 2));
+    console.log(JSON.stringify({ ...result, excludedFromGit: excluded, otel }, null, 2));
     return;
   }
   console.log(
@@ -110,6 +125,15 @@ export function runHooksInstall(cwd: string, opts: HooksCommandOptions): void {
     );
   }
   if (result.legacyRemoved > 0) console.log(pc.dim(`  removed ${result.legacyRemoved} older \`skry session end\` hook(s)`));
+  if (otel !== null) {
+    console.log(
+      pc.green(pc.bold(otel.changed ? "\n✓ Telemetry export set up" : "\n✓ Telemetry export already set up")) +
+        `\n  ${pc.dim("file:")}     ${pc.cyan(otel.file)}` +
+        `\n  ${pc.dim("endpoint:")} ${otel.endpoint}` +
+        `\n  Claude Code reads these variables only from user settings, so every Claude Code session on this machine` +
+        `\n  exports to that address. Run ${pc.bold("skry otel serve")} while you work; without it the exports fail quietly.`
+    );
+  }
   if (scope === "user") console.log(pc.dim(`  this repository is enrolled; user-scope hooks do nothing in repositories that are not`));
   if (result.granularity === null) {
     console.log(pc.yellow(`\n! This repository is not initialised. Run ${pc.bold("skry init")} so the hooks have somewhere to record.`));
@@ -121,8 +145,9 @@ export function runHooksUninstall(cwd: string, opts: HooksCommandOptions): void 
   const agent = parseAgent(opts.agent);
   const scope = parseScope(opts.scope, agent);
   const result = uninstallHooks({ repoRoot }, agent, scope);
+  const otel: OtelUninstallResult | null = opts.otel ? uninstallOtel({ repoRoot }) : null;
   if (opts.json) {
-    console.log(JSON.stringify(result, null, 2));
+    console.log(JSON.stringify({ ...result, otel }, null, 2));
     return;
   }
   console.log(
@@ -131,6 +156,13 @@ export function runHooksUninstall(cwd: string, opts: HooksCommandOptions): void 
       : pc.dim(`No Skry hooks in ${result.file}`)
   );
   if (result.unenrolled) console.log(pc.dim("  this repository is no longer enrolled"));
+  if (otel !== null) {
+    console.log(
+      otel.removed > 0
+        ? pc.green(pc.bold(`✓ Removed ${otel.removed} telemetry variable${otel.removed === 1 ? "" : "s"}`)) + `\n  ${pc.dim("file:")} ${pc.cyan(otel.file ?? "")}`
+        : pc.dim("No telemetry variables written by Skry")
+    );
+  }
 }
 
 export function runHooksUnenrol(cwd: string, opts: HooksCommandOptions): void {
@@ -140,9 +172,11 @@ export function runHooksUnenrol(cwd: string, opts: HooksCommandOptions): void {
 }
 
 export function runHooksStatus(cwd: string, opts: HooksCommandOptions): void {
-  const status = hooksStatus({ repoRoot: repoRootOf(cwd) });
+  const repoRoot = repoRootOf(cwd);
+  const status = hooksStatus({ repoRoot });
+  const otel = otelStatus({ repoRoot });
   if (opts.json) {
-    console.log(JSON.stringify(status, null, 2));
+    console.log(JSON.stringify({ ...status, otel }, null, 2));
     return;
   }
   console.log(pc.bold("Skry hooks") + `  ${pc.dim(status.repoRoot)}`);
@@ -163,5 +197,6 @@ export function runHooksStatus(cwd: string, opts: HooksCommandOptions): void {
       console.log(pc.yellow(`  ${"".padEnd(20)} user-scope hooks are installed but this repository is not enrolled`));
     }
   }
+  console.log(`  ${"claude-code otel".padEnd(20)} ${otel.endpoint !== null ? `exports to ${otel.endpoint} (${otel.file})` : pc.dim("not set up (skry hooks install --otel)")}`);
   for (const w of status.warnings) console.log(pc.yellow(`! ${w}`));
 }

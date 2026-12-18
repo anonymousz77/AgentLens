@@ -197,6 +197,8 @@ hooksCmd
   .option("--scope <scope>", "local (this repository, this machine), project (committed) or user (every enrolled repository)")
   .option("--granularity <mode>", "one Skry session per agent session or per turn (session | turn)")
   .option("--replace-legacy", "remove the older `skry session end` hook from `skry adapter claude-code`", false)
+  .option("--otel", "also send Claude Code's telemetry to `skry otel serve` (written to user settings)", false)
+  .option("--otel-port <port>", "port of `skry otel serve` (default 14318)")
   .option("--json", "output machine-readable JSON", false)
   .action(hookAction(runHooksInstall));
 
@@ -205,6 +207,7 @@ hooksCmd
   .description("remove Skry's hooks; everything else in the settings file stays")
   .option("--agent <agent>", "claude-code or cursor", "claude-code")
   .option("--scope <scope>", "local, project or user")
+  .option("--otel", "also remove the telemetry variables `--otel` wrote", false)
   .option("--json", "output machine-readable JSON", false)
   .action(hookAction(runHooksUninstall));
 
@@ -219,6 +222,22 @@ hooksCmd
   .description("stop user-scope hooks from recording in this repository")
   .option("--json", "output machine-readable JSON", false)
   .action(hookAction(runHooksUnenrol));
+
+const otelCmd = program.command("otel").description("receive Claude Code's OpenTelemetry events for reported cost");
+
+otelCmd
+  .command("serve")
+  .description("run a local OTLP/HTTP JSON receiver on 127.0.0.1 (foreground)")
+  .option("--port <port>", "port to listen on (default 14318)")
+  .action(async (opts: { port?: string }) => {
+    try {
+      const { runOtelServe } = await import("./commands/otel");
+      await runOtelServe(opts);
+    } catch (err) {
+      console.error(pc.red("skry otel serve: " + (err instanceof Error ? err.message : String(err))));
+      process.exit(1);
+    }
+  });
 
 program
   .command("doctor")

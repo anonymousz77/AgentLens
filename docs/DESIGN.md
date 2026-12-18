@@ -85,8 +85,8 @@ Skry answers three questions for every agent session:
                         │                                                                            │
   Claude Code ──hooks──▶│  skry hook <event>  ──┐                                                     │
   (stdin JSON)          │                        │                                                    │
-  Claude Code ──OTLP───▶│  skry otel (127.0.0.1:4318) ─┐                                              │
-  (http/json|protobuf)  │                        │     │                                              │
+  Claude Code ──OTLP───▶│  skry otel (127.0.0.1:14318) ┐                                              │
+  (http/json)           │                        │     │                                              │
   ~/.claude/projects ──▶│  transcript reader ────┼─────┼──▶  Capture normaliser ──▶ SQLite (.skry/)  │
   ~/.codex/sessions  ──▶│  codex / gemini /      │     │          │                       ▲   │       │
   ~/.gemini/tmp      ──▶│  aider readers ────────┘     │          │                       │   │       │
@@ -230,7 +230,7 @@ interface AgentUsage {
 | Source | Location / transport | What it yields | Notes |
 |---|---|---|---|
 | Claude Code transcript | `~/.claude/projects/<cwd-slug>/<session_id>.jsonl` (+ `<id>/subagents/*.jsonl`) | per-request usage, model, tool_use / tool_result, timestamps | One API response is split across several lines that **repeat the same `message.id` and `usage`** — usage is de-duplicated by `message.id` or it is double-counted. Subagent transcripts are included. |
-| Claude Code OTLP | `POST /v1/logs`, `/v1/metrics` on `127.0.0.1:14318`, `http/json` only; a per-user store keyed by `session.id` | `api_request` (`cost_usd`, tokens, `request_id`) and `tool_result` events; `claude_code.cost.usage` / `token.usage` sums | Cost is Claude Code's own `cost_usd` (`costSource: "reported"`), used when the events cover every request of the window ([capture design](designs/capture.md) §7.1). |
+| Claude Code OTLP | `POST /v1/logs`, `/v1/metrics` on `127.0.0.1:14318`, `http/json` only; a per-user store keyed by `session.id` | `api_request` (`cost_usd_micros`/`cost_usd`, tokens, `request_id`) and `tool_result` events; `claude_code.cost.usage` / `token.usage` sums | Cost is Claude Code's own (`costSource: "reported"`), used when the events cover every request of the window ([capture design](designs/capture.md) §7.1). `skry hooks install --otel` writes the exporter variables into user settings, the only non-managed settings file Claude Code reads them from. |
 | Codex CLI | `~/.codex/sessions/YYYY/MM/DD/rollout-*.jsonl` | `token_count` events (`last_token_usage` deltas; `total_token_usage` is cumulative), `token_usage_record`, `function_call` / `custom_tool_call` / `local_shell_call` items, `turn_context.model` | Totals summed from per-response usage, never from repeated cumulative snapshots. |
 | Gemini CLI | `~/.gemini/tmp/<project_hash>/chats/session-*.jsonl` (legacy `.json`) | per-message `tokens {input, output, cached, thoughts, tool, total}`, `toolCalls[]`, `model` | JSONL is append-only: first line = metadata, later lines with the same message `id` replace earlier ones, `{"$set":…}` updates metadata, `{"$rewindTo": id}` truncates. |
 | Cursor | `.cursor/hooks.json` → `skry hook cursor <event>` | `sessionStart`/`sessionEnd` boundaries, `postToolUse`/`postToolUseFailure` tool name + duration | Cursor does not expose token usage locally; tokens/cost stay `null` (not estimated) and the UI says so. |

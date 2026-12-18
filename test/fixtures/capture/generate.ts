@@ -209,6 +209,10 @@ export interface TranscriptFixture {
   sessionId: string;
   window: { startMs: number; endMs: number };
   expected: AgentUsage;
+  /** The responses counted in the window, for generating matching OTLP events. */
+  counted: ResponseSpec[];
+  /** Tool calls of the counted responses that got a result, for OTLP `tool_result` events. */
+  toolResults: Array<{ name: string; id: string; at: number; durationMs: number; error: boolean }>;
 }
 
 interface FileBuild {
@@ -413,7 +417,11 @@ export function generateClaudeTranscript(root: string, opts: TranscriptFixtureOp
     requestIds: [...new Set(counted.map((c) => c.requestId).filter((x): x is string => x !== null))].sort(),
     responsesByModel,
   };
-  return { projectsDir, transcriptPath, sessionId, window, expected };
+  const toolResults = toolUses.flatMap(({ call, at }) => {
+    const res = results.get(call.id);
+    return res ? [{ name: call.name, id: call.id, at: res.at, durationMs: res.at - at, error: res.error }] : [];
+  });
+  return { projectsDir, transcriptPath, sessionId, window, expected, counted, toolResults };
 }
 
 /**
