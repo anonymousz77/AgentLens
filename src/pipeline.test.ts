@@ -240,3 +240,35 @@ describe("check result cache (ADR-0006)", () => {
     expect((await runChecks(repo, { cacheAt: s0 }))[0]?.cached).toBeUndefined();
   });
 });
+
+describe("skry run --agent aider", () => {
+  it("keeps Aider's history out of the diff and stores the run's reported cost", async () => {
+    const { trackAgent } = await import("./capture/agentRun");
+    const { getUsageRows } = await import("./capture/usage");
+    const { captureBaseline } = await import("./pipeline");
+    const history = path.join(repo, ".aider.chat.history.md");
+    fs.writeFileSync(history, "\n# aider chat started at 2026-12-17 09:00:00\n\n> Tokens: 1.0k sent, 10 received. Cost: $0.50 message, $0.50 session.  \n");
+    const db = openDatabase(repo);
+    try {
+      const tracking = trackAgent("aider", { repoRoot: repo, cwd: repo, argv: ["aider", "--yes"], env: {} });
+      const handle = await captureBaseline(repo, db, { agentName: "aider", exclude: tracking.exclude });
+      await tracking.start();
+      fs.writeFileSync(path.join(repo, "a.txt"), "1\n2\n");
+      fs.appendFileSync(history, "\n# aider chat started at 2026-12-18 09:00:00\n\n> Main model: gpt-5.5 with diff edit format  \n> Tokens: 2.5k sent, 300 received. Cost: $0.02 message, $0.02 session.  \n");
+      fs.writeFileSync(path.join(repo, ".aider.input.history"), "# 2026-12-18\n+fix it\n");
+      fs.mkdirSync(path.join(repo, ".aider.tags.cache.v4"));
+      fs.writeFileSync(path.join(repo, ".aider.tags.cache.v4", "cache.db"), "x");
+      const result = await finalizeSession(repo, db, handle, undefined, {
+        finalChecks: async () => [],
+        exclude: tracking.exclude,
+        usage: async (span) => ({ rows: await tracking.collect(span), agentIdentified: true }),
+      });
+      expect(result.filesChanged).toBe(1);
+      expect(result.cost_source).toBe("reported");
+      expect(result.cost_usd).toBe(0.02);
+      expect(getUsageRows(db, handle.sessionId)).toMatchObject([{ source: "aider", model: "gpt-5.5", input_tokens: 2500, output_tokens: 300 }]);
+    } finally {
+      db.close();
+    }
+  });
+});
