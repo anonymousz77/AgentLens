@@ -99,8 +99,10 @@ function env(extra: Record<string, string> = {}): NodeJS.ProcessEnv {
 
 const noSleep = { sleep: () => Promise.resolve(), random: () => 0.5 };
 
-function addSession(id: string, opts: { score?: number; ended?: boolean; task?: string | null; startedAt?: string } = {}) {
-  const db = openDatabase(repo);
+type SessionOpts = { score?: number; ended?: boolean; task?: string | null; startedAt?: string };
+
+function addSession(id: string, opts: SessionOpts = {}, shared?: ReturnType<typeof openDatabase>) {
+  const db = shared ?? openDatabase(repo);
   try {
     db.prepare(
       "INSERT INTO sessions (id, repo_path, agent_name, started_at, ended_at, score, tokens, cost_usd, cost_estimated, notes, task) " +
@@ -126,7 +128,7 @@ function addSession(id: string, opts: { score?: number; ended?: boolean; task?: 
       "INSERT INTO regressions (id, session_id, description, file, hunk, severity) VALUES (?, ?, ?, ?, ?, 'high')"
     ).run(`${id}-r`, id, "1 test regressed (were passing, now failing)", "src/auth.ts", "@@ -1,3 +1,4 @@ secret()");
   } finally {
-    db.close();
+    if (!shared) db.close();
   }
 }
 
@@ -250,8 +252,14 @@ describe("skry push", () => {
     expect(report.batches).toHaveLength(1);
   });
 
-  it("splits into batches of at most 50, each with its own content-derived key", async () => {
-    for (let i = 0; i < 120; i++) addSession(`b-${String(i).padStart(3, "0")}`);
+  it("splits into batches of at most 50, each with its own content-derived key", { timeout: 30_000 }, async () => {
+    // One connection for all 120 rows: opening the database runs the schema script each time.
+    const db = openDatabase(repo);
+    try {
+      for (let i = 0; i < 120; i++) addSession(`b-${String(i).padStart(3, "0")}`, {}, db);
+    } finally {
+      db.close();
+    }
     const report = await pushSessions(repo, { env: env(), ...noSleep });
     expect(report.accepted).toBe(120);
     expect(cloud.received.map((r) => (JSON.parse(r.body) as { sessions: unknown[] }).sessions.length)).toEqual([50, 50, 20]);
