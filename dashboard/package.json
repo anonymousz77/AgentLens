@@ -8,11 +8,14 @@
     "build": "tsc --noEmit && vite build",
     "build:demo": "tsc --noEmit && vite build --mode demo",
     "typecheck": "tsc --noEmit",
-    "build:deploy": "npm run build:demo && npm run build --prefix ../site && node scripts/assemble-deploy.mjs"
+    "build:deploy": "npm run build:demo && npm run build --prefix ../site && node scripts/assemble-deploy.mjs",
+    "build:cloud": "tsc --noEmit && vite build --mode cloud"
   },
   "dependencies": {
     "@fontsource-variable/martian-mono": "^5.3.1",
     "@fontsource-variable/saira": "^5.3.1",
+    "@sentry/react": "^11.28.0",
+    "@supabase/supabase-js": "^2.120.1",
     "react": "^18.3.0",
     "react-dom": "^18.3.0",
     "react-router-dom": "^7.18.8",
