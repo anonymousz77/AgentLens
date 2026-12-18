@@ -121,3 +121,34 @@ TOTAL                     65      7    89%
     expect(r.failed).toBe(0);
   });
 });
+
+describe("pytest parser: line handling", () => {
+  it("uses the last summary line and handles CRLF output", () => {
+    const out = "3 failed in 1.0s\r\nrerun\r\n1 failed, 2 passed in 2.5s\r\n";
+    expect(parse(out, 1)).toMatchObject({ passed: 2, failed: 1, total: 3 });
+  });
+
+  it("ignores a stray 'N passed' that is not a summary", () => {
+    expect(parse("5 passed through the gate\n", 0)).toMatchObject({ total: 0 });
+  });
+
+  it("strips colour codes with several parameters", () => {
+    expect(parse("\x1b[1;32m4 passed\x1b[0m\x1b[32m in 0.5s\x1b[0m", 0)).toMatchObject({ passed: 4, total: 4 });
+  });
+
+  it("reads TOTAL only at the start of a line", () => {
+    expect(parse("1 passed in 0.1s\nNOT TOTAL 10 5 50%\n", 0).coverage_pct).toBeNull();
+    expect(parse("1 passed in 0.1s\nTOTAL 10 5 50.5%\n", 0).coverage_pct).toBe(50.5);
+  });
+
+  it("counts multi-digit outcomes", () => {
+    expect(parse("12 passed in 0.1s", 0).passed).toBe(12);
+  });
+});
+
+describe("pytest parser: LF output", () => {
+  it("uses the last summary line, not the first count anywhere", () => {
+    const out = "3 failed in 1.0s\nrerun\n1 failed, 2 passed in 2.5s\n";
+    expect(parse(out, 1)).toMatchObject({ passed: 2, failed: 1, total: 3 });
+  });
+});

@@ -56,3 +56,38 @@ All files             |   82.50 |    75.00 |   90.00 |   82.50 |
     expect(r.coverage_pct).toBeCloseTo(82.5);
   });
 });
+
+describe("vitest parser: real output shapes", () => {
+  it("reads failures listed before passes, as vitest prints them", () => {
+    const r = parse(" Test Files  1 failed (1)\n      Tests  1 failed | 1 passed (2)\n", 1);
+    expect(r).toMatchObject({ passed: 1, failed: 1, total: 2 });
+  });
+
+  it("reads a run where every test failed", () => {
+    expect(parse("      Tests  3 failed (3)\n", 1)).toMatchObject({ passed: 0, failed: 3, total: 3 });
+  });
+
+  it("counts skipped and todo tests in the total only", () => {
+    const r = parse("      Tests  1 failed | 1 passed | 1 skipped | 1 todo (4)\n", 1);
+    expect(r).toMatchObject({ passed: 1, failed: 1, total: 4 });
+  });
+
+  it("ignores the Test Files line", () => {
+    expect(parse(" Test Files  2 passed (2)\n", 0)).toMatchObject({ total: 0 });
+  });
+});
+
+describe("vitest parser: anchoring", () => {
+  it("only reads a Tests line that starts the line", () => {
+    expect(parse("not Tests  9 passed (9)", 0).total).toBe(0);
+  });
+
+  it("does not take a coverage row from the middle of a word", () => {
+    expect(parse("Tests  1 passed (1)\nAll files | abc", 0).coverage_pct).toBeNull();
+    expect(parse("Tests  1 passed (1)\nAll files | 91.25 | 3", 0).coverage_pct).toBe(91.25);
+  });
+
+  it("accepts tab-separated and spaced pipes", () => {
+    expect(parse("\tTests\t2 failed|3 passed\t(5)", 1)).toMatchObject({ passed: 3, failed: 2, total: 5 });
+  });
+});

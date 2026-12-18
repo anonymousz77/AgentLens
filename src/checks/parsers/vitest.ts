@@ -6,25 +6,23 @@ const ANSI_RE = /\x1b\[[0-9;]*m/g;
 
 export function parse(output: string, exitCode: number): ParseResult {
   const plain = output.replace(ANSI_RE, "");
-  // Match: "Tests  5 passed (5)" or "Tests  3 passed | 2 failed (5)"
-  const summaryRe = /Tests\s+(\d+)\s+passed(?:\s*\|\s*(\d+)\s+failed)?\s*\((\d+)\)/;
-  const m = plain.match(summaryRe);
-
-  let passed: number;
-  let failed: number;
-  let total: number;
-
-  if (m) {
-    passed = parseInt(m[1]!, 10);
-    failed = m[2] !== undefined ? parseInt(m[2], 10) : 0;
-    total = parseInt(m[3]!, 10);
-  } else {
-    // No summary found
+  // The "Tests" line lists outcomes by name in vitest's own order, e.g.
+  // "Tests  1 failed | 4 passed | 1 skipped | 1 todo (7)" or "Tests  5 passed (5)".
+  // Read each count by name rather than by position.
+  const m = plain.match(/^[ \t]*Tests[ \t]+(\d+ [a-z]+(?:[ \t]*\|[ \t]*\d+ [a-z]+)*)[ \t]*\((\d+)\)/m);
+  if (!m) {
     if (exitCode === 0) {
       return { passed: 0, failed: 0, total: 0, coverage_pct: null };
     }
     return { passed: 0, failed: 1, total: 1, coverage_pct: null };
   }
+  const outcome = (name: string): number => {
+    const o = m[1]!.match(new RegExp(`(\\d+) ${name}\\b`));
+    return o ? parseInt(o[1]!, 10) : 0;
+  };
+  const passed = outcome("passed");
+  const failed = outcome("failed");
+  const total = parseInt(m[2]!, 10);
 
   const coverage_pct = parseCoverage(plain);
   return { passed, failed, total, coverage_pct };
