@@ -28,3 +28,13 @@ src/foo.ts(12,3): error TS2345: Argument of type 'number' is not assignable to p
     expect(r.failed).toBe(7);
   });
 });
+
+describe("tsc parser: crashes", () => {
+  it("treats a non-zero exit without diagnostics as one failure", () => {
+    expect(parse("npm error code ENOENT", 1)).toMatchObject({ failed: 1, total: 1 });
+  });
+
+  it("keeps the diagnostic count when diagnostics exist", () => {
+    expect(parse("a.ts(1,1): error TS2322: bad\nb.ts(1,1): error TS2322: bad", 2).failed).toBe(2);
+  });
+});

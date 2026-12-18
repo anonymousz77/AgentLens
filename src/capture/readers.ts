@@ -30,6 +30,11 @@ export interface ReaderDeps {
 export const OTEL_WAIT_MAX_MS = 7000;
 const OTEL_POLL_MS = 500;
 
+function errorCode(err: unknown): string {
+  const code = typeof err === "object" && err !== null ? (err as { code?: unknown }).code : undefined;
+  return typeof code === "string" && /^[A-Z0-9_]{1,32}$/.test(code) ? code : "error";
+}
+
 export function sessionWindow(row: Pick<HookSessionRow, "started_at" | "ended_at">): { startMs: number; endMs: number } {
   const startMs = Date.parse(row.started_at);
   const endMs = row.ended_at === null ? Number.POSITIVE_INFINITY : Date.parse(row.ended_at);
@@ -44,16 +49,28 @@ export async function collectHookUsage(repoRoot: string, row: HookSessionRow, de
     if ("rejected" in found) {
       logHook(repoRoot, `worker ${row.id.slice(0, 8)} transcript-${found.rejected}`);
     } else {
-      await (deps.quiet ?? ((files: readonly string[]) => waitForQuiet(files)))(found.files);
-      const usage = await readClaudeTranscript(found.files, sessionWindow(row), row.agent_session_id);
-      if (usage.parseStats?.failed) logHook(repoRoot, `worker ${row.id.slice(0, 8)} transcript-parse-failed`);
-      out.push(usage);
-      transcript = usage;
+      try {
+        await (deps.quiet ?? ((files: readonly string[]) => waitForQuiet(files)))(found.files);
+        const usage = await readClaudeTranscript(found.files, sessionWindow(row), row.agent_session_id);
+        if (usage.parseStats?.failed) logHook(repoRoot, `worker ${row.id.slice(0, 8)} transcript-parse-failed`);
+        out.push(usage);
+        transcript = usage;
+      } catch (err) {
+        // A file deleted, renamed or locked between resolving and reading:
+        // the source is left out (every retry would fail the same way) and the
+        // session is still scored. Only the error code is logged, never a path.
+        logHook(repoRoot, `worker ${row.id.slice(0, 8)} transcript-read-failed ${errorCode(err)}`);
+      }
     }
   }
   if (row.capture_source === "claude-code" && row.agent_session_id !== null) {
-    const otel = await collectOtelUsage(row.agent_session_id, sessionWindow(row), transcript, deps);
-    if (otel !== null) out.push(otel);
+    try {
+      const otel = await collectOtelUsage(row.agent_session_id, sessionWindow(row), transcript, deps);
+      if (otel !== null) out.push(otel);
+    } catch (err) {
+      // A locked or damaged telemetry store: the source is left out, the session is still scored.
+      logHook(repoRoot, `worker ${row.id.slice(0, 8)} otel-read-failed ${errorCode(err)}`);
+    }
   }
   return out;
 }

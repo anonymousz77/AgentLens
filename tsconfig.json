@@ -16,6 +16,6 @@
     "noFallthroughCasesInSwitch": true,
     "skipLibCheck": true
   },
-  "include": ["src", "bench", "test", "tsup.config.ts", "vitest.config.ts"],
+  "include": ["src", "bench", "test", "e2e", "scripts", "tsup.config.ts", "vitest.config.ts", "vitest.mutation.config.ts", "playwright.config.ts"],
   "exclude": ["node_modules", "dist", "dashboard", "landing"]
 }

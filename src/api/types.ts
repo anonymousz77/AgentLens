@@ -1,6 +1,6 @@
 import type { Check, Diff, Regression, Session } from "../types";
 import type { BreakdownItem } from "../scoring/score";
-import type { ParseStats } from "../capture/usage";
+import type { ParseStats } from "../capture/usageTypes";
 
 /** Which rule of the capture design (§9) gave a session its cost. */
 export type CostSource = "reported" | "priced" | "manual" | "unknown" | "estimated";
