@@ -14,9 +14,11 @@ import { isInitialized, skryDir } from "../db/database";
 import { enrol, isEnrolled, unenrol } from "./enrolment";
 import { editJsonFile, readJsonDocument, serialise, withFileLock, writeAtomic } from "./settingsFile";
 import type { HookAgent } from "./hookInput";
+import { readGranularity, type Granularity } from "./granularity";
+
+export { readGranularity, type Granularity };
 
 export type InstallScope = "local" | "project" | "user";
-export type Granularity = "session" | "turn";
 
 export const CLAUDE_EVENTS = ["SessionStart", "UserPromptSubmit", "Stop", "StopFailure", "SessionEnd"] as const;
 export const CURSOR_EVENTS = ["sessionStart", "sessionEnd", "postToolUse", "postToolUseFailure"] as const;
@@ -232,15 +234,6 @@ export function installedEntries(settings: Record<string, unknown>, match: Pred 
 }
 
 const CONFIG_FILE = "config.json";
-
-export function readGranularity(repoRoot: string): Granularity {
-  try {
-    const doc = JSON.parse(fs.readFileSync(path.join(skryDir(repoRoot), CONFIG_FILE), "utf8")) as { hooks?: { granularity?: unknown } };
-    return doc.hooks?.granularity === "turn" ? "turn" : "session";
-  } catch {
-    return "session";
-  }
-}
 
 function writeGranularity(repoRoot: string, granularity: Granularity): void {
   const file = path.join(skryDir(repoRoot), CONFIG_FILE);

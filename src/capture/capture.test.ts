@@ -324,6 +324,97 @@ describe("hook entry", () => {
   });
 });
 
+describe("turn granularity", () => {
+  const input = (event: string, id = "sess-t"): HookInput => ({
+    agent: "claude-code",
+    event,
+    agentSessionId: id,
+    transcriptPath: null,
+    cwd: repo,
+    source: "startup",
+    reason: event === "SessionEnd" ? "logout" : null,
+    model: null,
+    workspaceRoots: [],
+    toolName: null,
+    durationMs: null,
+  });
+  const setTurn = () => {
+    withDb(() => undefined);
+    fs.writeFileSync(path.join(repo, ".skry", "config.json"), JSON.stringify({ hooks: { granularity: "turn" } }));
+  };
+  const rows = () =>
+    withDb((db) =>
+      all<{ turn_index: number; capture_state: string; ended_reason: string | null }>(
+        db,
+        "SELECT turn_index, capture_state, ended_reason FROM sessions ORDER BY turn_index"
+      )
+    );
+  const fire = (event: string, started: string[] = []) =>
+    handleHookEvent(input(event), "project", { startWorker: (root: string) => started.push(root) }).result;
+
+  it("opens a session per prompt and closes it at Stop; SessionStart only records", () => {
+    setTurn();
+    const started: string[] = [];
+    expect(fire("SessionStart", started)).toBe("recorded");
+    expect(fire("UserPromptSubmit", started)).toBe("opened-turn");
+    fs.writeFileSync(path.join(repo, "a.txt"), "2\n");
+    expect(fire("Stop", started)).toBe("closed");
+    expect(fire("UserPromptSubmit", started)).toBe("opened-turn");
+    fs.writeFileSync(path.join(repo, "b.txt"), "x\n");
+    expect(fire("StopFailure", started)).toBe("closed");
+    // SessionEnd after the last Stop has nothing to close and takes no snapshot.
+    expect(fire("SessionEnd", started)).toBe("none");
+    expect(rows()).toEqual([
+      { turn_index: 1, capture_state: "pending", ended_reason: "turn-end" },
+      { turn_index: 2, capture_state: "pending", ended_reason: "api-error" },
+    ]);
+    expect(started).toHaveLength(4);
+  });
+
+  it("deletes a turn that changed nothing", () => {
+    setTurn();
+    expect(fire("UserPromptSubmit")).toBe("opened-turn");
+    expect(fire("Stop")).toBe("discarded-unchanged");
+    expect(rows()).toEqual([]);
+  });
+
+  it("an interrupted turn (no Stop) ends at the next prompt and is still scored", () => {
+    setTurn();
+    expect(fire("UserPromptSubmit")).toBe("opened-turn");
+    fs.writeFileSync(path.join(repo, "a.txt"), "3\n");
+    expect(fire("UserPromptSubmit")).toBe("opened-turn");
+    expect(rows()).toEqual([
+      { turn_index: 1, capture_state: "pending", ended_reason: "interrupted" },
+      { turn_index: 2, capture_state: "open", ended_reason: null },
+    ]);
+  });
+
+  it("an interrupted turn that changed nothing is dropped, not scored", () => {
+    setTurn();
+    fire("UserPromptSubmit");
+    fire("UserPromptSubmit");
+    // Turn numbers count kept turns, so the dropped one frees its number.
+    expect(rows()).toEqual([{ turn_index: 1, capture_state: "open", ended_reason: null }]);
+  });
+
+  it("the worker stores nothing for a turn deleted while its baseline ran", async () => {
+    setTurn();
+    fire("UserPromptSubmit");
+    const id = withDb((db) => get<{ id: string }>(db, "SELECT id FROM sessions")!.id);
+    await drain(repo, {
+      checkAt: async () => {
+        // The agent's Stop lands mid-baseline with an unchanged tree.
+        expect(fire("Stop")).toBe("discarded-unchanged");
+        return [result("test", 1, 0)];
+      },
+    });
+    withDb((db) => {
+      expect(get(db, "SELECT 1 AS x FROM sessions WHERE id = ?", id)).toBeUndefined();
+      expect(all(db, "SELECT * FROM checks")).toEqual([]);
+    });
+  });
+});
+
 describe("skry hook as an agent runs it", () => {
   const entry = path.resolve(__dirname, "..", "index.ts");
   const tsx = path.resolve(__dirname, "..", "..", "node_modules", "tsx", "dist", "cli.mjs");

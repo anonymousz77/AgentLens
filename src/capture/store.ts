@@ -109,6 +109,7 @@ export function lastActivityMs(db: Db, row: Pick<HookSessionRow, "capture_source
 
 export type OpenOutcome =
   | { action: "kept"; sessionId: string }
+  | { action: "opened-turn"; sessionId: string; interrupted: string | null; turnIndex: number }
   | { action: "skipped-live-session" }
   | { action: "opened"; sessionId: string; abandoned: string[]; overlapped: boolean };
 
@@ -121,6 +122,13 @@ export interface OpenParams {
   s0Sha: string;
   headSha: string | null;
   now?: Date;
+  /**
+   * `turn` granularity: one session per prompt. An open turn of the same
+   * agent session was interrupted; it is closed at this snapshot. `sameTree`
+   * tells whether two snapshots hold the same tree (a turn that changed
+   * nothing is deleted instead of scored).
+   */
+  turn?: { sameTree: (a: string, b: string) => boolean };
 }
 
 function findOpen(db: Db, source: HookAgent, agentSessionId: string): HookSessionRow | undefined {
@@ -133,14 +141,34 @@ function findOpen(db: Db, source: HookAgent, agentSessionId: string): HookSessio
 }
 
 /**
- * Opens a hook session at `SessionStart` (§5.2, `session` granularity). The
- * snapshot `s0` is taken by the caller before this runs.
+ * Ends an open turn at `s1`: queued for scoring, or deleted when the turn
+ * changed nothing (§5.3). Returns whether a row is left to score.
+ */
+function endTurn(db: Db, row: HookSessionRow, s1Sha: string, endedAt: string, headSha: string | null, reason: string | null, sameTree: (a: string, b: string) => boolean): boolean {
+  if (row.s0_sha !== null && sameTree(row.s0_sha, s1Sha)) {
+    db.prepare("DELETE FROM sessions WHERE id = ?").run(row.id); // checks cascade
+    return false;
+  }
+  db.prepare(
+    "UPDATE sessions SET s1_sha = ?, ended_at = ?, git_head_sha = ?, ended_reason = ?, capture_state = 'pending' WHERE id = ?"
+  ).run(s1Sha, endedAt, headSha, reason, row.id);
+  return true;
+}
+
+/**
+ * Opens a hook session (§5.2): at `SessionStart` in `session` granularity, at
+ * `UserPromptSubmit` in `turn` granularity. The snapshot `s0` is taken by the
+ * caller before this runs.
  */
 export function openHookSession(db: Db, p: OpenParams): OpenOutcome {
   const now = p.now ?? new Date();
   return transaction(db, (): OpenOutcome => {
     const same = findOpen(db, p.source, p.agentSessionId);
-    if (same) return { action: "kept", sessionId: same.id };
+    let interrupted: string | null = null;
+    if (same && !p.turn) return { action: "kept", sessionId: same.id };
+    if (same && p.turn) {
+      if (endTurn(db, same, p.s0Sha, now.toISOString(), p.headSha, "interrupted", p.turn.sameTree)) interrupted = same.id;
+    }
     if (liveSessionOpen(db, p.dataDir)) return { action: "skipped-live-session" };
 
     const others = all<HookSessionRow>(db, `SELECT ${ROW_COLUMNS} FROM sessions WHERE capture_state = 'open'`);
@@ -159,11 +187,19 @@ export function openHookSession(db: Db, p: OpenParams): OpenOutcome {
       }
     }
 
+    const turnIndex = p.turn
+      ? (get<{ n: number | null }>(
+          db,
+          "SELECT MAX(turn_index) AS n FROM sessions WHERE capture_source = ? AND agent_session_id = ?",
+          p.source,
+          p.agentSessionId
+        )?.n ?? 0) + 1
+      : null;
     const id = crypto.randomUUID();
     db.prepare(
       "INSERT INTO sessions (id, repo_path, agent_name, started_at, git_base_sha, notes, task, " +
-        "capture_source, agent_session_id, capture_state, transcript_path, s0_sha, overlapped) " +
-        "VALUES (?, ?, ?, ?, ?, NULL, NULL, ?, ?, 'open', ?, ?, ?)"
+        "capture_source, agent_session_id, capture_state, transcript_path, s0_sha, overlapped, turn_index) " +
+        "VALUES (?, ?, ?, ?, ?, NULL, NULL, ?, ?, 'open', ?, ?, ?, ?)"
     ).run(
       id,
       p.repoRoot,
@@ -174,14 +210,17 @@ export function openHookSession(db: Db, p: OpenParams): OpenOutcome {
       p.agentSessionId,
       p.transcriptPath,
       p.s0Sha,
-      overlapped ? 1 : 0
+      overlapped ? 1 : 0,
+      turnIndex
     );
+    if (turnIndex !== null) return { action: "opened-turn", sessionId: id, interrupted, turnIndex };
     return { action: "opened", sessionId: id, abandoned, overlapped };
   });
 }
 
 export type CloseOutcome =
   | { action: "closed"; sessionId: string }
+  | { action: "discarded-unchanged" }
   | { action: "continuation"; sessionId: string }
   | { action: "none" };
 
@@ -194,6 +233,8 @@ export interface CloseParams {
   reason: string | null;
   transcriptPath: string | null;
   now?: Date;
+  /** `turn` granularity: a turn that changed nothing is deleted, and no continuation is opened. */
+  turn?: { sameTree: (a: string, b: string) => boolean };
 }
 
 /**
@@ -206,6 +247,13 @@ export function closeHookSession(db: Db, p: CloseParams): CloseOutcome {
   const now = (p.now ?? new Date()).toISOString();
   return transaction(db, (): CloseOutcome => {
     const open = findOpen(db, p.source, p.agentSessionId);
+    if (open && p.turn) {
+      return endTurn(db, open, p.s1Sha, now, p.headSha, p.reason, p.turn.sameTree)
+        ? { action: "closed", sessionId: open.id }
+        : { action: "discarded-unchanged" };
+    }
+    // Between turns (a Stop already closed the turn) there is nothing to close.
+    if (p.turn) return { action: "none" };
     if (open) {
       db.prepare(
         "UPDATE sessions SET s1_sha = ?, ended_at = ?, git_head_sha = ?, ended_reason = ?, capture_state = 'pending' WHERE id = ?"

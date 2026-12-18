@@ -17,6 +17,7 @@ import { snapshotWithHead } from "../git/snapshot";
 import { isEnrolled } from "./enrolment";
 import { HookInputError, parseHookInput, readLimited, type HookAgent, type HookInput } from "./hookInput";
 import { closeHookSession, openHookSession, recordCaptureEvent } from "./store";
+import { readGranularity, type Granularity } from "./granularity";
 import { logHook } from "./log";
 import { spawnWorker } from "./spawn";
 
@@ -24,9 +25,37 @@ export { logHook } from "./log";
 
 export type HookScope = "user" | "project" | "local";
 
-/** Events that open or close a session; the others are only recorded. */
-const OPENS: Record<HookAgent, readonly string[]> = { "claude-code": ["SessionStart"], cursor: ["sessionStart"] };
-const CLOSES: Record<HookAgent, readonly string[]> = { "claude-code": ["SessionEnd"], cursor: ["sessionEnd"] };
+/** Events that open or close a session, per granularity; the others are only recorded (§4.2). */
+const OPENS: Record<HookAgent, Record<Granularity, readonly string[]>> = {
+  "claude-code": { session: ["SessionStart"], turn: ["UserPromptSubmit"] },
+  cursor: { session: ["sessionStart"], turn: ["sessionStart"] },
+};
+const CLOSES: Record<HookAgent, Record<Granularity, readonly string[]>> = {
+  "claude-code": { session: ["SessionEnd"], turn: ["Stop", "StopFailure", "SessionEnd"] },
+  cursor: { session: ["sessionEnd"], turn: ["sessionEnd"] },
+};
+
+/** Whether two commits hold the same tree: one git process for both. */
+export function sameTree(repoRoot: string): (a: string, b: string) => boolean {
+  return (a, b) => {
+    const [ta, tb] = execFileSync("git", ["rev-parse", `${a}^{tree}`, `${b}^{tree}`], {
+      cwd: repoRoot,
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "ignore"],
+      windowsHide: true,
+    })
+      .trim()
+      .split(/\r?\n/);
+    return ta !== undefined && ta === tb;
+  };
+}
+
+function hasOpenSession(db: Db, agent: HookAgent, agentSessionId: string): boolean {
+  return (
+    get(db, "SELECT 1 AS x FROM sessions WHERE capture_source = ? AND agent_session_id = ? AND capture_state = 'open'", agent, agentSessionId) !==
+    undefined
+  );
+}
 
 export interface HookOutcome {
   /** What happened, for tests and the log: never input text. */
@@ -108,7 +137,10 @@ export function handleHookEvent(
   const startWorker = opts.startWorker ?? ((root: string) => spawnWorker(root));
   try {
     recordCaptureEvent(db, input.agent, input.agentSessionId, input.event);
-    if (OPENS[input.agent].includes(input.event)) {
+    // Cursor sessions are always session granularity (§4.2).
+    const granularity: Granularity = input.agent === "cursor" ? "session" : readGranularity(repoRoot);
+    const turn = granularity === "turn" ? { sameTree: sameTree(repoRoot) } : undefined;
+    if (OPENS[input.agent][granularity].includes(input.event)) {
       // The snapshot comes first: everything after it is one transaction.
       const snap = snapshotWithHead(repoRoot);
       const out = openHookSession(db, {
@@ -119,11 +151,14 @@ export function handleHookEvent(
         transcriptPath: input.transcriptPath,
         s0Sha: snap.sha,
         headSha: snap.head,
+        turn,
       });
-      if (out.action === "opened") startWorker(repoRoot);
+      if (out.action === "opened" || out.action === "opened-turn") startWorker(repoRoot);
       return { result: out.action, repoRoot };
     }
-    if (CLOSES[input.agent].includes(input.event)) {
+    if (CLOSES[input.agent][granularity].includes(input.event)) {
+      // Between turns, or a SessionEnd after the last Stop: no snapshot needed.
+      if (turn && !hasOpenSession(db, input.agent, input.agentSessionId)) return { result: "none", repoRoot };
       const snap = snapshotWithHead(repoRoot);
       const out = closeHookSession(db, {
         repoRoot,
@@ -131,10 +166,11 @@ export function handleHookEvent(
         agentSessionId: input.agentSessionId,
         s1Sha: snap.sha,
         headSha: snap.head,
-        reason: input.reason,
+        reason: input.event === "StopFailure" ? "api-error" : input.event === "Stop" ? "turn-end" : input.reason,
         transcriptPath: input.transcriptPath,
+        turn,
       });
-      if (out.action !== "none") startWorker(repoRoot);
+      if (out.action === "closed" || out.action === "continuation") startWorker(repoRoot);
       return { result: out.action, repoRoot };
     }
     return { result: "recorded", repoRoot };

@@ -7,7 +7,7 @@
  */
 import crypto from "node:crypto";
 import { openDatabase } from "../db/database";
-import { transaction, type Db } from "../db/driver";
+import { get, transaction, type Db } from "../db/driver";
 import { finalizeHookSession, runChecksAt, storeChecks, type PreCheckResult } from "../pipeline";
 import { logHook } from "./log";
 import {
@@ -109,11 +109,16 @@ async function processRow(
   if (row.s0_sha === null) throw new Error("hook session without s0");
   if (row.baseline_at === null) {
     const baseline = await checkAt(row.s0_sha);
-    transaction(db, () => {
+    const stored = transaction(db, () => {
+      // A turn that changed nothing is deleted at its Stop, possibly while
+      // its baseline ran: then there is nothing to store.
+      if (get(db, "SELECT 1 AS x FROM sessions WHERE id = ?", row.id) === undefined) return false;
       db.prepare("DELETE FROM checks WHERE session_id = ? AND phase = 'baseline'").run(row.id);
       storeChecks(db, row.id, baseline, "baseline");
       db.prepare("UPDATE sessions SET baseline_at = ? WHERE id = ?").run(now().toISOString(), row.id);
+      return true;
     });
+    if (!stored) return;
   }
   if (row.capture_state !== "pending") {
     // Baseline done; the attempt counter restarts for the final run.
