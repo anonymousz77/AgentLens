@@ -1,10 +1,14 @@
-import { describe, it, expect, afterEach } from "vitest";
+import { describe, it, expect, afterEach, vi } from "vitest";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { openDatabase } from "../db/database";
 import { insertSession, updateSession, updateSessionScore, updateSessionCost } from "../db/sessions";
 import { runCompare } from "./run";
+
+// Each test creates several databases; on hosted Windows runners that alone
+// can exceed the default 5 s.
+vi.setConfig({ testTimeout: 30_000 });
 
 // ---------------------------------------------------------------------------
 // Temp repo management
