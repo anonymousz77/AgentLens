@@ -12,6 +12,7 @@ import { isInitialized, openDatabase } from "../db/database";
 import { all, type Db } from "../db/driver";
 import { SKRY_DIR } from "../db/paths";
 import { parseStoredStats, type ParseStats } from "../capture/usage";
+import { openOtelStoreReadOnly, otelStorePath, storeSummary, type StoreSummary } from "../otel/store";
 
 export interface DoctorReport {
   lastEvents: Array<{ source: string; event: string; at: string }>;
@@ -21,6 +22,19 @@ export interface DoctorReport {
   parse: Array<{ session_id: string; started_at: string; source: string; agent_session_id: string; stats: ParseStats }>;
   /** Last lines of `.skry/logs/hooks.log`: error codes, never input text. */
   log: string[];
+  /** The per-user OTLP store of `skry otel serve`; null when the receiver never ran. */
+  otel: (StoreSummary & { file: string }) | null;
+}
+
+/** What `skry otel serve` has stored on this machine, for every repository. */
+export function collectOtel(file: string = otelStorePath()): DoctorReport["otel"] {
+  const db = openOtelStoreReadOnly(file);
+  if (db === null) return null;
+  try {
+    return { file, ...storeSummary(db) };
+  } finally {
+    db.close();
+  }
 }
 
 const PARSE_ROWS = 10;
@@ -75,6 +89,7 @@ export function collectDoctor(db: Db, repoRoot: string): DoctorReport {
     unrunnable,
     parse,
     log,
+    otel: collectOtel(),
   };
 }
 
@@ -134,6 +149,14 @@ export function runDoctor(cwd: string, opts: { json?: boolean } = {}): void {
     const status = p.stats.failed ? pc.red("FAILED: more than half the lines were malformed") : pc.green("ok");
     console.log(`  #${short(p.session_id)} ${p.source} ${status}`);
     console.log(pc.dim(`    ${formatParseStats(p.stats)}`));
+  }
+
+  console.log(pc.bold("\nClaude Code telemetry (skry otel serve)"));
+  if (report.otel === null) console.log(pc.dim("  no telemetry received on this machine"));
+  else {
+    const last = report.otel.lastReceivedMs === null ? "never" : new Date(report.otel.lastReceivedMs).toISOString();
+    console.log(`  ${report.otel.events.toLocaleString("en-US")} events from ${report.otel.sessions} agent sessions, ${report.otel.points.toLocaleString("en-US")} metric points; last received ${last}`);
+    console.log(pc.dim(`  ${report.otel.file}`));
   }
 
   if (report.log.length > 0) {
