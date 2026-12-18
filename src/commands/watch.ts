@@ -1,6 +1,7 @@
 import path from "node:path";
 import { watch as watchFs } from "chokidar";
 import pc from "picocolors";
+import { formatCostLine } from "../cost/format";
 import { isInitialized, openDatabase } from "../db/database";
 import { cancelRunningChecks } from "../checks/exec";
 import { assertGitRepo, currentHead, takeSnapshot } from "../git/snapshot";
@@ -135,7 +136,7 @@ export async function runWatch(cwd: string, opts: WatchOptions = {}): Promise<vo
               snapshot: end,
               finalChecks: (s1Sha) => checksFor(s1Sha, mark),
             });
-            const costStr = `${result.cost_estimated ? "est. " : ""}$${result.cost_usd.toFixed(4)}`;
+            const costStr = formatCostLine(result);
             const diffStr = `${result.filesChanged} ${result.filesChanged === 1 ? "file" : "files"} changed`;
             console.log(
               pc.green("◼") + ` scored ${pc.bold(String(result.score))}/100` + pc.dim(` · ${diffStr} · ${costStr}`)
