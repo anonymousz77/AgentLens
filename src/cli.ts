@@ -170,7 +170,7 @@ ciCmd
 program
   .command("run")
   .description("wrap a CLI agent command and auto-record the session (baseline → run → finalize)")
-  .requiredOption("--agent <name>", "agent name (e.g. aider, claude-code)")
+  .requiredOption("--agent <name>", "agent name; codex, gemini and aider usage is read from their own records")
   .option("--task <description>", "task description for this session")
   .option("--tokens-in <n>", "actual input token count — overrides diff-based cost estimate", parseInt)
   .option("--tokens-out <n>", "actual output token count — overrides diff-based cost estimate", parseInt)
@@ -240,6 +240,19 @@ otelCmd
   });
 
 program
+  .command("ingest <agent>")
+  .description("attach a Codex, Gemini CLI or Aider session's usage to a Skry session (backfill)")
+  .requiredOption("--session <id>", "Skry session id (or a unique prefix)")
+  .option("--agent-session <id>", "which agent session to attach, when several are found")
+  .option("--dry-run", "list the agent sessions found and what would change; write nothing", false)
+  .option("--json", "output machine-readable JSON", false)
+  .argument("[file]", "a rollout, chat or history file (default: the agent's files for this repository)")
+  .action(async (agent: string, file: string | undefined, opts: { session: string; agentSession?: string; dryRun?: boolean; json?: boolean }) => {
+    const { runIngest } = await import("./commands/ingest");
+    await runIngest(process.cwd(), agent, { ...opts, file });
+  });
+
+program
   .command("doctor")
   .description("show how session capture is doing: last hook events, failed captures and parse statistics")
   .option("--json", "output machine-readable JSON", false)
@@ -249,7 +262,7 @@ program
 
 program
   .command("adapter <tool>")
-  .description("print integration recipe for a supported agent tool (aider, claude-code)")
+  .description("print integration recipe for a supported agent tool (aider, claude-code, codex, gemini)")
   .action((tool: string) => {
     runAdapter(process.cwd(), tool);
   });

@@ -1,5 +1,6 @@
 import { spawn } from "node:child_process";
 import pc from "picocolors";
+import { readableAgent, trackAgent } from "../capture/agentRun";
 import { formatCostLine } from "../cost/format";
 import { isInitialized, openDatabase } from "../db/database";
 import { assertGitRepo } from "../git/snapshot";
@@ -27,6 +28,9 @@ export async function runAgentRun(cwd: string, command: string[], opts: RunOptio
   }
 
   const db = openDatabase(cwd);
+  // Codex, Gemini CLI and Aider: record their session files now, read what the run added at the end.
+  const readable = readableAgent(opts.agent);
+  const tracking = readable === null ? null : trackAgent(readable, { repoRoot: cwd, cwd, argv: command });
 
   console.log(pc.dim("  capturing baseline..."));
   const handle = await captureBaseline(cwd, db, {
@@ -34,7 +38,9 @@ export async function runAgentRun(cwd: string, command: string[], opts: RunOptio
     task: opts.task ?? null,
     notes: null,
     livePid: process.pid,
+    exclude: tracking?.exclude,
   });
+  await tracking?.start();
 
   console.log(
     pc.dim(`  session #${handle.sessionId.slice(0, 8)} started — running: ${command.join(" ")}`)
@@ -55,7 +61,12 @@ export async function runAgentRun(cwd: string, command: string[], opts: RunOptio
 
     console.log(pc.dim("\n  finalizing session..."));
     try {
-      const result = await finalizeSession(cwd, db, handle, costOverride, { signal: finalizeAbort.signal });
+      const result = await finalizeSession(cwd, db, handle, costOverride, {
+        signal: finalizeAbort.signal,
+        exclude: tracking?.exclude,
+        // An agent record that cannot be read leaves usage out; the session is still finalised.
+        usage: tracking === null ? undefined : async (span) => ({ rows: await tracking.collect(span).catch(() => []), agentIdentified: true }),
+      });
       db.close();
 
       const sid = pc.cyan("#" + handle.sessionId.slice(0, 8));
