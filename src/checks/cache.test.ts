@@ -133,10 +133,18 @@ describe("toolchainFingerprint", () => {
     const fp = () => toolchainFingerprint(tmp, { executables: [] });
     const a = fp();
     expect(fp()).toBe(a);
-    fs.writeFileSync(path.join(tmp, "node_modules", "dep", "package.json"), "{\"version\":\"1.0.1\"}");
+    // A reinstall happens later than the first install. Writes a few
+    // microseconds apart can share one timestamp tick on NTFS, so date them
+    // as a real reinstall would be.
+    const reinstall = (file: string, body: string, secondsLater: number) => {
+      fs.writeFileSync(file, body);
+      const t = new Date(Date.now() + secondsLater * 1000);
+      fs.utimesSync(file, t, t);
+    };
+    reinstall(path.join(tmp, "node_modules", "dep", "package.json"), "{\"version\":\"1.0.1\"}", 2);
     const b = fp();
     expect(b).not.toBe(a);
-    fs.writeFileSync(path.join(tmp, "node_modules", "@s", "x", "package.json"), "{\"v\":2}");
+    reinstall(path.join(tmp, "node_modules", "@s", "x", "package.json"), "{\"v\":2}", 4);
     expect(fp()).not.toBe(b);
   });
 

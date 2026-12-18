@@ -15,11 +15,11 @@ SQLite file inside the repository's `.skry/` directory.
 - [How scoring works](/docs/scoring/): every rule and default weight, and how regressions are attributed.
 - [CLI reference](/docs/cli/): each command and flag, taken from the CLI's own help output.
 - [CI](/docs/ci/): score pull requests, post a comment and fail the build below a threshold.
+- [Skry Cloud](/docs/cloud/): optional team mode; push session summaries, never code, to an API you host.
 - [Architecture](/docs/architecture/): the components, the data they keep and the decisions behind them.
 - [Benchmarks](/docs/benchmarks/): measured latencies with the raw samples and how to reproduce them.
 
 ## Status
 
 Skry is not yet published to npm; build it from source as the quickstart shows. Hook-based capture for agents that
-expose session events, OpenTelemetry token capture and the optional cloud sync are in progress and are not described
-here until they ship.
+expose session events and OpenTelemetry token capture are in progress and are not described here until they ship.

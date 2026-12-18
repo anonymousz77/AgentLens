@@ -6,11 +6,13 @@ export default defineConfig(({ mode }) => ({
   // The public deployment serves the site at / and this demo under /app/.
   // The CLI serves the dashboard from its own root, where the router sends
   // every path to /app.
-  base: mode === "demo" ? "/app/" : "/",
+  // A Skry Cloud deployment serves the org dashboard under /app/ as well.
+  base: mode === "demo" || mode === "cloud" ? "/app/" : "/",
   build: {
     // `--mode demo` (Vercel static build) emits a local ./dist; every other
     // mode keeps the default ../dist/dashboard consumed by the CLI static server.
-    outDir: mode === "demo" ? "dist" : "../dist/dashboard",
+    // `--mode cloud` writes into the Cloud package's static output.
+    outDir: mode === "demo" ? "dist" : mode === "cloud" ? "../cloud/public/app" : "../dist/dashboard",
     emptyOutDir: true,
   },
   server: {

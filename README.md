@@ -62,6 +62,16 @@ skry ci --min-score 80 --no-fail    # report-only: always exit 0
 
 The gate exits `0` when the score is at or above `--min-score` (default `70`) and there are no critical regressions, otherwise `1`. Pass `--no-fail` to always exit `0` (report-only). Run `skry ci init` to scaffold a starter `.github/workflows/skry.yml`. Scoring weights and the gate's `min_score` come from the committed `.skry/config.json` of the base commit, so a pull request cannot lower the bar by editing that file (commit the file; `skry init` lets git track it). To try uncommitted settings locally, pass `--working-tree-config`. Flags such as `--min-score` and `--no-fail` live in the workflow file, which a `pull_request` build runs from the PR itself: protect the workflow with code review (see [SECURITY.md](SECURITY.md#ci-trust-model-skry-ci-on-a-pull-request)).
 
+## Skry Cloud (optional team mode)
+
+```bash
+export SKRY_CLOUD_URL=https://skry-cloud.example.com SKRY_CLOUD_KEY=skry_...
+skry push --dry-run   # print the exact JSON that would be sent, send nothing
+skry push             # send new or changed session summaries
+```
+
+A self-hosted API (Vercel Functions + Supabase Postgres, in [`cloud/`](cloud/)) that collects session **summaries** from a team and shows them per org in the same dashboard. Code, diffs, check output, file paths and commit SHAs never leave the machine; task text is off by default and agent names can be hashed. Orgs are isolated by Postgres row-level security, API keys are stored as hashes, and ingestion is idempotent and rate-limited per key. See the [Skry Cloud docs](https://agent-lens-one.vercel.app/docs/cloud/) and the [deployment runbook](cloud/DEPLOY.md).
+
 ## Architecture
 
 ```
@@ -112,6 +122,7 @@ Mutation testing is slow, so it runs weekly and on demand ([`mutation.yml`](.git
 - [ ] npm publish (next)
 - [x] Paginated session list in the dashboard API: p95 6.9 ms at 10,000 sessions ([measured](bench/README.md#how-the-api-budget-was-met))
 - [ ] Opt-in telemetry (next)
+- [x] Skry Cloud: self-hosted team mode with `skry push` ([docs](https://agent-lens-one.vercel.app/docs/cloud/))
 
 ## Upgrading from AgentLens
 
