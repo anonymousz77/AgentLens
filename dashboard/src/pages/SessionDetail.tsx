@@ -8,6 +8,8 @@ import DiffViewer from "../components/DiffViewer";
 import EventPanel from "../components/EventPanel";
 import LoadingSpinner from "../components/LoadingSpinner";
 import Icon from "../components/Icon";
+import UsagePanel from "../components/UsagePanel";
+import { costSourceLabel, formatUsd } from "../lib/usage";
 import { formatDuration, formatShortDate, signed } from "../lib/format";
 
 function BackLink() {
@@ -69,8 +71,12 @@ export default function SessionDetail() {
     { label: "Duration", value: formatDuration(session.started_at, session.ended_at) },
     { label: "Base", value: session.git_base_sha?.slice(0, 12) ?? "—", mono: true },
     { label: "Head", value: session.git_head_sha?.slice(0, 12) ?? "—", mono: true },
-    ...(session.tokens !== null ? [{ label: "Tokens", value: session.tokens.toLocaleString(), mono: true }] : []),
-    ...(session.cost_usd !== null ? [{ label: "Cost", value: `$${session.cost_usd.toFixed(4)}`, mono: true }] : []),
+    ...(session.tokens !== null ? [{ label: "Tokens", value: session.tokens.toLocaleString("en-US"), mono: true }] : []),
+    {
+      label: "Cost",
+      value: detail.usage.cost_usd === null ? costSourceLabel(detail.usage) : `${formatUsd(detail.usage.cost_usd)} ${costSourceLabel(detail.usage)}`,
+      mono: detail.usage.cost_usd !== null,
+    },
   ];
 
   return (
@@ -191,6 +197,8 @@ export default function SessionDetail() {
           </ul>
         )}
       </section>
+
+      <UsagePanel usage={detail.usage} />
 
       <section className="panel" aria-labelledby="diff-heading">
         <div className="panel-head">
