@@ -68,11 +68,21 @@ export function listRollouts(home: string): Map<string, number> {
 
 /** Whether `child` is `parent` or inside it, by real path (case-insensitive on Windows). */
 export function isInside(parent: string, child: string): boolean {
+  // A path that no longer exists (a deleted working directory) is resolved
+  // through its nearest existing ancestor, so links and Windows short names
+  // (RUNNER~1) expand on both sides alike.
   const real = (p: string) => {
-    try {
-      return fs.realpathSync.native(p);
-    } catch {
-      return path.resolve(p);
+    let head = path.resolve(p);
+    const rest: string[] = [];
+    for (;;) {
+      try {
+        return path.join(fs.realpathSync.native(head), ...rest);
+      } catch {
+        const up = path.dirname(head);
+        if (up === head) return path.resolve(p);
+        rest.unshift(path.basename(head));
+        head = up;
+      }
     }
   };
   let a = real(parent);
