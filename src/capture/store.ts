@@ -9,6 +9,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { all, get, transaction, type Db } from "../db/driver";
 import type { HookAgent } from "./hookInput";
+import { addToolCall } from "./usage";
 
 /** An agent session with no activity for this long is abandoned (§5.2). */
 export const ABANDON_AFTER_MS = 2 * 60 * 60 * 1000;
@@ -43,6 +44,36 @@ export function recordCaptureEvent(db: Db, source: HookAgent, agentSessionId: st
     event,
     at.toISOString()
   );
+}
+
+export type ToolUseOutcome = "counted" | "duplicate" | "no-session";
+
+/**
+ * Adds one Cursor tool call (docs/designs/capture.md §7.3) to the agent
+ * session's Skry session: the open one, or one that has ended and is still
+ * waiting for the worker (a hook can arrive just after `sessionEnd`). A call
+ * already counted (same `tool_use_id`, from a second hook scope) is ignored.
+ */
+export function recordToolUse(
+  db: Db,
+  p: { source: HookAgent; agentSessionId: string; toolName: string; toolUseId: string | null; failed: boolean; durationMs: number | null }
+): ToolUseOutcome {
+  return transaction(db, () => {
+    const row = get<{ id: string }>(
+      db,
+      "SELECT id FROM sessions WHERE capture_source = ? AND agent_session_id = ? AND capture_state IN ('open', 'pending') " +
+        "ORDER BY started_at DESC LIMIT 1",
+      p.source,
+      p.agentSessionId
+    );
+    if (!row) return "no-session";
+    if (p.toolUseId !== null) {
+      const res = db.prepare("INSERT OR IGNORE INTO hook_tool_uses (session_id, tool_use_id) VALUES (?, ?)").run(row.id, p.toolUseId);
+      if (Number(res.changes) === 0) return "duplicate";
+    }
+    addToolCall(db, row.id, "cursor-hooks", p.toolName, p.failed, p.durationMs);
+    return "counted";
+  });
 }
 
 function isAlive(pid: number): boolean {

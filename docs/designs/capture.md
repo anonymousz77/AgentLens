@@ -480,8 +480,30 @@ completeness is decided at capture and not stored).
 ### 7.3 Cursor
 
 Hooks only (§4, §5). `postToolUse` and `postToolUseFailure` add to the open
-session's tool-call counts (`tool_name`, `duration`). Tokens and cost are
-`null`; the dashboard says "not reported by Cursor".
+session's tool-call counts (`tool_name`, `duration` in milliseconds), under
+the source `cursor-hooks`, as each hook arrives. Checked against Cursor's
+hooks reference (December 2026; `cursor.com/docs/agent/hooks`, now served
+from `docs.grok.com/build/agents-window/hooks`):
+
+- Both events carry the common fields (`conversation_id`, the Skry agent
+  session id, `workspace_roots`, `model`, …) plus `tool_name`, `tool_input`,
+  `tool_use_id`, `cwd` and `duration`; `postToolUse` adds `tool_output`,
+  `postToolUseFailure` adds `error_message`, `failure_type` (`error`,
+  `timeout`, `permission_denied`) and `is_interrupt`. Only `tool_name`
+  (checked against a strict pattern, else stored as `unknown`), `duration`,
+  `tool_use_id` and `is_interrupt` are read; input, output and error text are
+  never read.
+- A failure counts as a tool error unless `is_interrupt` says the user
+  cancelled it.
+- The call goes to the agent session's open Skry session, or to one that has
+  ended and is still queued for the worker (a hook may arrive just after
+  `sessionEnd`); with neither, it is only recorded as an event.
+- Hooks installed in two scopes fire twice: a `tool_use_id` already counted
+  for the session (`hook_tool_uses`) is ignored.
+- At capture, the worker stores a `cursor-hooks` usage row with null tokens,
+  model and cost. Storing it leaves the hook-added tool counts alone, so a
+  retried attempt never loses or doubles them. The session's cost is
+  `unknown`; the dashboard says "not reported by Cursor".
 
 ## 8. Data model (schema v5)
 
@@ -492,6 +514,7 @@ session's tool-call counts (`tool_name`, `duration`). Tokens and cost are
 | `tool_calls` (new) | per (session, source, tool name): count, errors, total duration |
 | `capture_events` (new) | source, agent session id, event, time; the newest 10,000 kept |
 | `capture_worker` (new) | the single worker lock row of §5.4 |
+| `hook_tool_uses` (new) | per (session, `tool_use_id`): Cursor tool calls already counted (§7.3) |
 
 The current schema (v4) has none of these, although DESIGN §5.6 and §6.1
 describe some of them; §13 corrects that. The OTLP store is a separate

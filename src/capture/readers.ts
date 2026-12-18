@@ -35,6 +35,29 @@ function errorCode(err: unknown): string {
   return typeof code === "string" && /^[A-Z0-9_]{1,32}$/.test(code) ? code : "error";
 }
 
+/**
+ * Cursor reports no tokens or cost through its hooks (§7.3): the row says so
+ * with nulls, and its tool calls are the counts the hooks added as they came.
+ */
+export function cursorUsage(row: Pick<HookSessionRow, "agent_session_id" | "started_at" | "ended_at">): AgentUsage {
+  return {
+    source: "cursor-hooks",
+    agentSessionId: row.agent_session_id,
+    model: null,
+    inputTokens: null,
+    outputTokens: null,
+    cacheReadTokens: null,
+    cacheWriteTokens: null,
+    costUsd: null,
+    costSource: null,
+    toolCalls: [],
+    startedAt: row.started_at,
+    endedAt: row.ended_at,
+    activeMs: null,
+    parseStats: null,
+  };
+}
+
 export function sessionWindow(row: Pick<HookSessionRow, "started_at" | "ended_at">): { startMs: number; endMs: number } {
   const startMs = Date.parse(row.started_at);
   const endMs = row.ended_at === null ? Number.POSITIVE_INFINITY : Date.parse(row.ended_at);
@@ -63,6 +86,7 @@ export async function collectHookUsage(repoRoot: string, row: HookSessionRow, de
       }
     }
   }
+  if (row.capture_source === "cursor") out.push(cursorUsage(row));
   if (row.capture_source === "claude-code" && row.agent_session_id !== null) {
     try {
       const otel = await collectOtelUsage(row.agent_session_id, sessionWindow(row), transcript, deps);

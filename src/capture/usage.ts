@@ -12,6 +12,12 @@ export { emptyParseStats, totalTokens } from "./usageTypes";
 export type { AgentUsage, ParseStats, ToolCallStat, UsageSource } from "./usageTypes";
 
 /**
+ * Sources whose tool calls arrive one hook at a time while the session is
+ * open (`addToolCall`): storing their usage row leaves those counts alone.
+ */
+const HOOK_TOOL_SOURCES: ReadonlySet<UsageSource> = new Set<UsageSource>(["cursor-hooks"]);
+
+/**
  * Replaces a session's usage rows for the given sources (a retried worker
  * attempt must not add to the previous one's counts). Runs inside the
  * caller's transaction.
@@ -20,7 +26,7 @@ export function storeUsage(db: Db, sessionId: string, rows: readonly AgentUsage[
   const sources = [...new Set(rows.map((r) => r.source))];
   for (const source of sources) {
     db.prepare("DELETE FROM agent_usage WHERE session_id = ? AND source = ?").run(sessionId, source);
-    db.prepare("DELETE FROM tool_calls WHERE session_id = ? AND source = ?").run(sessionId, source);
+    if (!HOOK_TOOL_SOURCES.has(source)) db.prepare("DELETE FROM tool_calls WHERE session_id = ? AND source = ?").run(sessionId, source);
   }
   const tools = new Map<string, ToolCallStat & { source: UsageSource }>();
   for (const r of rows) {
@@ -52,6 +58,7 @@ export function storeUsage(db: Db, sessionId: string, rows: readonly AgentUsage[
       r.activeMs,
       r.parseStats === null ? null : JSON.stringify(r.parseStats)
     );
+    if (HOOK_TOOL_SOURCES.has(r.source)) continue;
     for (const t of r.toolCalls) {
       const key = `${r.source}\0${t.name}`;
       const prev = tools.get(key);
