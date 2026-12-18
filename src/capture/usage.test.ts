@@ -65,7 +65,10 @@ function skryBytes(): string {
   return out;
 }
 
-async function scoreHookSession(fx: ReturnType<typeof generateClaudeTranscript>): Promise<string> {
+async function scoreHookSession(
+  fx: ReturnType<typeof generateClaudeTranscript>,
+  quiet: (files: readonly string[]) => Promise<unknown> = async () => {}
+): Promise<string> {
   const id = withDb((db) => {
     const opened = openHookSession(db, {
       repoRoot: repo,
@@ -94,7 +97,7 @@ async function scoreHookSession(fx: ReturnType<typeof generateClaudeTranscript>)
   );
   await drain(repo, {
     checkAt: async () => [result("test", 3, 0)],
-    readers: { env: { CLAUDE_CONFIG_DIR: claudeHome }, quiet: async () => {} },
+    readers: { env: { CLAUDE_CONFIG_DIR: claudeHome }, quiet },
   });
   return id;
 }
@@ -145,6 +148,30 @@ describe("worker: transcript usage and cost for a Claude Code hook session", () 
     const bytes = skryBytes();
     expect(bytes.length).toBeGreaterThan(0);
     expect(bytes).not.toContain(CANARY);
+  });
+
+  it("still scores the session when a transcript file disappears between resolving and reading", async () => {
+    const fx = generateClaudeTranscript(claudeHome, { seed: 11, subagents: 2 });
+    let deleted = "";
+    const id = await scoreHookSession(fx, async (files) => {
+      // A subagent transcript is removed after the files were resolved.
+      expect(files.length).toBeGreaterThan(1);
+      deleted = files[1]!;
+      fs.rmSync(deleted);
+    });
+    expect(deleted).not.toBe("");
+    withDb((db) => {
+      expect(getUsageRows(db, id)).toEqual([]);
+      expect(get(db, "SELECT capture_state, score_status, cost_source FROM sessions WHERE id = ?", id)).toEqual({
+        capture_state: "done",
+        score_status: "scored",
+        cost_source: "unknown",
+      });
+      expect(get<{ score: number | null }>(db, "SELECT score FROM sessions WHERE id = ?", id)!.score).not.toBeNull();
+    });
+    const log = fs.readFileSync(path.join(repo, ".skry", "logs", "hooks.log"), "utf8");
+    expect(log).toContain("transcript-read-failed ENOENT");
+    expect(log).not.toContain(path.basename(deleted));
   });
 
   it("leaves usage out and logs a code when the transcript path points outside the projects directory", async () => {
