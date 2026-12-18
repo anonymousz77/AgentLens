@@ -15,6 +15,8 @@ beforeEach(() => {
   git("init", "-q");
   git("config", "user.email", "t@example.com");
   git("config", "user.name", "t");
+  // The long name passes Windows' 260-character path limit under a long temp dir.
+  git("config", "core.longpaths", "true");
   for (const name of ["a.txt", "dir/b.txt", `long/${"x".repeat(5000)}.txt`.slice(0, 200)]) {
     fs.mkdirSync(path.join(repo, path.dirname(name)), { recursive: true });
     fs.writeFileSync(path.join(repo, name), name + "\n");
