@@ -27,7 +27,7 @@ export interface HooksCommandOptions {
 function repoRootOf(cwd: string): string {
   try {
     return path.resolve(
-      execFileSync("git", ["rev-parse", "--show-toplevel"], { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim()
+      execFileSync("git", ["rev-parse", "--show-toplevel"], { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], windowsHide: true }).trim()
     );
   } catch {
     throw new Error("not inside a git repository");
@@ -63,7 +63,7 @@ function parseGranularity(v: string | undefined): Granularity | undefined {
 export function excludeLocalSettings(repoRoot: string): boolean {
   const rel = ".claude/settings.local.json";
   try {
-    execFileSync("git", ["check-ignore", "-q", "--no-index", rel], { cwd: repoRoot, stdio: "ignore" });
+    execFileSync("git", ["check-ignore", "-q", "--no-index", rel], { cwd: repoRoot, stdio: "ignore", windowsHide: true });
     return false; // already ignored
   } catch {
     /* exit 1: not ignored */
@@ -72,6 +72,7 @@ export function excludeLocalSettings(repoRoot: string): boolean {
     cwd: repoRoot,
     encoding: "utf8",
     stdio: ["ignore", "pipe", "ignore"],
+    windowsHide: true,
   }).trim();
   fs.mkdirSync(path.dirname(file), { recursive: true });
   const before = fs.existsSync(file) ? fs.readFileSync(file, "utf8") : "";

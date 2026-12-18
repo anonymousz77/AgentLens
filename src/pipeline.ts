@@ -353,6 +353,7 @@ export function touchedSince(repoRoot: string, sinceMs: number): boolean {
     encoding: "utf8",
     stdio: ["ignore", "pipe", "pipe"],
     maxBuffer: 256 * 1024 * 1024,
+    windowsHide: true,
   });
   for (const rel of new Set(listed.split("\0"))) {
     if (rel === "") continue;
@@ -374,6 +375,7 @@ function gitLocation(dir: string): { prefix: string; top: string } {
     cwd: dir,
     encoding: "utf8",
     stdio: ["ignore", "pipe", "pipe"],
+    windowsHide: true,
   }).split(/\r?\n/);
   return { prefix: prefix.trim(), top: path.resolve(top.trim()) };
 }
@@ -384,6 +386,7 @@ function treeOf(repoRoot: string, sha: string): string {
     cwd: repoRoot,
     encoding: "utf8",
     stdio: ["ignore", "pipe", "pipe"],
+    windowsHide: true,
   }).trim();
 }
 

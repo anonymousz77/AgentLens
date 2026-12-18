@@ -36,6 +36,7 @@ export function repoIdentity(repoRoot: string): string | null {
       cwd: repoRoot,
       encoding: "utf8",
       stdio: ["ignore", "pipe", "ignore"],
+      windowsHide: true,
     }).trim();
     const real = fs.realpathSync.native(common);
     return process.platform === "win32" ? real.toLowerCase() : real;

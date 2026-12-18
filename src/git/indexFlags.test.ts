@@ -7,7 +7,7 @@ import { indexHasAssumeUnchanged } from "./indexFlags";
 
 let repo: string;
 const git = (...args: string[]) =>
-  execFileSync("git", args, { cwd: repo, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
+  execFileSync("git", args, { cwd: repo, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], windowsHide: true }).trim();
 const index = () => fs.readFileSync(path.join(repo, ".git", "index"));
 
 beforeEach(() => {

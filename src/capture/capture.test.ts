@@ -27,7 +27,7 @@ import { drain } from "./worker";
 vi.setConfig({ testTimeout: 60_000, hookTimeout: 60_000 });
 
 let repo: string;
-const git = (...args: string[]) => execFileSync("git", args, { cwd: repo, stdio: "pipe" }).toString().trim();
+const git = (...args: string[]) => execFileSync("git", args, { cwd: repo, stdio: "pipe", windowsHide: true }).toString().trim();
 
 beforeEach(() => {
   repo = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "skry-capture-")));
@@ -426,6 +426,7 @@ describe("skry hook as an agent runs it", () => {
       cwd: repo,
       input: `{"session_id": "bad id!", "prompt": "${secret}"`,
       encoding: "utf8",
+      windowsHide: true,
     });
     expect(run.status).toBe(0);
     expect(run.stdout).toBe("");
@@ -441,6 +442,7 @@ describe("skry hook as an agent runs it", () => {
       cwd: repo,
       input: JSON.stringify({ session_id: "abc-123", cwd: repo, hook_event_name: "SessionStart", source: "startup", prompt: secret }),
       encoding: "utf8",
+      windowsHide: true,
     });
     expect(run.status).toBe(0);
     expect(run.stdout).toBe("");

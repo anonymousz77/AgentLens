@@ -22,7 +22,7 @@ if (!fs.existsSync(CLI)) {
 }
 
 function git(cwd: string, args: string[], input?: string): string {
-  return execFileSync("git", args, { cwd, input, encoding: "utf8", stdio: ["pipe", "pipe", "pipe"], maxBuffer: 1 << 28 });
+  return execFileSync("git", args, { cwd, input, encoding: "utf8", stdio: ["pipe", "pipe", "pipe"], maxBuffer: 1 << 28, windowsHide: true });
 }
 
 function makeRepo(files: number): string {

@@ -10,6 +10,7 @@ export function currentHead(repoRoot: string): string {
     cwd: repoRoot,
     encoding: "utf8",
     stdio: ["pipe", "pipe", "pipe"],
+    windowsHide: true,
   }).trim();
 }
 
@@ -18,6 +19,7 @@ export function assertGitRepo(repoRoot: string): void {
     execFileSync("git", ["rev-parse", "--git-dir"], {
       cwd: repoRoot,
       stdio: "ignore",
+      windowsHide: true,
     });
   } catch {
     throw new Error("Not a git repository. Run git init first.");
@@ -72,6 +74,7 @@ export function snapshotWithHead(repoRoot: string, opts: SnapshotOptions = {}): 
       env: { ...process.env, ...extraEnv },
       // File listings of large repositories exceed the 1 MiB default.
       maxBuffer: 256 * 1024 * 1024,
+      windowsHide: true,
     }).trim();
 
   const gitEnv: NodeJS.ProcessEnv = { GIT_INDEX_FILE: tmpIdx };
@@ -116,6 +119,7 @@ function locate(repoRoot: string): { indexPath: string | null; head: string | nu
       cwd: repoRoot,
       encoding: "utf8",
       stdio: ["ignore", "pipe", "ignore"],
+      windowsHide: true,
     })
       .trim()
       .split(/\r?\n/);

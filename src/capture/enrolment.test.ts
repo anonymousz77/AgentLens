@@ -18,7 +18,7 @@ afterEach(() => fs.rmSync(tmp, { recursive: true, force: true }));
 function repo(name: string): string {
   const dir = path.join(tmp, name);
   fs.mkdirSync(dir);
-  execFileSync("git", ["init", "-q"], { cwd: dir });
+  execFileSync("git", ["init", "-q"], { cwd: dir, windowsHide: true });
   return dir;
 }
 
@@ -56,9 +56,9 @@ describe("enrolment", () => {
 
   it("is keyed by the repository, so its worktrees and subdirectories count too", () => {
     const r = repo("b");
-    execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@e", "commit", "-q", "--allow-empty", "-m", "i"], { cwd: r });
+    execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@e", "commit", "-q", "--allow-empty", "-m", "i"], { cwd: r, windowsHide: true });
     const wt = path.join(tmp, "b-wt");
-    execFileSync("git", ["worktree", "add", "-q", "--detach", wt], { cwd: r });
+    execFileSync("git", ["worktree", "add", "-q", "--detach", wt], { cwd: r, windowsHide: true });
     fs.mkdirSync(path.join(r, "sub"));
     enrol(r, env);
     expect(isEnrolled(wt, env)).toBe(true);

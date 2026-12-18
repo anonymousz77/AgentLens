@@ -31,7 +31,7 @@ const read = (p: string) => fs.readFileSync(p, "utf8");
 beforeEach(() => {
   repo = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "skry-install-")));
   home = fs.mkdtempSync(path.join(os.tmpdir(), "skry-home-"));
-  execFileSync("git", ["init", "-q"], { cwd: repo });
+  execFileSync("git", ["init", "-q"], { cwd: repo, windowsHide: true });
 });
 afterEach(() => {
   fs.rmSync(repo, { recursive: true, force: true });

@@ -18,7 +18,7 @@ const BUDGET_MS = 250;
 const FILES_PER_DIR = 100;
 
 function git(cwd: string, args: string[], input?: string): string {
-  return execFileSync("git", args, { cwd, input, encoding: "utf8", stdio: ["pipe", "pipe", "pipe"], maxBuffer: 1 << 28 });
+  return execFileSync("git", args, { cwd, input, encoding: "utf8", stdio: ["pipe", "pipe", "pipe"], maxBuffer: 1 << 28, windowsHide: true });
 }
 
 /** One commit of `files` small source files in directories of 100, written with one fast-import stream. */
