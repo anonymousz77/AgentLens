@@ -222,6 +222,21 @@ describe("OTLP usage for a session: contract with generated exports", () => {
     expect(readOtelUsage(db, "nobody", fx.window, null)).toBeNull();
   });
 
+  it("counts a delta point in exactly one of two adjacent windows (turns)", () => {
+    const d = (startMs: number, endMs: number, value: number) => ({ sessionId: "s", metric: "cost" as const, type: "", model: "m", temporality: "delta" as const, startMs, endMs, value });
+    const t = (startMs: number, endMs: number, value: number) => ({ sessionId: "s", metric: "tokens" as const, type: "output", model: "m", temporality: "delta" as const, startMs, endMs, value });
+    // Exports every 60 s; turn 1 is [0, 90 s], turn 2 is (90 s, 200 s]. The point [60 s, 120 s] spans the boundary.
+    storeTelemetry(db, [], [d(0, 60_000, 1), d(60_000, 120_000, 2), d(120_000, 180_000, 4), t(0, 60_000, 10), t(60_000, 120_000, 20), t(120_000, 180_000, 40)], 1);
+    const first = readOtelUsage(db, "s", { startMs: 0, endMs: 90_000 }, null)!;
+    const second = readOtelUsage(db, "s", { startMs: 90_000, endMs: 200_000 }, null)!;
+    expect(first.costUsd! + second.costUsd!).toBeCloseTo(7, 9);
+    expect(first.outputTokens! + second.outputTokens!).toBe(70);
+    expect(first).toMatchObject({ costUsd: 1, outputTokens: 10, complete: false });
+    expect(second).toMatchObject({ costUsd: 6, outputTokens: 60, complete: true });
+    // A window that contains every point it overlaps is complete.
+    expect(readOtelUsage(db, "s", { startMs: 0, endMs: 200_000 }, null)).toMatchObject({ costUsd: 7, complete: true });
+  });
+
   it("takes the growth of a cumulative series inside the window", () => {
     const p = (endMs: number, value: number) => ({ sessionId: "s", metric: "cost" as const, type: "", model: "m", temporality: "cumulative" as const, startMs: 0, endMs, value });
     storeTelemetry(db, [], [p(1000, 1), p(5000, 3), p(9000, 4.5), p(20_000, 9)], 1);
