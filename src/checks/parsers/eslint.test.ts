@@ -29,3 +29,25 @@ describe("eslint parser", () => {
     expect(r.total).toBe(4);
   });
 });
+
+describe("eslint parser: summary line variants", () => {
+  it.each([
+    ["✖ 12 problems (3 errors, 9 warnings)", 3],
+    ["✖ 1 problem (1 error, 0 warnings)", 1],
+    ["✖ 10 problems (10 errors, 0 warnings)", 10],
+    ["✖ 2 problems(2 errors, 0 warnings)", 2],
+    ["3  problems  (3  errors, 0 warnings)", 3],
+  ])("reads %s", (line, errors) => {
+    expect(parse(line, 1)).toEqual({ passed: 0, failed: errors, total: errors, coverage_pct: null });
+  });
+
+  it("a warnings-only run with exit 0 is clean", () => {
+    expect(parse("✖ 2 problems (0 errors, 2 warnings)", 0).failed).toBe(0);
+  });
+});
+
+describe("eslint parser: singular forms are not mistaken for a crash", () => {
+  it("reads '1 problem (1 error, ...)' even when the exit code is 0", () => {
+    expect(parse("✖ 1 problem (1 error, 0 warnings)", 0).failed).toBe(1);
+  });
+});

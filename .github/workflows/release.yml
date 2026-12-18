@@ -1,0 +1,76 @@
+# Releases (ADR-0011). Changesets opens a "Version Packages" pull request when
+# changesets land on main; merging it publishes `skry` to npm and creates the
+# GitHub Release with a CycloneDX SBOM attached.
+#
+# npm trusted publishing (OIDC): no npm token is stored. On npmjs.com the package
+# `skry` must list this repository and this exact workflow file name, `release.yml`
+# (Package settings, Trusted Publisher, GitHub Actions). Requires npm >= 11.5.1 and
+# Node >= 22.14 on a GitHub-hosted runner; provenance is attached automatically.
+# The very first publish of a new package name is manual (CONTRIBUTING.md).
+name: Release
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  release:
+    name: version or publish
+    # Forks cannot publish: the trusted publisher is bound to this repository.
+    if: github.repository == 'anonymousz77/AgentLens'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # version commit, tags, GitHub Release
+      pull-requests: write # "Version Packages" pull request
+      id-token: write # npm trusted publishing (OIDC) and provenance
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          registry-url: https://registry.npmjs.org
+          package-manager-cache: false
+      - name: Check the npm version supports trusted publishing
+        run: |
+          node -e '
+            const [maj, min, pat] = process.argv[1].split(".").map(Number);
+            if (maj < 11 || (maj === 11 && (min < 5 || (min === 5 && pat < 1)))) {
+              console.error(`npm ${process.argv[1]} is too old for trusted publishing (needs >= 11.5.1)`);
+              process.exit(1);
+            }
+          ' "$(npm --version)"
+      - run: npm ci
+      - id: changesets
+        uses: changesets/action@v2.2.0
+        with:
+          version-script: npm run changeset:version
+          publish-script: npm run release
+          create-github-releases: true
+          commit-message: "chore: version packages"
+          pr-title: "chore: version packages"
+      - name: Attach the CycloneDX SBOM to the GitHub Release
+        if: steps.changesets.outputs.published == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version="$(node -p 'require("./package.json").version')"
+          # npm names the root component after the checkout directory; use the package name.
+          npm sbom --sbom-format cyclonedx --sbom-type application --omit dev \
+            | node -e '
+              const bom = JSON.parse(require("node:fs").readFileSync(0, "utf8"));
+              bom.metadata.component.name = "skry";
+              process.stdout.write(JSON.stringify(bom, null, 2) + "\n");
+            ' > "skry-${version}.cdx.json"
+          tag="v${version}"
+          gh release view "$tag" > /dev/null 2>&1 || tag="skry@${version}"
+          gh release upload "$tag" "skry-${version}.cdx.json" --clobber

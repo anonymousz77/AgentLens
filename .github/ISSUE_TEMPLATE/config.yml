@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Report a security vulnerability
+    url: https://github.com/anonymousz77/AgentLens/security/advisories/new
+    about: Privately, through GitHub. Do not open a public issue.
+  - name: Documentation
+    url: https://agent-lens-one.vercel.app/docs/
+    about: Quickstart and CLI reference.
