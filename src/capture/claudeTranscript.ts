@@ -4,7 +4,7 @@
  * A transcript is JSONL at `<projects>/<cwd-slug>/<session_id>.jsonl`, with
  * subagent transcripts at `<projects>/<cwd-slug>/<session_id>/subagents/*.jsonl`.
  * The fields read here were checked against transcripts written by Claude
- * Code 4.9 (December 2026):
+ * Code 2.1.312 to 2.1.351 (December 2026):
  *
  * - `type: "assistant"` lines carry `timestamp`, `requestId` and `message`
  *   with `id`, `model` and `usage` (`input_tokens`, `output_tokens`,

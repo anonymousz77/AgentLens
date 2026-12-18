@@ -321,10 +321,10 @@ no turn: it is in neither turn's snapshots.
   kept for the OTLP coverage check (§7.1).
 - **Cost.** Priced from the pricing table (`'priced'`), or `null` when a
   model in the window is not in it. Claude Code's own reported cost comes
-  from OTLP (§7.1). Checked when the reader was built (Claude Code 4.9,
-  December 2026): assistant lines carry no cost; a `type: "cost-state"` line
-  holds the running total for the whole agent session (`totalCostUSD`,
-  per-model `modelUsage`) with no timestamp. It cannot be limited to a
+  from OTLP (§7.1). Checked when the reader was built (Claude Code 2.1.312
+  to 2.1.351, December 2026): assistant lines carry no cost; a
+  `type: "cost-state"` line holds the running total for the whole agent
+  session (`totalCostUSD`, per-model `modelUsage`) with no timestamp. It cannot be limited to a
   session's window (a turn, a resumed session), so it is counted as an unused
   line type and never read as a reported cost.
 - **Cache writes** are priced by duration from `usage.cache_creation`

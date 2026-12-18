@@ -4,7 +4,7 @@
  * written next to the `AgentUsage` the reader must produce from it, computed
  * here from the generated records rather than by the reader.
  *
- * Claude Code transcripts follow the shape Claude Code 4.9 writes (see
+ * Claude Code transcripts follow the shape Claude Code 2.1 writes (see
  * src/capture/claudeTranscript.ts): responses split over several lines that
  * repeat `message.id` and `usage`, subagent transcripts, line types the
  * reader does not use, `<synthetic>` messages, lines outside the session's
@@ -110,7 +110,7 @@ export function responseLines(r: ResponseSpec, ctx: LineContext, streamedCopies 
       userType: "external",
       cwd: ctx.cwd,
       sessionId: ctx.sessionId,
-      version: "4.9.14",
+      version: "2.1.351",
       gitBranch: "main",
       message: {
         id: r.messageId,
@@ -141,7 +141,7 @@ export function toolResultLine(call: ToolCallSpec, at: number, ctx: LineContext,
     userType: "external",
     cwd: ctx.cwd,
     sessionId: ctx.sessionId,
-    version: "4.9.14",
+    version: "2.1.351",
     type: "user",
     message: { role: "user", content: [{ tool_use_id: call.id, type: "tool_result", content: `${CANARY} tool output`, ...(call.error ? { is_error: true } : {}) }] },
     toolUseResult: { stdout: `${CANARY} stdout`, stderr: "" },
