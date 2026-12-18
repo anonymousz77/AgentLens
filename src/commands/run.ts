@@ -64,7 +64,8 @@ export async function runAgentRun(cwd: string, command: string[], opts: RunOptio
       const result = await finalizeSession(cwd, db, handle, costOverride, {
         signal: finalizeAbort.signal,
         exclude: tracking?.exclude,
-        usage: tracking === null ? undefined : async (span) => ({ rows: await tracking.collect(span), agentIdentified: true }),
+        // An agent record that cannot be read leaves usage out; the session is still finalised.
+        usage: tracking === null ? undefined : async (span) => ({ rows: await tracking.collect(span).catch(() => []), agentIdentified: true }),
       });
       db.close();
 
