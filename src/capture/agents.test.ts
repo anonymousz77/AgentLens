@@ -137,6 +137,24 @@ describe("Codex rollouts (generated)", () => {
     expect(b!.outputTokens).toBe(0);
   });
 
+  it("never drops a record without a response id because another rollout had one on the same line", async () => {
+    const fx = generateCodexRollout({ seed: 9, cwd: "/w", startMs: Date.UTC(2026, 11, 18, 9), variant: "records" });
+    const anonymous = fx.lines.map((l) => {
+      const o = JSON.parse(l) as { type: string; payload: Record<string, unknown> };
+      if (o.type !== "token_usage_record") return l;
+      delete o.payload["response_id"];
+      return JSON.stringify(o);
+    });
+    write(path.join(dir, "a.jsonl"), anonymous);
+    write(path.join(dir, "b.jsonl"), anonymous);
+    const seen = new Set<string>();
+    const a = await readCodexRollout(path.join(dir, "a.jsonl"), { window: ALL, repoRoot: null, seenResponses: seen });
+    const b = await readCodexRollout(path.join(dir, "b.jsonl"), { window: ALL, repoRoot: null, seenResponses: seen });
+    expect(a!.outputTokens).toBe(fx.expectedAll.output);
+    expect(b!.outputTokens).toBe(fx.expectedAll.output);
+    expect(seen.size).toBe(0);
+  });
+
   it("withholds the numbers when most lines are malformed", async () => {
     const file = path.join(dir, "bad.jsonl");
     write(file, ['{"timestamp":"2026-12-18T10:00:00Z","type":"session_meta","payload":{"id":"x","cwd":"/w"}}', "not json", "{", '{"type":1}', "[]"]);

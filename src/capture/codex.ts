@@ -206,13 +206,16 @@ export async function readCodexRollout(file: string, opts: CodexReadOptions): Pr
     last = Math.max(last, at);
     if (type === "token_usage_record") {
       const u = usageOf(p["usage"]);
-      const id = typeof p["response_id"] === "string" ? p["response_id"] : `line-${stats.linesRead}`;
+      // A record without a response id is keyed by its line: unique in this
+      // file only, so it never enters the run-wide set below.
+      const real = typeof p["response_id"] === "string" && p["response_id"].length > 0;
+      const id = real ? (p["response_id"] as string) : `\0line-${stats.linesRead}`;
       if (u === null) {
         stats.malformed++;
         return;
       }
       sawRecords = true;
-      if (opts.seenResponses?.has(id)) return;
+      if (real && opts.seenResponses?.has(id)) return;
       records.set(id, { usage: u, model: typeof p["model"] === "string" ? p["model"] : model, at });
       return;
     }
@@ -247,7 +250,7 @@ export async function readCodexRollout(file: string, opts: CodexReadOptions): Pr
     else handle(ev.text, true);
   }
   if (opts.repoRoot !== null && (cwd === null || !isInside(opts.repoRoot, cwd))) return null;
-  for (const id of records.keys()) opts.seenResponses?.add(id);
+  for (const id of records.keys()) if (!id.startsWith("\0")) opts.seenResponses?.add(id);
   if (stats.malformed * 2 > stats.linesRead) stats.failed = true;
 
   // Per-response records when the rollout has them; token_count events otherwise (never both).
