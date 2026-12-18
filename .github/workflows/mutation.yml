@@ -1,0 +1,44 @@
+# Mutation testing (Stryker) of the pure core: scoring, check parsers, bisection.
+# Weekly and on demand; deliberately not a pull request gate. The run fails if the
+# score drops below the `break` threshold in stryker.config.json.
+name: Mutation testing
+
+on:
+  schedule:
+    - cron: "17 3 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mutation
+  cancel-in-progress: true
+
+jobs:
+  mutation:
+    name: stryker
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      # The incremental file makes a run re-test only mutants whose code or tests changed.
+      - uses: actions/cache@v6
+        with:
+          path: reports/mutation/stryker-incremental.json
+          key: stryker-${{ github.sha }}
+          restore-keys: stryker-
+      - run: npm run mutation
+      - name: Keep the mutation report
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: mutation-report
+          path: reports/mutation
+          include-hidden-files: true
+          if-no-files-found: error

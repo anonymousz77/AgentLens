@@ -88,6 +88,21 @@ skry dashboard --demo
 
 Launches the dashboard backed by ~36 deterministic, in-memory synthetic sessions (seeded, so screenshots are reproducible). It never reads or writes your real database — handy for trying Skry with zero setup.
 
+## Quality
+
+Every pull request runs on Ubuntu, macOS and Windows with Node 22, 24 and 26. What backs the numbers:
+
+| Check | Result | Evidence |
+|---|---|---|
+| Mutation score (Stryker) on scoring, check parsers and bisection | **95.46 %** (523 killed, 3 timed out, 24 survived, 1 not covered) | [`reports/mutation/SUMMARY.md`](reports/mutation/SUMMARY.md), [`mutation.json`](reports/mutation/mutation.json), [`mutation.html`](reports/mutation/mutation.html) |
+| Line coverage (V8), enforced in CI | 70.77 % lines, 70.96 % statements, 65.72 % branches, 76.52 % functions (CI, Ubuntu); the build fails below 70 / 70 / 65 / 76 | `vitest.config.ts`, `coverage` artifact of each CI run |
+| Property tests (fast-check) | scoring bounds, determinism and monotonicity; parsers never throw and round-trip generated summaries; bisection finds the first bad commit in at most ceil(log2 n) probes | `src/**/*.property.test.ts` |
+| Browser tests (Playwright) | the public demo and the local dashboard against a seeded 130-session database: filter, sort, Load more, keyboard, 375 px | `site/e2e/`, `e2e/` |
+| Public API | `import { computeScore } from "skry"`; API Extractor report checked in, CI fails when it drifts | [`etc/skry.api.md`](etc/skry.api.md) |
+| Supply chain | zero `npm audit` findings in the root, dashboard and site; releases carry npm provenance and a CycloneDX SBOM | [`SECURITY.md`](SECURITY.md#dependency-audit), [`release.yml`](.github/workflows/release.yml) |
+
+Mutation testing is slow, so it runs weekly and on demand ([`mutation.yml`](.github/workflows/mutation.yml)), not on every pull request: `npm run mutation`.
+
 ## Roadmap
 
 - [x] Regression attribution via bisection
@@ -104,7 +119,7 @@ Run any `skry` command in a repository that has an `.agentlens/` directory and i
 
 ## Contributing
 
-Issues and PRs are welcome — please open them on the [project repository](https://github.com/anonymousz77/AgentLens).
+Issues and PRs are welcome on the [project repository](https://github.com/anonymousz77/AgentLens). Setup, tests, commit style and the release process are in [CONTRIBUTING.md](CONTRIBUTING.md); changes are listed in [CHANGELOG.md](CHANGELOG.md).
 
 ## License
 
