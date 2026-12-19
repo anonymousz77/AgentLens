@@ -77,6 +77,26 @@ jobs:
           path: playwright-report
           if-no-files-found: ignore
 
+  workflows:
+    # A workflow file that does not parse only fails when it is triggered, which
+    # for a manual workflow is after merge: lint every workflow on each PR.
+    name: workflow files (actionlint)
+    runs-on: ubuntu-latest
+    env:
+      ACTIONLINT_VERSION: 1.7.12
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install actionlint (release archive, checksum verified)
+        run: |
+          base="https://github.com/rhysd/actionlint/releases/download/v${ACTIONLINT_VERSION}"
+          archive="actionlint_${ACTIONLINT_VERSION}_linux_amd64.tar.gz"
+          curl -fsSLO "${base}/${archive}"
+          curl -fsSL "${base}/actionlint_${ACTIONLINT_VERSION}_checksums.txt" -o checksums.txt
+          grep " ${archive}\$" checksums.txt | sha256sum -c -
+          tar -xzf "${archive}" actionlint
+      - name: Lint
+        run: ./actionlint -color
+
   dashboard:
     name: dashboard build
     runs-on: ubuntu-latest
