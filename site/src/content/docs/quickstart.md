@@ -8,7 +8,7 @@ order: 1
 
 - Node.js 22.13 or newer (Skry uses the built-in `node:sqlite` module).
 - Git, and a project that is a git repository.
-- The project's own checks installed: for example `vitest` or `jest`, `typescript`, `eslint`; or `pytest`, `mypy`
+- The project's own checks installed: for example `vitest`, `jest` or `node --test` (through `npm test`), `typescript`, `eslint`; or `pytest`, `mypy`
   and `ruff` for Python. Skry runs what the project already has and skips what it does not.
 
 ## Install from source
