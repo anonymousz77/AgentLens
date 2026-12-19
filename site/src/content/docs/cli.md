@@ -48,7 +48,8 @@ always exit 0; errors go to `.skry/logs/hooks.log` as codes, never as prompt or 
 ### `skry hooks uninstall`
 
 Remove Skry's entries from one scope (`--agent`, `--scope`, `--json`). Install followed by uninstall returns the
-settings file to its original bytes. With `--otel`, also remove the telemetry variables `install --otel` wrote, as
+settings file to its original bytes. A settings file that did not exist until `install` created it is deleted once
+nothing else is left in it; a file you created is never deleted. With `--otel`, also remove the telemetry variables `install --otel` wrote, as
 long as they still hold Skry's values.
 
 ### `skry hooks status`

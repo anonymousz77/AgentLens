@@ -151,6 +151,7 @@ export function runHooksUninstall(cwd: string, opts: HooksCommandOptions): void 
       ? pc.green(pc.bold(`✓ Removed ${result.removed} Skry hook entr${result.removed === 1 ? "y" : "ies"}`)) + `\n  ${pc.dim("file:")} ${pc.cyan(result.file)}`
       : pc.dim(`No Skry hooks in ${result.file}`)
   );
+  if (result.deleted) console.log(pc.dim("  deleted the file: Skry had created it, and nothing else was in it"));
   if (result.unenrolled) console.log(pc.dim("  this repository is no longer enrolled"));
   if (otel !== null) {
     console.log(
