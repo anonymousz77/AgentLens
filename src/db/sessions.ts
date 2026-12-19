@@ -86,6 +86,14 @@ export function updateSession(
 }
 
 /**
+ * Ends a session whose agent never started (`skry run` could not spawn it):
+ * no final checks, no diff, no score; `ended_reason` says why.
+ */
+export function endUnstartedSession(db: Db, id: string, reason: string, endedAt: string = new Date().toISOString()): void {
+  db.prepare("UPDATE sessions SET ended_at = ?, ended_reason = ?, live_pid = NULL WHERE id = ?").run(endedAt, reason, id);
+}
+
+/**
  * Marks a session as held open by a running `skry run` or `skry watch`
  * process, so agent hooks leave it alone (capture design §5.2).
  */
@@ -126,6 +134,9 @@ export interface InsertCheckParams {
   cached?: boolean;
   timed_out?: boolean;
   start_failed?: boolean;
+  unparsed?: boolean;
+  /** Exit code of the check command; omitted when unknown. */
+  exit_code?: number | null;
 }
 
 export function insertCheck(
@@ -134,8 +145,8 @@ export function insertCheck(
 ): string {
   const id = crypto.randomUUID();
   db.prepare(
-    "INSERT INTO checks (id, session_id, kind, phase, passed, failed, total, coverage_pct, runtime_ms, raw_output, cached, timed_out, start_failed) " +
-      "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+    "INSERT INTO checks (id, session_id, kind, phase, passed, failed, total, coverage_pct, runtime_ms, raw_output, cached, timed_out, start_failed, unparsed, exit_code) " +
+      "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
   ).run(
     id,
     params.session_id,
@@ -149,7 +160,9 @@ export function insertCheck(
     params.raw_output,
     params.cached ? 1 : 0,
     params.timed_out ? 1 : 0,
-    params.start_failed ? 1 : 0
+    params.start_failed ? 1 : 0,
+    params.unparsed ? 1 : 0,
+    params.exit_code ?? null
   );
   return id;
 }
@@ -412,6 +425,25 @@ export function getSessionById(
   id: string
 ): Session | undefined {
   return get<Session>(db, "SELECT * FROM sessions WHERE id = ?", id);
+}
+
+/**
+ * A session by full id or by a unique prefix of at least 4 characters (the
+ * 8-character `#1a2b3c4d` Skry prints). Throws when nothing matches, and
+ * lists the matches when the prefix is ambiguous.
+ */
+export function resolveSession(db: Db, id: string): Session {
+  const exact = getSessionById(db, id);
+  if (exact) return exact;
+  if (!/^[0-9a-f-]{4,36}$/i.test(id)) throw new Error(`Session not found: ${id}`);
+  const rows = all<Session>(db, "SELECT * FROM sessions WHERE id LIKE ? ORDER BY started_at DESC LIMIT 11", `${id.toLowerCase()}%`);
+  if (rows.length === 0) throw new Error(`Session not found: ${id}`);
+  if (rows.length > 1) {
+    const shown = rows.slice(0, 10).map((s) => `  ${s.id}  ${s.started_at}${s.agent_name ? `  ${s.agent_name}` : ""}`);
+    const more = rows.length > 10 ? "\n  ..." : "";
+    throw new Error(`Session id ${id} is ambiguous; it matches:\n${shown.join("\n")}${more}\nGive more characters.`);
+  }
+  return rows[0]!;
 }
 
 export function getLatestSession(

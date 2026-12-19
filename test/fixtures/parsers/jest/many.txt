@@ -1,0 +1,107 @@
+FAIL s/many/fails.test.js
+  ● many fails
+
+    expect(received).toBe(expected) // Object.is equality
+
+    Expected: 2
+    Received: 1
+
+    [0m[31m[1m>[22m[39m[90m 1 |[39m test([32m"many fails"[39m[33m,[39m () [33m=>[39m { expect([35m1[39m)[33m.[39mtoBe([35m2[39m)[33m;[39m })[33m;[39m
+     [90m   |[39m                                      [31m[1m^[22m[39m
+     [90m 2 |[39m[0m
+
+      at Object.toBe (s/many/fails.test.js:1:38)
+
+FAIL s/many/broken.test.js
+  ● Test suite failed to run
+
+    Jest encountered an unexpected token
+
+    Jest failed to parse a file. This happens e.g. when your code or its dependencies use non-standard JavaScript syntax, or when Jest is not configured to support such syntax.
+
+    Out of the box Jest supports Babel, which will be used to transform your files into valid JS based on your Babel configuration.
+
+    By default "node_modules" folder is ignored by transformers.
+
+    Here's what you can do:
+     • If you are trying to use TypeScript, see https://jestjs.io/docs/getting-started#using-typescript
+     • To have some of your "node_modules" files transformed, you can specify a custom "transformIgnorePatterns" in your config.
+     • If you need a custom transformation, specify a "transform" option in your config.
+     • If you simply want to mock your non-JS modules (e.g. binary assets) you can stub them out with the "moduleNameMapper" config option.
+
+    You'll find more details and examples of these config options in the docs:
+    https://jestjs.io/docs/configuration
+    For information about custom transformations, see:
+    https://jestjs.io/docs/code-transformation
+
+    Details:
+
+    SyntaxError: C:\work\demo\s\many\broken.test.js: Unexpected token (2:0)
+
+    [0m [90m 1 |[39m test([32m"never runs"[39m[33m,[39m () [33m=>[39m { expect([35m1[39m)[33m.[39mtoBe([35m1[39m)[33m;[39m [33m;[39m
+    [31m[1m>[22m[39m[90m 2 |[39m
+     [90m   |[39m [31m[1m^[22m[39m[0m
+
+      at constructor (node_modules/@babel/parser/src/parse-error.ts:96:45)
+          at parser.next (<anonymous>)
+          at normalizeFile.next (<anonymous>)
+          at run.next (<anonymous>)
+          at transform.next (<anonymous>)
+
+Summary of all failing tests
+FAIL s/many/fails.test.js
+  ● many fails
+
+    expect(received).toBe(expected) // Object.is equality
+
+    Expected: 2
+    Received: 1
+
+    [0m[31m[1m>[22m[39m[90m 1 |[39m test([32m"many fails"[39m[33m,[39m () [33m=>[39m { expect([35m1[39m)[33m.[39mtoBe([35m2[39m)[33m;[39m })[33m;[39m
+     [90m   |[39m                                      [31m[1m^[22m[39m
+     [90m 2 |[39m[0m
+
+      at Object.toBe (s/many/fails.test.js:1:38)
+
+FAIL s/many/broken.test.js
+  ● Test suite failed to run
+
+    Jest encountered an unexpected token
+
+    Jest failed to parse a file. This happens e.g. when your code or its dependencies use non-standard JavaScript syntax, or when Jest is not configured to support such syntax.
+
+    Out of the box Jest supports Babel, which will be used to transform your files into valid JS based on your Babel configuration.
+
+    By default "node_modules" folder is ignored by transformers.
+
+    Here's what you can do:
+     • If you are trying to use TypeScript, see https://jestjs.io/docs/getting-started#using-typescript
+     • To have some of your "node_modules" files transformed, you can specify a custom "transformIgnorePatterns" in your config.
+     • If you need a custom transformation, specify a "transform" option in your config.
+     • If you simply want to mock your non-JS modules (e.g. binary assets) you can stub them out with the "moduleNameMapper" config option.
+
+    You'll find more details and examples of these config options in the docs:
+    https://jestjs.io/docs/configuration
+    For information about custom transformations, see:
+    https://jestjs.io/docs/code-transformation
+
+    Details:
+
+    SyntaxError: C:\work\demo\s\many\broken.test.js: Unexpected token (2:0)
+
+    [0m [90m 1 |[39m test([32m"never runs"[39m[33m,[39m () [33m=>[39m { expect([35m1[39m)[33m.[39mtoBe([35m1[39m)[33m;[39m [33m;[39m
+    [31m[1m>[22m[39m[90m 2 |[39m
+     [90m   |[39m [31m[1m^[22m[39m[0m
+
+      at constructor (node_modules/@babel/parser/src/parse-error.ts:96:45)
+          at parser.next (<anonymous>)
+          at normalizeFile.next (<anonymous>)
+          at run.next (<anonymous>)
+          at transform.next (<anonymous>)
+
+
+Test Suites: 2 failed, 24 passed, 26 total
+Tests:       1 failed, 24 passed, 25 total
+Snapshots:   0 total
+Time:        1.345 s
+Ran all test suites matching s/many.

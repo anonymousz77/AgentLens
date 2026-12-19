@@ -77,6 +77,16 @@ describe("chooseCommentAction", () => {
 
 // ── formatMarkdownReport ──────────────────────────────────────────────────────
 
+describe("formatMarkdownReport: unrecognised test output", () => {
+  it("shows the note when there is one", () => {
+    const md = formatMarkdownReport(makeResult({ testNote: "The baseline test output was not recognised." }), true);
+    expect(md).toContain("> The baseline test output was not recognised.");
+  });
+  it("shows nothing extra otherwise", () => {
+    expect(formatMarkdownReport(makeResult(), true)).not.toContain("not recognised");
+  });
+});
+
 function makeResult(overrides: Partial<CIPRResult> = {}): CIPRResult {
   return {
     score: 85,

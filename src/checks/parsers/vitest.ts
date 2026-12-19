@@ -1,40 +1,36 @@
 export type { ParseResult } from "./types";
+import { countNamed, fromCounts, parseCoverage, plainText, unparsedResult, type TestCounts } from "./common";
 import type { ParseResult } from "./types";
 
-// Vitest colorizes output even when not in a TTY; strip ANSI before parsing.
-const ANSI_RE = /\x1b\[[0-9;]*m/g;
+// The "Tests" line lists outcomes by name in vitest's own order, e.g.
+// "Tests  1 failed | 4 passed | 1 skipped | 1 todo (7)" or "Tests  5 passed (5)".
+// "Test Files  1 passed (1)" does not match: the word must be exactly "Tests".
+const TESTS_RE = /^[ \t]*Tests[ \t]+(\d+ [a-z]+(?:[ \t]*\|[ \t]*\d+ [a-z]+)*)[ \t]*\(\d+\)/gm;
+// Every test file failed to load: "Tests  no tests".
+const NO_TESTS_RE = /^[ \t]*Tests[ \t]+no tests[ \t]*$/m;
+// "⎯⎯⎯ Failed Suites 1 ⎯⎯⎯": files (or describe blocks) that failed outside a test.
+const FAILED_SUITES_RE = /^[⎯-]+ Failed Suites (\d+) [⎯-]+/gm;
 
-export function parse(output: string, exitCode: number): ParseResult {
-  const plain = output.replace(ANSI_RE, "");
-  // The "Tests" line lists outcomes by name in vitest's own order, e.g.
-  // "Tests  1 failed | 4 passed | 1 skipped | 1 todo (7)" or "Tests  5 passed (5)".
-  // Read each count by name rather than by position.
-  const m = plain.match(/^[ \t]*Tests[ \t]+(\d+ [a-z]+(?:[ \t]*\|[ \t]*\d+ [a-z]+)*)[ \t]*\((\d+)\)/m);
-  if (!m) {
-    if (exitCode === 0) {
-      return { passed: 0, failed: 0, total: 0, coverage_pct: null };
-    }
-    return { passed: 0, failed: 1, total: 1, coverage_pct: null };
+/** Counts from Vitest's summary, or null when the output has none. */
+export function readVitest(plain: string): TestCounts | null {
+  let found = false;
+  let passed = 0;
+  let failed = 0;
+  for (const m of plain.matchAll(TESTS_RE)) {
+    found = true;
+    // Read each count by name rather than by position.
+    passed += countNamed(m[1]!, "passed");
+    failed += countNamed(m[1]!, "failed");
   }
-  const outcome = (name: string): number => {
-    const o = m[1]!.match(new RegExp(`(\\d+) ${name}\\b`));
-    return o ? parseInt(o[1]!, 10) : 0;
-  };
-  const passed = outcome("passed");
-  const failed = outcome("failed");
-  // Skipped and todo tests did not run, so they are not part of the total: a run that skips
-  // some tests must not look like a run in which they regressed (clean baselines assume
-  // passed + failed = total, as the pytest parser reports).
-  const total = passed + failed;
-
-  const coverage_pct = parseCoverage(plain);
-  return { passed, failed, total, coverage_pct };
+  if (!found && !NO_TESTS_RE.test(plain)) return null;
+  // Files that failed to load ran none of their tests (see fromCounts).
+  let loadFailures = 0;
+  for (const m of plain.matchAll(FAILED_SUITES_RE)) loadFailures += parseInt(m[1]!, 10);
+  return { passed, failed, loadFailures };
 }
 
-function parseCoverage(plain: string): number | null {
-  // Coverage table row: "All files |  82.50 | ..."
-  const m = plain.match(/All files\s*\|\s*([\d.]+)/);
-  if (!m || m[1] === undefined) return null;
-  const pct = parseFloat(m[1]);
-  return isNaN(pct) ? null : pct;
+export function parse(output: string, exitCode: number): ParseResult {
+  const plain = plainText(output);
+  const counts = readVitest(plain);
+  return counts === null ? unparsedResult(exitCode) : fromCounts(counts, parseCoverage(plain));
 }

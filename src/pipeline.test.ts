@@ -108,6 +108,23 @@ describe("check result cache (ADR-0006)", () => {
     expect(changed[0]?.cached).toBeUndefined();
   });
 
+  it("reports the test command's exit code, fresh and from the cache, and stores it", async () => {
+    fs.writeFileSync(path.join(repo, "test.js"), 'console.log("Tests  no tests"); process.exit(1)\n');
+    const s0 = takeSnapshot(repo);
+    const fresh = await runChecks(repo, { cacheAt: s0 });
+    expect(fresh[0]).toMatchObject({ passed: 0, failed: 0, total: 0, exit_code: 1 });
+    const cached = await runChecks(repo, { cacheAt: s0 });
+    expect(cached[0]).toMatchObject({ total: 0, exit_code: 1, cached: true });
+
+    const db = openDatabase(repo);
+    try {
+      const handle = openSessionFromPreBaseline(db, repo, { s0Sha: s0, headSha: currentHead(repo), checkResults: fresh }, "test");
+      expect(getChecksByPhase(db, handle.sessionId, "baseline")[0]).toMatchObject({ total: 0, exit_code: 1 });
+    } finally {
+      db.close();
+    }
+  });
+
   it("shares results between the checkout and worktrees of the same tree", async () => {
     const head = git("rev-parse", "HEAD");
     await runChecksAt(repo, head);

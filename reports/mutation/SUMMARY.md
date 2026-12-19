@@ -43,13 +43,13 @@ The first run, before any test was added for it, found two real defects and many
   `passed | failed`, so any failing run was reported as one failure out of one test. Fixed by reading each count by name; skipped and todo tests are left out of the total (as pytest's are), because a clean-baseline comparison treats a smaller `passed` than `total` as regressions.
 - `src/checks/parsers/pytest.ts` (found on CI by the adversarial-input property test): a megabyte-long line of repeated `1 passed` took seconds to scan (quadratic backtracking). Lines over 500 characters are now skipped.
 
-## Surviving mutants (24) and why they stay
+## Surviving mutants (24), the uncovered one (1), and why they stay
 
 All were reviewed. None changes observable behaviour:
 
 - `score.ts` lines 63, 69, 86, 101, 103, 117, 119 (11): `> 0` to `>= 0`, `< 0` to `<= 0`, or the branch forced to true. The
   scorer's `push()` ignores a zero delta, so a zero-count branch is a no-op; these are equivalent mutants.
-- `bisect.ts` lines 16-17 (3): the duplicate-probe guard. With a correct midpoint calculation it cannot trigger; it
+- `bisect.ts` lines 16-17 (3: 2 survived, 1 not covered): the duplicate-probe guard. With a correct midpoint calculation it cannot trigger; it
   exists to turn a future logic error into a loud failure instead of an infinite loop.
 - `eslint.ts`, `pytest.ts`, `ruff.ts`, `vitest.ts` (9): regex mutations that match the same inputs (the leading count of an
   ESLint summary is never read; `\d` versus `\d+` before `passed`; a shorter character class after an ANSI prefix that is

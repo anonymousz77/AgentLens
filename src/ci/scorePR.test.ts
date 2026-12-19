@@ -44,6 +44,16 @@ describe("toChecks", () => {
     expect(checks[0]!.total).toBe(10);
   });
 
+  it("keeps the unparsed mark", () => {
+    expect(toChecks([makeTestCheck({ passed: 0, failed: 1, total: 1, unparsed: true })], "final")[0]!.unparsed).toBe(1);
+    expect(toChecks([makeTestCheck()], "final")[0]!.unparsed).toBe(0);
+  });
+
+  it("keeps the exit code", () => {
+    expect(toChecks([makeTestCheck({ exit_code: 2 })], "final")[0]!.exit_code).toBe(2);
+    expect(toChecks([makeTestCheck()], "final")[0]!.exit_code).toBeNull();
+  });
+
   it("preserves coverage_pct", async () => {
     const results = [makeTestCheck({ coverage_pct: 75.5 })];
     const checks = toChecks(results, "baseline");
@@ -89,6 +99,39 @@ describe("scorePR (clean baseline)", () => {
       runChecksOverride: () => fakeChecks,
     });
     expect(result.finalChecks).toEqual(fakeChecks);
+  });
+
+  it("treats a failing test run with unrecognised output as a suite that produced no results", async () => {
+    const result = await scorePR("/fake/repo", {
+      runChecksOverride: () => [makeTestCheck({ passed: 0, failed: 1, total: 1, unparsed: true })],
+    });
+    expect(result.regressions.map((r) => r.severity)).toEqual(["critical"]);
+    expect(result.testNote).toMatch(/not recognised/);
+  });
+
+  it("fails a test run that exited non-zero after running no tests (every import broken)", async () => {
+    // Vitest "Tests  no tests", Jest "Tests: 0 total", pytest collection errors: a recognised 0/0.
+    const result = await scorePR("/fake/repo", {
+      runChecksOverride: () => [makeTestCheck({ passed: 0, failed: 0, total: 0, exit_code: 1 })],
+    });
+    expect(result.regressions.map((r) => [r.severity, r.description])).toEqual([["critical", "Test suite failed to run (build break)"]]);
+    expect(result.score).toBeLessThan(100);
+  });
+
+  it("keeps a test run that ran no tests and exited cleanly at 100", async () => {
+    const result = await scorePR("/fake/repo", {
+      runChecksOverride: () => [makeTestCheck({ passed: 0, failed: 0, total: 0, exit_code: 0 })],
+    });
+    expect(result.score).toBe(100);
+    expect(result.regressions).toEqual([]);
+  });
+
+  it("does not score a passing test run whose output was not recognised", async () => {
+    const result = await scorePR("/fake/repo", {
+      runChecksOverride: () => [makeTestCheck({ passed: 0, failed: 0, total: 0, unparsed: true })],
+    });
+    expect(result.score).toBe(100);
+    expect(result.regressions).toEqual([]);
   });
 
   it("handles empty check results (no detectable checks)", async () => {

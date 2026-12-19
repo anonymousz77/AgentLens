@@ -16,7 +16,9 @@ import { loadCostConfig } from "../config";
 import { formatCostLine } from "../cost/format";
 import { isInitialized, openDatabase } from "../db/database";
 import { all, transaction, type Db } from "../db/driver";
-import { getDiff, getSessionById, updateSessionCost } from "../db/sessions";
+import { getDiff, resolveSession, updateSessionCost } from "../db/sessions";
+
+export { resolveSession };
 import { assertGitRepo } from "../git/snapshot";
 import { resolveCost, type ResolvedCost } from "../run/wiring";
 import type { Session } from "../types";
@@ -35,17 +37,6 @@ export interface IngestResult {
   /** The agent session attached (or that would be, with `--dry-run`); null when none was picked. */
   attached: { file: string; usage: AgentUsage } | null;
   cost: ResolvedCost | null;
-}
-
-/** A session by full id or unique prefix (the `#1a2b3c4d` Skry prints). */
-export function resolveSession(db: Db, id: string): Session {
-  const exact = getSessionById(db, id);
-  if (exact) return exact;
-  if (!/^[0-9a-f-]{4,36}$/i.test(id)) throw new Error(`Session not found: ${id}`);
-  const rows = all<Session>(db, "SELECT * FROM sessions WHERE id LIKE ? ORDER BY started_at DESC LIMIT 2", `${id.toLowerCase()}%`);
-  if (rows.length === 0) throw new Error(`Session not found: ${id}`);
-  if (rows.length > 1) throw new Error(`Session id ${id} is ambiguous: give more characters`);
-  return rows[0]!;
 }
 
 function overlaps(u: AgentUsage, s: { started_at: string; ended_at: string | null }): boolean {

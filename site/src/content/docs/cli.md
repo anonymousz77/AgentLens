@@ -48,7 +48,8 @@ always exit 0; errors go to `.skry/logs/hooks.log` as codes, never as prompt or 
 ### `skry hooks uninstall`
 
 Remove Skry's entries from one scope (`--agent`, `--scope`, `--json`). Install followed by uninstall returns the
-settings file to its original bytes. With `--otel`, also remove the telemetry variables `install --otel` wrote, as
+settings file to its original bytes. A settings file that did not exist until `install` created it is deleted once
+nothing else is left in it; a file you created is never deleted. With `--otel`, also remove the telemetry variables `install --otel` wrote, as
 long as they still hold Skry's values.
 
 ### `skry hooks status`
@@ -89,7 +90,13 @@ half of a file says so here instead of reporting partial numbers. See [Recording
 
 ### `skry run [options] -- <command…>`
 
-Wrap a command-line agent: take the baseline, run the command, and finalise the session when it exits.
+Wrap a command-line agent: take the baseline, run the command, and finalise the session when it exits. The command
+is started directly, without a shell, so each argument reaches the agent exactly as typed:
+`skry run --agent codex -- codex exec "fix the failing test"` gives Codex one prompt argument, and characters such as
+`&`, `|` or `$` are not interpreted. Windows `.cmd` launchers (`npx`, `codex`, `claude`) are resolved for you.
+They run through `cmd.exe`, which cannot pass an argument with a line break, so a multi-line prompt is refused: save it
+to a file and pass it with the agent's own prompt-file option. When the command cannot be started at all, the session
+is ended without a score (`ended_reason` `spawn-failed`) and `skry run` exits with code 1.
 
 | Option | Effect |
 |---|---|
@@ -144,9 +151,13 @@ Detect and run the project's checks once, without recording a session. Use it to
 Recompute and print the score, breakdown and regressions for a session (default: the latest). `--json` prints
 machine-readable output.
 
+Wherever a command takes a session id (`score`, `bisect`, `judge`, `ingest --session`), the full id or a unique
+prefix of at least 4 characters works, such as the 8 characters `skry sessions` shows. A prefix that matches more
+than one session is an error that lists the matches.
+
 ### `skry sessions`
 
-List every recorded session. `--json` for machine-readable output.
+List every recorded session, with times in local time. `--json` for machine-readable output (ISO 8601, UTC).
 
 ### `skry stats`
 

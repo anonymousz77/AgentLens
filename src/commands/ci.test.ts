@@ -4,8 +4,8 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const spawnSync = vi.fn();
-vi.mock("node:child_process", async (orig) => ({
-  ...(await orig<typeof import("node:child_process")>()),
+vi.mock("cross-spawn", async (orig) => ({
+  ...(await orig<typeof import("cross-spawn")>()),
   spawnSync: (...args: unknown[]) => spawnSync(...args, { windowsHide: true }),
 }));
 
@@ -31,6 +31,34 @@ describe("runCIInit", () => {
     runCIInit(repo);
     expect(process.exitCode).toBe(1);
     expect(fs.existsSync(path.join(repo, ".github"))).toBe(false);
+  });
+
+  it("says the package is not published yet and points to the CI docs when the registry has no such version", () => {
+    spawnSync.mockReturnValue({ status: 1, stderr: "npm error code E404\nnpm error 404 Not Found - GET https://registry.npmjs.org/skry - Not found" });
+    runCIInit(repo);
+    const msg = vi.mocked(console.error).mock.calls.flat().join("\n");
+    expect(msg).toMatch(/not published on npm yet/);
+    expect(msg).toMatch(/\/docs\/ci\//);
+    expect(msg).not.toMatch(/npx skry@latest/);
+  });
+
+  it("does not blame publishing when the lock fails for another reason", () => {
+    spawnSync.mockReturnValue({ status: 1, stderr: "npm error code ENOTFOUND\nnpm error network request failed" });
+    runCIInit(repo);
+    const msg = vi.mocked(console.error).mock.calls.flat().join("\n");
+    expect(msg).not.toMatch(/not published/);
+    expect(msg).toMatch(/ENOTFOUND/);
+    expect(msg).toMatch(/\/docs\/ci\//);
+  });
+
+  it("locks the version with npm, argv only and never through a shell", () => {
+    spawnSync.mockReturnValue({ status: 1, stderr: "" });
+    runCIInit(repo);
+    const [cmd, args, opts] = spawnSync.mock.calls[0] as [string, string[], { shell?: unknown; windowsHide?: boolean }];
+    expect(cmd).toBe("npm");
+    expect(args).toContain("--package-lock-only");
+    expect(opts.shell).toBeFalsy();
+    expect(opts.windowsHide).toBe(true);
   });
 
   it("writes the workflow, manifest and lockfile once the lock succeeds", () => {

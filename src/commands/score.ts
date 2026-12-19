@@ -1,15 +1,15 @@
 import pc from "picocolors";
-import { isInitialized, openDatabase } from "../db/database";
+import { isInitialized, openDatabase, openReadonlyDatabase } from "../db/database";
 import {
   getChecksByPhase,
   getDiff,
   getLatestSession,
-  getSessionById,
+  resolveSession,
 } from "../db/sessions";
 import { loadScoringConfig } from "../config";
 import { computeScore } from "../scoring/score";
 import { detectRegressions } from "../scoring/regressions";
-import { printScoreReport } from "../scoring/format";
+import { printScoreReport, unrecognisedTestNote } from "../scoring/format";
 import { getSessionDetail } from "../api/read";
 
 export function runScore(cwd: string, sessionId?: string, opts: { json?: boolean } = {}): void {
@@ -20,7 +20,16 @@ export function runScore(cwd: string, sessionId?: string, opts: { json?: boolean
   }
 
   if (opts.json) {
-    const detail = getSessionDetail(cwd, sessionId);
+    let fullId = sessionId;
+    if (sessionId !== undefined) {
+      const ro = openReadonlyDatabase(cwd);
+      try {
+        fullId = resolveSession(ro, sessionId).id;
+      } finally {
+        ro.close();
+      }
+    }
+    const detail = getSessionDetail(cwd, fullId);
     if (detail === null) {
       if (sessionId !== undefined) {
         throw new Error(`Session not found: ${sessionId}`);
@@ -35,16 +44,16 @@ export function runScore(cwd: string, sessionId?: string, opts: { json?: boolean
 
   const db = openDatabase(cwd);
 
-  const session =
-    sessionId !== undefined
-      ? getSessionById(db, sessionId)
-      : getLatestSession(db);
+  let session;
+  try {
+    session = sessionId !== undefined ? resolveSession(db, sessionId) : getLatestSession(db);
+  } catch (e) {
+    db.close();
+    throw e;
+  }
 
   if (session === undefined) {
     db.close();
-    if (sessionId !== undefined) {
-      throw new Error(`Session not found: ${sessionId}`);
-    }
     throw new Error("No sessions recorded yet. Run `skry session start` first.");
   }
 
@@ -67,5 +76,5 @@ export function runScore(cwd: string, sessionId?: string, opts: { json?: boolean
 
   const sid = pc.cyan("#" + session.id.substring(0, 8));
   console.log(pc.dim(`Session ${sid}`));
-  printScoreReport(scoreResult, regressions);
+  printScoreReport(scoreResult, regressions, unrecognisedTestNote(baseline, final));
 }
