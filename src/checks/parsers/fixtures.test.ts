@@ -55,6 +55,15 @@ describe("JS test output (selectParsers('js').test)", () => {
     expect(js(read(file), exitCode)).toEqual(expected);
   });
 
+  it("counts one runner's load failures when another runner in the same output ran tests (monorepo)", () => {
+    // Every Jest suite failed to load, Vitest's tests passed: the Jest breakage must not disappear.
+    expect(js(read("jest/compile.txt") + read("node-test/pass-spec.txt"), 1)).toEqual(counts(2, 1));
+    expect(js(read("vitest/broken.txt") + read("jest/pass.txt"), 1)).toEqual(counts(2, 1));
+    expect(js(read("jest/compile.txt") + read("vitest/mixed.txt"), 1)).toEqual(counts(1, 2));
+    // Both runners broke completely: still no results.
+    expect(js(read("jest/compile.txt") + read("vitest/broken.txt"), 1)).toEqual(counts(0, 0));
+  });
+
   it("is not fooled by Jest's 'Test Suites:' line on its own", () => {
     const r = js("Test Suites: 3 failed, 3 total\n", 1);
     expect(r.unparsed).toBe(true);

@@ -12,6 +12,8 @@ export function plainText(output: string): string {
 export interface TestCounts {
   passed: number;
   failed: number;
+  /** Test files that failed to load: none of their tests ran (see fromCounts). */
+  loadFailures?: number;
 }
 
 /**
@@ -24,9 +26,22 @@ export function unparsedResult(exitCode: number): ParseResult {
   return { passed: 0, failed, total: failed, coverage_pct: null, unparsed: true };
 }
 
-/** Builds a result from counts; skipped and todo tests are never part of the total. */
+/**
+ * Builds a result from counts; skipped and todo tests are never part of the
+ * total. A file that failed to load is one failure next to the tests that ran;
+ * when no test ran at all the run produced no results (scoring reads it as a
+ * build break). Applied once to the counts of every runner in the output, so
+ * one runner's complete breakage still counts next to another runner's tests.
+ */
 export function fromCounts(counts: TestCounts, coverage_pct: number | null): ParseResult {
-  return { passed: counts.passed, failed: counts.failed, total: counts.passed + counts.failed, coverage_pct };
+  const ran = counts.passed + counts.failed;
+  const failed = counts.failed + (ran > 0 ? (counts.loadFailures ?? 0) : 0);
+  return { passed: counts.passed, failed, total: counts.passed + failed, coverage_pct };
+}
+
+/** The sum of several runners' counts. */
+export function addCounts(a: TestCounts, b: TestCounts): TestCounts {
+  return { passed: a.passed + b.passed, failed: a.failed + b.failed, loadFailures: (a.loadFailures ?? 0) + (b.loadFailures ?? 0) };
 }
 
 /**

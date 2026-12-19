@@ -18,11 +18,8 @@ export function readJest(plain: string): TestCounts | null {
     passed += countNamed(m[1]!, "passed");
     failed += countNamed(m[1]!, "failed");
   }
-  if (!found) return NO_TESTS_RE.test(plain) ? { passed: 0, failed: 0 } : null;
-  // As for Vitest: a suite that failed to load is one failure next to tests
-  // that ran; with no test run at all, the run produced no results.
-  if (passed + failed > 0) failed += plain.match(SUITE_FAILED_RE)?.length ?? 0;
-  return { passed, failed };
+  if (!found && !NO_TESTS_RE.test(plain)) return null;
+  return { passed, failed, loadFailures: plain.match(SUITE_FAILED_RE)?.length ?? 0 };
 }
 
 export function parse(output: string, exitCode: number): ParseResult {

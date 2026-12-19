@@ -277,8 +277,8 @@ the preferred source.
   directly or through `npm test`), adding up every summary found; Python's as
   pytest. Skipped and todo tests are not part of the total. A suite that fails
   to load (Jest "Test suite failed to run", a Vitest failed suite, a pytest
-  setup error) is one failure next to the tests that ran; when no test ran at
-  all the run produced no results. Test output that matches no format is
+  setup error) is one failure next to the tests that ran, those of any runner
+  in the same output; when no test ran at all the run produced no results. Test output that matches no format is
   **unparsed**, never 0/0: it is stored with `checks.unparsed = 1` and scored
   as missing data (an unparsed baseline, or a final run that exited 0, skips
   the test rules). A final run that **failed without results** (unparsed

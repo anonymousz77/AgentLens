@@ -22,14 +22,11 @@ export function readVitest(plain: string): TestCounts | null {
     passed += countNamed(m[1]!, "passed");
     failed += countNamed(m[1]!, "failed");
   }
-  if (!found) return NO_TESTS_RE.test(plain) ? { passed: 0, failed: 0 } : null;
-  // A suite that failed to load ran none of its tests: count it as one failure
-  // next to the tests that did run. When no test ran at all the run produced
-  // no results, which scoring reads as a build break.
-  if (passed + failed > 0) {
-    for (const m of plain.matchAll(FAILED_SUITES_RE)) failed += parseInt(m[1]!, 10);
-  }
-  return { passed, failed };
+  if (!found && !NO_TESTS_RE.test(plain)) return null;
+  // Files that failed to load ran none of their tests (see fromCounts).
+  let loadFailures = 0;
+  for (const m of plain.matchAll(FAILED_SUITES_RE)) loadFailures += parseInt(m[1]!, 10);
+  return { passed, failed, loadFailures };
 }
 
 export function parse(output: string, exitCode: number): ParseResult {

@@ -1,4 +1,4 @@
-import { fromCounts, parseCoverage, plainText, unparsedResult } from "./common";
+import { addCounts, fromCounts, parseCoverage, plainText, unparsedResult, type TestCounts } from "./common";
 import { readJest } from "./jest";
 import { readNodeTest } from "./nodeTest";
 import { readVitest } from "./vitest";
@@ -12,14 +12,12 @@ import type { ParseResult } from "./types";
  */
 export function parse(output: string, exitCode: number): ParseResult {
   const plain = plainText(output);
-  let found = false;
-  const sum = { passed: 0, failed: 0 };
+  let sum: TestCounts | null = null;
   for (const read of [readVitest, readJest, readNodeTest]) {
     const c = read(plain);
-    if (c === null) continue;
-    found = true;
-    sum.passed += c.passed;
-    sum.failed += c.failed;
+    if (c !== null) sum = sum === null ? c : addCounts(sum, c);
   }
-  return found ? fromCounts(sum, parseCoverage(plain)) : unparsedResult(exitCode);
+  // Load failures are weighed against the tests of every runner together
+  // (fromCounts), so one runner's complete breakage is never hidden.
+  return sum !== null ? fromCounts(sum, parseCoverage(plain)) : unparsedResult(exitCode);
 }

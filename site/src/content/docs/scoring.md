@@ -60,7 +60,8 @@ the side of not accusing the agent:
   The CLI's reports, the CI report and the dashboard say when the output was not recognised.
 - **Skipped and todo tests** did not run, so they are not part of the total. A test file that fails to load (Jest's
   "Test suite failed to run", a Vitest failed suite, a pytest setup error) counts as one failing test next to the
-  tests that ran; if no test ran at all, the suite produced no results.
+  tests that ran, including those of another runner in the same output (a monorepo running Jest and Vitest); if no
+  test ran at all, the suite produced no results.
 - **In CI without a base** (clean-baseline mode) the baseline is every final test passing. A final run that failed
   without results is compared against at least one passing test, so a change that breaks every test import is a
   build break, never 0 of 0 against 0 of 0.
