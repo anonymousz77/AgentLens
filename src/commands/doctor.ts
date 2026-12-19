@@ -12,6 +12,7 @@ import { isInitialized, openDatabase } from "../db/database";
 import { all, type Db } from "../db/driver";
 import { SKRY_DIR } from "../db/paths";
 import { parseStoredStats, type ParseStats } from "../capture/usage";
+import { localTime } from "./time";
 import { openOtelStoreReadOnly, otelStorePath, storeSummary, type StoreSummary } from "../otel/store";
 
 export interface DoctorReport {
@@ -123,7 +124,7 @@ export function runDoctor(cwd: string, opts: { json?: boolean } = {}): void {
 
   console.log(pc.bold("Capture"));
   if (report.lastEvents.length === 0) console.log(pc.dim("  no hook events recorded (see `skry hooks status`)"));
-  for (const e of report.lastEvents) console.log(`  last ${e.source} event: ${e.event} at ${e.at}`);
+  for (const e of report.lastEvents) console.log(`  last ${e.source} event: ${e.event} at ${localTime(e.at)}`);
   console.log(`  worker queue: ${report.queue.open} open, ${report.queue.pending} waiting to be scored`);
 
   console.log(pc.bold("\nFailed captures"));
@@ -131,14 +132,14 @@ export function runDoctor(cwd: string, opts: { json?: boolean } = {}): void {
   for (const f of report.failed) {
     console.log(
       pc.red(`  #${short(f.id)}`) +
-        ` ${f.source ?? "?"} session ${f.agent_session_id ?? "?"}, started ${f.started_at}, ${f.attempts} attempts` +
+        ` ${f.source ?? "?"} session ${f.agent_session_id ?? "?"}, started ${localTime(f.started_at)}, ${f.attempts} attempts` +
         pc.dim(" (capture-failed: the worker gave up; see the log below)")
     );
   }
 
   if (report.unrunnable.length > 0) {
     console.log(pc.bold("\nChecks that could not run in a worktree"));
-    for (const u of report.unrunnable) console.log(`  #${short(u.id)} started ${u.started_at}`);
+    for (const u of report.unrunnable) console.log(`  #${short(u.id)} started ${localTime(u.started_at)}`);
     console.log(pc.dim("  The test run found no tests on either side, usually because it needs a gitignored file (.env, generated code)."));
     console.log(pc.dim("  `skry watch` checks the live tree instead."));
   }
@@ -154,7 +155,7 @@ export function runDoctor(cwd: string, opts: { json?: boolean } = {}): void {
   console.log(pc.bold("\nClaude Code telemetry (skry otel serve)"));
   if (report.otel === null) console.log(pc.dim("  no telemetry received on this machine"));
   else {
-    const last = report.otel.lastReceivedMs === null ? "never" : new Date(report.otel.lastReceivedMs).toISOString();
+    const last = report.otel.lastReceivedMs === null ? "never" : localTime(report.otel.lastReceivedMs);
     console.log(`  ${report.otel.events.toLocaleString("en-US")} events from ${report.otel.sessions} agent sessions, ${report.otel.points.toLocaleString("en-US")} metric points; last received ${last}`);
     console.log(pc.dim(`  ${report.otel.file}`));
   }

@@ -33,11 +33,8 @@ describe("vitest parser", () => {
     expect(r.total).toBe(5);
   });
 
-  it("returns zeros when exit 0 and no test summary found", () => {
-    const r = parse("No tests found", 0);
-    expect(r.passed).toBe(0);
-    expect(r.failed).toBe(0);
-    expect(r.total).toBe(0);
+  it("reports output without a test summary as unparsed, never as a clean run", () => {
+    expect(parse("No tests found", 0)).toEqual({ passed: 0, failed: 0, total: 0, coverage_pct: null, unparsed: true });
   });
 
   it("parses coverage percentage from table", () => {

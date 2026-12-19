@@ -225,3 +225,64 @@ index abc..def 100644
     expect(result[0]!.file).toBe("new.ts");
   });
 });
+
+describe("detectRegressions: test output Skry did not recognise", () => {
+  const unparsed = (phase: CheckPhase, exitCode: number): Check => ({
+    ...c("test", phase, 0, exitCode === 0 ? 0 : 1, exitCode === 0 ? 0 : 1),
+    unparsed: 1,
+  });
+
+  it("raises nothing for tests when the baseline output was not recognised", () => {
+    expect(detectRegressions([unparsed("baseline", 0)], [unparsed("final", 1)], SAMPLE_PATCH)).toEqual([]);
+    expect(detectRegressions([unparsed("baseline", 1)], [c("test", "final", 0, 3, 3)], SAMPLE_PATCH)).toEqual([]);
+  });
+
+  it("raises a build break when a clean suite's final run fails with unrecognised output", () => {
+    const r = detectRegressions([c("test", "baseline", 2, 0, 2)], [unparsed("final", 1)], SAMPLE_PATCH);
+    expect(r.map((x) => [x.severity, x.description])).toEqual([["critical", "Test suite failed to run (build break)"]]);
+  });
+
+  it("raises a build break when the final run exited non-zero after running no tests", () => {
+    const ranNone = (exit_code: number | null): Check => ({ ...c("test", "final", 0, 0, 0), exit_code });
+    for (const baseline of [c("test", "baseline", 2, 0, 2), c("test", "baseline", 3, 1, 4)]) {
+      const r = detectRegressions([baseline], [ranNone(1)], SAMPLE_PATCH);
+      expect(r.map((x) => [x.severity, x.description])).toEqual([["critical", "Test suite failed to run (build break)"]]);
+    }
+    const r = detectRegressions([c("test", "baseline", 3, 1, 4)], [unparsed("final", 1)], SAMPLE_PATCH);
+    expect(r.map((x) => [x.severity, x.description])).toEqual([["critical", "Test suite failed to run (build break)"]]);
+    expect(detectRegressions([c("test", "baseline", 3, 1, 4)], [ranNone(0)], SAMPLE_PATCH)).toEqual([]);
+  });
+
+  it("raises nothing when the final run exited cleanly with unrecognised output", () => {
+    expect(detectRegressions([c("test", "baseline", 2, 0, 2)], [unparsed("final", 0)], SAMPLE_PATCH)).toEqual([]);
+  });
+});
+
+describe("detectRegressions: when test regressions are critical", () => {
+  const sev = (bPassed: number, fPassed: number, fFailed: number) =>
+    detectRegressions([c("test", "baseline", bPassed, 0, bPassed)], [c("test", "final", fPassed, fFailed, fPassed + fFailed)], "")
+      .filter((r) => r.description.includes("regressed"))
+      .map((r) => r.severity);
+
+  it("is critical when every passing test regressed (the whole suite broke)", () => {
+    expect(sev(2, 0, 2)).toEqual(["critical"]);
+    expect(sev(1, 0, 1)).toEqual(["critical"]);
+  });
+
+  it("is critical when at least half of the baseline's passing tests regressed", () => {
+    expect(sev(10, 5, 5)).toEqual(["critical"]);
+    expect(sev(9, 4, 5)).toEqual(["critical"]);
+    expect(sev(3, 1, 2)).toEqual(["critical"]);
+  });
+
+  it("stays high below half", () => {
+    expect(sev(10, 6, 4)).toEqual(["high"]);
+    expect(sev(9, 5, 4)).toEqual(["high"]);
+    expect(sev(3, 2, 1)).toEqual(["high"]);
+  });
+
+  it("keeps new failures beyond the regressed tests high", () => {
+    const r = detectRegressions([c("test", "baseline", 0, 0, 0)], [c("test", "final", 0, 2, 2)], "");
+    expect(r.map((x) => [x.severity, x.description])).toEqual([["high", "2 new test failures introduced"]]);
+  });
+});

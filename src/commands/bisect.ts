@@ -1,6 +1,6 @@
 import pc from "picocolors";
 import { isInitialized, openDatabase } from "../db/database";
-import { getSessionById } from "../db/sessions";
+import { resolveSession } from "../db/sessions";
 import { getChecksByPhase } from "../db/sessions";
 import { executeBisect } from "../bisect/run";
 import type { CheckKind } from "../types";
@@ -23,11 +23,12 @@ export async function runBisect(
   }
 
   const db = openDatabase(cwd);
-  const session = getSessionById(db, sessionId);
-
-  if (session === undefined) {
+  let session;
+  try {
+    session = resolveSession(db, sessionId);
+  } catch (e) {
     db.close();
-    throw new Error(`Session not found: ${sessionId}`);
+    throw e;
   }
 
   if (!session.git_base_sha || !session.git_head_sha) {

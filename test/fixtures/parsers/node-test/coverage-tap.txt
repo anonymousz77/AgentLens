@@ -1,0 +1,31 @@
+TAP version 13
+# Subtest: positive
+ok 1 - positive
+  ---
+  duration_ms: 0.5787
+  type: 'test'
+  ...
+# Subtest: negative
+ok 2 - negative
+  ---
+  duration_ms: 0.0605
+  type: 'test'
+  ...
+1..2
+# tests 2
+# suites 0
+# pass 2
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 82.1161
+# start of coverage report
+# ----------------------------------------------------------
+# file      | line % | branch % | funcs % | uncovered lines
+# ----------------------------------------------------------
+# lib.cjs   |  83.33 |    75.00 |  100.00 | 4
+# ----------------------------------------------------------
+# all files |  83.33 |    75.00 |  100.00 | 
+# ----------------------------------------------------------
+# end of coverage report

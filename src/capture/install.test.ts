@@ -175,10 +175,43 @@ describe("Cursor hooks.json", () => {
     expect(read(file)).toBe(original);
   });
 
-  it("a hooks.json Skry created alone is emptied, not left with Skry's scaffolding", () => {
+  it("a hooks.json Skry created alone is removed on uninstall, not left with Skry's scaffolding", () => {
     installHooks(ctx(), { agent: "cursor", scope: "user" });
     const file = settingsPath("cursor", "user", ctx());
     uninstallHooks(ctx(), "cursor", "user");
+    expect(fs.existsSync(file)).toBe(false);
+  });
+});
+
+describe("settings files Skry created", () => {
+  it("removes a settings.local.json that install created once it is empty again", () => {
+    const file = settingsPath("claude-code", "local", ctx());
+    expect(fs.existsSync(file)).toBe(false);
+    installHooks(ctx(), { agent: "claude-code", scope: "local" });
+    expect(fs.existsSync(file)).toBe(true);
+    expect(uninstallHooks(ctx(), "claude-code", "local")).toMatchObject({ removed: 5, deleted: true });
+    expect(fs.existsSync(file)).toBe(false);
+    // Installing again records it again.
+    installHooks(ctx(), { agent: "claude-code", scope: "local" });
+    uninstallHooks(ctx(), "claude-code", "local");
+    expect(fs.existsSync(file)).toBe(false);
+  });
+
+  it("keeps a file Skry created when the user has added settings to it", () => {
+    const file = settingsPath("claude-code", "local", ctx());
+    installHooks(ctx(), { agent: "claude-code", scope: "local" });
+    const doc = JSON.parse(read(file)) as Record<string, unknown>;
+    fs.writeFileSync(file, JSON.stringify({ ...doc, model: "opus" }, null, 2));
+    expect(uninstallHooks(ctx(), "claude-code", "local")).toMatchObject({ deleted: false });
+    expect(JSON.parse(read(file))).toEqual({ model: "opus" });
+  });
+
+  it("never removes a file the user created, even an empty one", () => {
+    const file = settingsPath("claude-code", "local", ctx());
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, "{}\n");
+    installHooks(ctx(), { agent: "claude-code", scope: "local" });
+    expect(uninstallHooks(ctx(), "claude-code", "local")).toMatchObject({ deleted: false });
     expect(JSON.parse(read(file))).toEqual({});
   });
 });

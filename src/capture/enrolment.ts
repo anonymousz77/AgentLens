@@ -48,6 +48,12 @@ export function repoIdentity(repoRoot: string): string | null {
 interface EnrolmentFile {
   version: 1;
   repositories: Record<string, { path: string; enrolledAt: string }>;
+  /**
+   * Hook settings files that did not exist until `skry hooks install` wrote
+   * them. Uninstall deletes such a file once it is an empty object again, and
+   * never touches a file the user created.
+   */
+  createdFiles?: string[];
 }
 
 export function enrolmentFile(env: NodeJS.ProcessEnv = process.env): string {
@@ -58,7 +64,8 @@ function read(file: string): EnrolmentFile {
   try {
     const doc = JSON.parse(fs.readFileSync(file, "utf8")) as Partial<EnrolmentFile>;
     if (doc && typeof doc.repositories === "object" && doc.repositories !== null && !Array.isArray(doc.repositories)) {
-      return { version: 1, repositories: doc.repositories };
+      const created = Array.isArray(doc.createdFiles) ? doc.createdFiles.filter((f): f is string => typeof f === "string") : [];
+      return { version: 1, repositories: doc.repositories, ...(created.length > 0 ? { createdFiles: created } : {}) };
     }
   } catch {
     // Missing or unreadable: nothing is enrolled.
@@ -99,4 +106,36 @@ export function unenrol(repoRoot: string, env: NodeJS.ProcessEnv = process.env):
   delete doc.repositories[id];
   write(file, doc);
   return true;
+}
+
+/** One spelling per file: absolute, and case-folded where the file system ignores case. */
+function fileKey(file: string): string {
+  const abs = path.resolve(file);
+  return process.platform === "win32" ? abs.toLowerCase() : abs;
+}
+
+/** Records that Skry created a hook settings file (see EnrolmentFile.createdFiles). */
+export function recordCreatedFile(file: string, env: NodeJS.ProcessEnv = process.env): void {
+  const store = enrolmentFile(env);
+  const doc = read(store);
+  const key = fileKey(file);
+  const created = doc.createdFiles ?? [];
+  if (created.includes(key)) return;
+  write(store, { ...doc, createdFiles: [...created, key] });
+}
+
+/** Whether Skry created this hook settings file. */
+export function isCreatedFile(file: string, env: NodeJS.ProcessEnv = process.env): boolean {
+  return (read(enrolmentFile(env)).createdFiles ?? []).includes(fileKey(file));
+}
+
+/** Forgets a created file (after deleting it, or when it no longer exists). */
+export function forgetCreatedFile(file: string, env: NodeJS.ProcessEnv = process.env): void {
+  const store = enrolmentFile(env);
+  const doc = read(store);
+  const key = fileKey(file);
+  if (!(doc.createdFiles ?? []).includes(key)) return;
+  const rest = (doc.createdFiles ?? []).filter((f) => f !== key);
+  const { createdFiles: _drop, ...base } = doc;
+  write(store, rest.length > 0 ? { ...base, createdFiles: rest } : base);
 }

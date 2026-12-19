@@ -20,6 +20,7 @@ export interface Check {
     cached?: number;
     // (undocumented)
     coverage_pct: number | null;
+    exit_code?: number | null;
     // (undocumented)
     failed: number;
     // (undocumented)
@@ -40,6 +41,7 @@ export interface Check {
     timed_out?: number;
     // (undocumented)
     total: number;
+    unparsed?: number;
 }
 
 // @public
@@ -112,6 +114,7 @@ export interface ParseResult {
     passed: number;
     // (undocumented)
     total: number;
+    unparsed?: boolean;
 }
 
 // @public (undocumented)

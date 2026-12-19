@@ -3,7 +3,9 @@ import fs from "node:fs";
 import pc from "picocolors";
 import { runChecks } from "../pipeline";
 import { computeScore } from "../scoring/score";
+import { unrecognisedTestNote } from "../scoring/format";
 import { detectRegressions } from "../scoring/regressions";
+import { failedWithoutResults } from "../scoring/tests";
 import { loadScoringConfig, type ConfigSource } from "../config";
 import { isCiEnvironment } from "../checks/cache";
 import { createWorktree, removeWorktree } from "./worktree";
@@ -21,6 +23,8 @@ export interface CIPRResult {
   finalChecks: PreCheckResult[];
   baselineMode: BaselineMode;
   baselineNote?: string;
+  /** Set when test output was not recognised (see unrecognisedTestNote). */
+  testNote?: string;
   /** Base commit the pull request was compared against (delta mode). */
   baseSha?: string;
   /**
@@ -46,21 +50,28 @@ export function toChecks(results: PreCheckResult[], phase: CheckPhase): Check[] 
     coverage_pct: r.coverage_pct,
     runtime_ms: r.runtime_ms,
     raw_output: r.raw_output,
+    unparsed: r.unparsed ? 1 : 0,
+    exit_code: r.exit_code ?? null,
   }));
 }
 
 // Synthesizes a "clean" baseline from final checks: all tests passing, zero type/lint errors.
+// A final test run that failed without producing results (unrecognised output, or a summary of
+// zero tests from a command that exited non-zero) gets a clean baseline of at least one test, so
+// it reads as a build break: never 0/0 against 0/0, a clean pass. One whose unrecognised output
+// came from a passing command is missing data.
 function synthesizeBaseline(finalChecks: PreCheckResult[]): Check[] {
-  return finalChecks.map((r, i) => {
+  return toChecks(finalChecks, "final").map((r, i) => {
     if (r.kind === "test") {
+      const total = failedWithoutResults(r) ? Math.max(1, r.total) : r.total;
       return {
         id: `ci-baseline-synth-${i}`,
         session_id: "ci",
         kind: r.kind,
         phase: "baseline" as const,
-        passed: r.total,
+        passed: total,
         failed: 0,
-        total: r.total,
+        total,
         coverage_pct: null,
         runtime_ms: null,
         raw_output: null,
@@ -248,6 +259,7 @@ export async function scorePR(repoRoot: string, opts: ScorePROptions = {}): Prom
   const scoringConfig = loadScoringConfig(repoRoot, { ci: configSource() });
   const scoreResult = computeScore({ baseline: baselineChecks, final: finalCheckObjs }, scoringConfig);
   const regressions = detectRegressions(baselineChecks, finalCheckObjs, patch);
+  const testNote = unrecognisedTestNote(baselineChecks, finalCheckObjs);
 
   return {
     score: scoreResult.score,
@@ -256,6 +268,7 @@ export async function scorePR(repoRoot: string, opts: ScorePROptions = {}): Prom
     finalChecks,
     baselineMode,
     ...(baselineNote !== undefined ? { baselineNote } : {}),
+    ...(testNote !== null ? { testNote } : {}),
     ...(ciBaseSha !== undefined ? { baseSha: ciBaseSha } : {}),
     ...(configSha !== undefined ? { configSha } : {}),
     configSource: configSource(),

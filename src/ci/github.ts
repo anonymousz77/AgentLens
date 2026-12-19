@@ -123,6 +123,11 @@ export function formatMarkdownReport(result: CIPRResult, pass: boolean): string 
     "",
   ];
 
+  if (result.testNote) {
+    lines.push(`> ${result.testNote}`);
+    lines.push("");
+  }
+
   if (result.breakdown.length > 0) {
     lines.push("### Score Breakdown");
     lines.push("");

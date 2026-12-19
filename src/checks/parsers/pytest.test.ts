@@ -53,19 +53,16 @@ test_foo.py FFF                                                          [100%]
     expect(r.total).toBe(3);
   });
 
-  it("returns zeros for empty output with exit 0", () => {
-    const r = parse("", 0);
-    expect(r.passed).toBe(0);
-    expect(r.failed).toBe(0);
-    expect(r.total).toBe(0);
-    expect(r.coverage_pct).toBeNull();
+  it("reports empty output with exit 0 as unparsed, not as a clean run", () => {
+    expect(parse("", 0)).toEqual({ passed: 0, failed: 0, total: 0, coverage_pct: null, unparsed: true });
   });
 
-  it("returns 0/1 fallback for unparseable output with exit 1", () => {
+  it("returns an unparsed 0/1 fallback for unparseable output with exit 1", () => {
     const r = parse("something went wrong", 1);
     expect(r.passed).toBe(0);
     expect(r.failed).toBe(1);
     expect(r.total).toBe(1);
+    expect(r.unparsed).toBe(true);
   });
 
   it("parses coverage percentage from pytest-cov TOTAL line", () => {
@@ -95,13 +92,13 @@ FAILED tests/test_money.py::test_format_usd_negative - AssertionError
     expect(r.total).toBe(22);
   });
 
-  it("ignores skipped/warnings/errors entries in the summary line", () => {
+  it("counts errors as failures and ignores skipped and warnings entries in the summary line", () => {
     const output =
       "==== 2 failed, 40 passed, 3 skipped, 5 warnings, 1 error in 4.51s (0:00:04) ====";
     const r = parse(output, 1);
     expect(r.passed).toBe(40);
-    expect(r.failed).toBe(2);
-    expect(r.total).toBe(42);
+    expect(r.failed).toBe(3);
+    expect(r.total).toBe(43);
   });
 
   it("parses coverage from a pytest-cov TOTAL line without branch columns", () => {

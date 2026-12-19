@@ -11,7 +11,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { isInitialized, skryDir } from "../db/database";
-import { enrol, isEnrolled, unenrol } from "./enrolment";
+import { enrol, forgetCreatedFile, isCreatedFile, isEnrolled, recordCreatedFile, unenrol } from "./enrolment";
 import { editJsonFile, readJsonDocument, serialise, withFileLock, writeAtomic } from "./settingsFile";
 import type { HookAgent } from "./hookInput";
 import { readGranularity, type Granularity } from "./granularity";
@@ -250,6 +250,7 @@ export function installHooks(ctx: InstallContext, opts: InstallOptions): Install
   const file = settingsPath(opts.agent, opts.scope, ctx);
   const resolved = ctx.program !== undefined ? { program: ctx.program, onPath: ctx.program === "skry" } : resolveProgram(ctx.env);
   let legacy = { legacyFound: 0, legacyRemoved: 0 };
+  const existed = fs.existsSync(file);
   const changed = editJsonFile(file, (settings) => {
     legacy = applyInstall(settings, opts.agent, opts.scope, resolved.program, file, opts.replaceLegacy);
     return true;
@@ -260,6 +261,7 @@ export function installHooks(ctx: InstallContext, opts: InstallOptions): Install
     granularity = readGranularity(ctx.repoRoot);
   }
   const enrolled = enrol(ctx.repoRoot, ctx.env);
+  if (!existed && fs.existsSync(file)) recordCreatedFile(file, ctx.env);
   return {
     file,
     changed,
@@ -276,6 +278,8 @@ export interface UninstallResult {
   file: string;
   removed: number;
   unenrolled: boolean;
+  /** The file was deleted: install had created it, and it is an empty object again. */
+  deleted: boolean;
 }
 
 export function uninstallHooks(ctx: InstallContext, agent: HookAgent, scope: InstallScope): UninstallResult {
@@ -287,8 +291,30 @@ export function uninstallHooks(ctx: InstallContext, agent: HookAgent, scope: Ins
       return removed > 0;
     });
   }
+  const deleted = removeIfCreatedAndEmpty(file, ctx.env);
   const unenrolled = scope === "user" ? unenrol(ctx.repoRoot, ctx.env) : false;
-  return { file, removed, unenrolled };
+  return { file, removed, unenrolled, deleted };
+}
+
+/** Deletes a settings file Skry created once nothing but `{}` is left in it. */
+function removeIfCreatedAndEmpty(file: string, env: NodeJS.ProcessEnv | undefined): boolean {
+  if (!isCreatedFile(file, env)) return false;
+  if (!fs.existsSync(file)) {
+    forgetCreatedFile(file, env);
+    return false;
+  }
+  // Under the same lock as every edit: a concurrent install cannot add hooks in between.
+  const deleted = withFileLock(file, () => {
+    try {
+      if (Object.keys(readJsonDocument(file).value).length > 0) return false;
+    } catch {
+      return false; // not valid JSON any more: the user's to fix, never deleted
+    }
+    fs.rmSync(file, { force: true });
+    return true;
+  });
+  if (deleted) forgetCreatedFile(file, env);
+  return deleted;
 }
 
 export interface ScopeStatus {

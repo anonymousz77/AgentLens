@@ -28,6 +28,10 @@ export interface Check {
   raw_output: string | null;
   /** 1 when the result was served by the check cache instead of a run. */
   cached?: number;
+  /** 1 when the test output matched no format Skry recognises (missing data). */
+  unparsed?: number;
+  /** Exit code of the check command; null or absent when unknown. */
+  exit_code?: number | null;
 }
 
 export interface Diff {

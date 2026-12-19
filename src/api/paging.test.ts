@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -10,6 +10,10 @@ import * as dashboard from "../../dashboard/src/api/paging";
 import { getSessionCount, getSessionPage, listSessionsSummary } from "./read";
 import { handleApi } from "../server/api";
 import type { SessionSummary } from "./types";
+
+// Real databases, repositories or files on disk: one test has taken 4.2 s on
+// windows-latest, close to vitest's 5 s default.
+vi.setConfig({ testTimeout: 30_000, hookTimeout: 30_000 });
 
 const dirs: string[] = [];
 afterEach(() => {

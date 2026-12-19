@@ -87,8 +87,9 @@ program
   });
 
 program
-  .command("score [session-id]")
+  .command("score")
   .description("recompute and display score for a session (default: latest)")
+  .argument("[session-id]", "full id or a unique prefix of 4+ characters, as `skry sessions` shows")
   .option("--json", "output machine-readable JSON", false)
   .action((sessionId: string | undefined, opts: { json?: boolean }) => {
     runScore(process.cwd(), sessionId, opts);
@@ -122,7 +123,7 @@ const judgeCmd = program
   .description(
     "run the LLM judge on a session diff (qualitative scores — separate from deterministic score)"
   )
-  .argument("[session-id]", "session to judge (default: latest)")
+  .argument("[session-id]", "session to judge: full id or a unique prefix of 4+ characters (default: latest)")
   .option("--task <description>", "task description — activates task_match scoring dimension")
   .action((sessionId: string | undefined, opts: { task?: string }) => {
     runJudge(process.cwd(), sessionId, opts).catch((err: unknown) => {
@@ -242,7 +243,7 @@ otelCmd
 program
   .command("ingest <agent>")
   .description("attach a Codex, Gemini CLI or Aider session's usage to a Skry session (backfill)")
-  .requiredOption("--session <id>", "Skry session id (or a unique prefix)")
+  .requiredOption("--session <id>", "Skry session: full id or a unique prefix of 4+ characters")
   .option("--agent-session <id>", "which agent session to attach, when several are found")
   .option("--dry-run", "list the agent sessions found and what would change; write nothing", false)
   .option("--json", "output machine-readable JSON", false)
@@ -268,10 +269,11 @@ program
   });
 
 program
-  .command("bisect <session-id>")
+  .command("bisect")
   .description(
     "binary-search git history to find the first commit that introduced a check regression"
   )
+  .argument("<session-id>", "full id or a unique prefix of 4+ characters, as `skry sessions` shows")
   .option(
     "--check <name>",
     "check kind to bisect: test, type, or lint (default: auto-select by severity)"
@@ -303,7 +305,7 @@ program
   .description("compare agent quality statistics across recorded sessions")
   .option("--agent <name>", "first agent for pairwise comparison")
   .option("--vs <name>", "second agent for pairwise comparison")
-  .option("--metric <m>", "score or cost (default: score)", "score")
+  .option("--metric <m>", "score or cost", "score")
   .option("--json", "output structured JSON")
   .action((opts: CompareOptions) => {
     runCompare(process.cwd(), opts);

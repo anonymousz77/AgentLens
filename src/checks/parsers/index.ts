@@ -1,4 +1,4 @@
-import { parse as parseVitest } from "./vitest";
+import { parse as parseJsTest } from "./jsTest";
 import { parse as parseTsc } from "./tsc";
 import { parse as parseEslint } from "./eslint";
 import { parse as parsePytest } from "./pytest";
@@ -16,5 +16,5 @@ export function selectParsers(ecosystem: "js" | "python" | null): ParserSet {
   if (ecosystem === "python") {
     return { test: parsePytest, type: parseMypy, lint: parseRuff };
   }
-  return { test: parseVitest, type: parseTsc, lint: parseEslint };
+  return { test: parseJsTest, type: parseTsc, lint: parseEslint };
 }
