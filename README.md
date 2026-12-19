@@ -1,6 +1,6 @@
 # Skry
 
-> Local-first quality scoring and observability for AI coding-agent sessions. **Formerly AgentLens** — the npm package is [`skry`](https://www.npmjs.com/package/skry); the unscoped `agentlens` package on npm is an unrelated project.
+> Local-first quality scoring and observability for AI coding-agent sessions. **Formerly AgentLens** — it will be published to npm as `skry` and is not on npm yet (build it from source, below); the unscoped `agentlens` package on npm is an unrelated project.
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](#license)
 [![Node](https://img.shields.io/badge/node-%3E%3D22.13-brightgreen.svg)](https://nodejs.org)
@@ -63,7 +63,7 @@ skry ci --base main --comment       # delta vs base ref, post a sticky PR commen
 skry ci --min-score 80 --no-fail    # report-only: always exit 0
 ```
 
-The gate exits `0` when the score is at or above `--min-score` (default `70`) and there are no critical regressions, otherwise `1`. Pass `--no-fail` to always exit `0` (report-only). Run `skry ci init` to scaffold a starter `.github/workflows/skry.yml`. Scoring weights and the gate's `min_score` come from the committed `.skry/config.json` of the base commit, so a pull request cannot lower the bar by editing that file (commit the file; `skry init` lets git track it). To try uncommitted settings locally, pass `--working-tree-config`. Flags such as `--min-score` and `--no-fail` live in the workflow file, which a `pull_request` build runs from the PR itself: protect the workflow with code review (see [SECURITY.md](SECURITY.md#ci-trust-model-skry-ci-on-a-pull-request)).
+The gate exits `0` when the score is at or above `--min-score` (default `70`) and there are no critical regressions, otherwise `1`. Pass `--no-fail` to always exit `0` (report-only). `skry ci init` scaffolds a starter `.github/workflows/skry.yml` that installs a published Skry version pinned by lockfile and integrity hash, so it needs the npm release: until then it stops without writing anything, while `skry ci` itself works from a source build ([CI docs](https://agent-lens-one.vercel.app/docs/ci/#set-it-up)). Scoring weights and the gate's `min_score` come from the committed `.skry/config.json` of the base commit, so a pull request cannot lower the bar by editing that file (commit the file; `skry init` lets git track it). To try uncommitted settings locally, pass `--working-tree-config`. Flags such as `--min-score` and `--no-fail` live in the workflow file, which a `pull_request` build runs from the PR itself: protect the workflow with code review (see [SECURITY.md](SECURITY.md#ci-trust-model-skry-ci-on-a-pull-request)).
 
 ## Skry Cloud (optional team mode)
 
@@ -126,7 +126,7 @@ Every pull request runs on Ubuntu, macOS and Windows with Node 22, 24 and 26. Wh
 | Property tests (fast-check) | scoring bounds, determinism and monotonicity; parsers never throw and round-trip generated summaries; bisection finds the first bad commit in at most ceil(log2 n) probes | `src/**/*.property.test.ts` |
 | Browser tests (Playwright) | the public demo and the local dashboard against a seeded 130-session database: filter, sort, Load more, keyboard, 375 px | `site/e2e/`, `e2e/` |
 | Public API | `import { computeScore } from "skry"`; API Extractor report checked in, CI fails when it drifts | [`etc/skry.api.md`](etc/skry.api.md) |
-| Supply chain | zero `npm audit` findings in the root, dashboard and site; releases carry npm provenance and a CycloneDX SBOM | [`SECURITY.md`](SECURITY.md#dependency-audit), [`release.yml`](.github/workflows/release.yml) |
+| Supply chain | zero `npm audit` findings in the root, dashboard and site; the release workflow builds each release with a CycloneDX SBOM attached to its GitHub Release and publishes to npm with provenance through trusted publishing (no release has been cut yet) | [`SECURITY.md`](SECURITY.md#dependency-audit), [`release.yml`](.github/workflows/release.yml) |
 
 Mutation testing is slow, so it runs weekly and on demand ([`mutation.yml`](.github/workflows/mutation.yml)), not on every pull request: `npm run mutation`.
 
