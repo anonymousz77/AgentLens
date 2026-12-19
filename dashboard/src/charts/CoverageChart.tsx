@@ -54,7 +54,7 @@ export default function CoverageChart({ data }: Props) {
 
   return (
     <ResponsiveContainer width="100%" height="100%">
-      <AreaChart data={chartData} margin={{ top: 8, right: 8, bottom: 0, left: -16 }}>
+      <AreaChart data={chartData} margin={{ top: 8, right: 24, bottom: 0, left: -16 }}>
         <CartesianGrid stroke="var(--border)" strokeDasharray="2 4" vertical={false} />
         <XAxis
           dataKey="started_at"
