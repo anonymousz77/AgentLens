@@ -95,6 +95,53 @@ describe("idempotency under concurrency", () => {
   });
 });
 
+describe("one key, many requests", () => {
+  it("an open batch write does not hold up the next request with the same key", async () => {
+    // ingest_batch used to take the rate-limit token and write the batch in one
+    // transaction, so the bucket row stayed locked until the batch committed and
+    // a key's requests ran one at a time. The API now admits (token, committed)
+    // and writes in separate transactions.
+    const key = await createKey(100, 50);
+    await pool.query("select public.ingest_admit($1)", [key]);
+    const slow = await pool.connect();
+    const other = await pool.connect();
+    try {
+      await slow.query("begin; set local role service_role");
+      const first = await slow.query<{ r: { status: number } }>(
+        "select public.ingest_write($1, 'open-0001', $2, $3::jsonb) as r",
+        [key, "a".repeat(64), sessions(["open-1"])]
+      );
+      expect(first.rows[0]!.r.status).toBe(200);
+      // The first transaction is still open. Another request with the same key
+      // must be admitted and written without waiting for it.
+      await other.query("begin; set local role service_role; set local lock_timeout = '2s'");
+      const admit = await other.query<{ r: { status: number } }>("select public.ingest_admit($1) as r", [key]);
+      expect(admit.rows[0]!.r.status).toBe(200);
+      const second = await other.query<{ r: { status: number } }>(
+        "select public.ingest_write($1, 'open-0002', $2, $3::jsonb) as r",
+        [key, "b".repeat(64), sessions(["open-2"])]
+      );
+      expect(second.rows[0]!.r.status).toBe(200);
+      await other.query("commit");
+      await slow.query("commit");
+    } finally {
+      slow.release();
+      other.release();
+    }
+  });
+
+  it("the old single-call ingest_batch still works, as admit plus write", async () => {
+    const key = await createKey(2, 0.0001);
+    const call = (idem: string) =>
+      pool.query<{ r: { status: number } }>("select public.ingest_batch($1, $2, $3, $4::jsonb) as r", [
+        key, idem, "c".repeat(64), sessions([idem]),
+      ]);
+    expect((await call("old-0001")).rows[0]!.r.status).toBe(200);
+    expect((await call("old-0002")).rows[0]!.r.status).toBe(200);
+    expect((await call("old-0003")).rows[0]!.r.status).toBe(429);
+  });
+});
+
 describe("rate limiting under concurrency", () => {
   it("hands out exactly the bucket's capacity to simultaneous callers", async () => {
     const key = await createKey(10, 0.0001);

@@ -37,3 +37,18 @@ processed gets 409 (the client retries); the same key with a different body
 gets 422. Without the header the server uses a hash of the body as the key.
 Both behaviours, and that the bucket admits exactly its capacity under
 concurrent requests, are tested against a real PostgreSQL 17.
+
+## Amendment (2026-12-19, load test of the deployed API)
+Calling `consume_rate_limit` inside `ingest_batch` held the row lock on the
+key's bucket until the whole batch committed, so every request made with one
+key ran one at a time. The k6 test against the deployment (10 requests/s of
+50 sessions, one key) showed it: as soon as the database slowed, the Postgres
+log filled with waits on `rate_limit_buckets` and requests queued until the
+statement timeout. Admission now runs as its own transaction,
+`ingest_admit` (key check, token, `last_used_at` with `SKIP LOCKED`), and the
+receipt claim and upserts as a second, `ingest_write`, which never touches the
+bucket. That is the extra round trip this ADR first accepted. A test on a real
+PostgreSQL 17 holds one batch write open and checks that the next request with
+the same key is admitted and written without waiting. `ingest_batch` remains,
+as the two steps in one transaction, for callers of the old API, and will be
+dropped in a later migration.

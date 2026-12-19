@@ -417,8 +417,12 @@ batch matches the load-test unit (§9) and stays far below the body limit; the
    stored response without re-writing; the same key with a different body is
    a 422, and one still running a 409.
 
-Steps 3 to 6 run in one SQL function, `ingest_batch`, so a request costs one
-database round trip after the key lookup. Sessions that fail validation are
+Step 3 runs in `ingest_admit` and steps 4 to 6 in `ingest_write`, two SQL
+functions called as two transactions, so a request costs two database round
+trips after the key lookup. (They were one function, `ingest_batch`, until a
+load test of the deployed API showed that holding the bucket's row lock while
+the batch was written ran every request of a key one at a time; see the
+ADR-0009 amendment of 2026-12-19.) Sessions that fail validation are
 returned in `rejected[]` while the valid ones in the batch are stored.
 
 Read endpoints (`GET /api/v1/orgs`, `sessions`, `session`, `stats`) call
