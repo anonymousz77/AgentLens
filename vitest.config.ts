@@ -17,7 +17,7 @@ export default defineConfig({
       reporter: ["text-summary", "json-summary", "lcov", "html"],
       reportsDirectory: "coverage",
       // Measured on the CI leg (ubuntu, Node 24) 2026-12-18: statements 70.96, branches 65.72, functions 76.52, lines 70.77 (Windows measures about 0.5 points higher: platform-specific code). Set just below; raise them when coverage rises, never lower them to land a change.
-      thresholds: { statements: 70, branches: 65, functions: 76, lines: 70 },
+      thresholds: { statements: 76, branches: 70, functions: 80, lines: 76 },
     },
   },
 });
