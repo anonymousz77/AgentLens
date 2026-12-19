@@ -90,6 +90,11 @@ function applySchema(db: Db): void {
   }
   db.exec(V5_INDEX_SQL);
 
+  // v6: checks.unparsed (test output no parser recognised: missing data)
+  if (!hasColumn(db, "checks", "unparsed")) {
+    db.exec("ALTER TABLE checks ADD COLUMN unparsed INTEGER NOT NULL DEFAULT 0");
+  }
+
   db.prepare(
     "INSERT INTO meta (key, value) VALUES ('schema_version', ?) " +
       "ON CONFLICT(key) DO UPDATE SET value = excluded.value"

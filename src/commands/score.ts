@@ -9,7 +9,7 @@ import {
 import { loadScoringConfig } from "../config";
 import { computeScore } from "../scoring/score";
 import { detectRegressions } from "../scoring/regressions";
-import { printScoreReport } from "../scoring/format";
+import { printScoreReport, unrecognisedTestNote } from "../scoring/format";
 import { getSessionDetail } from "../api/read";
 
 export function runScore(cwd: string, sessionId?: string, opts: { json?: boolean } = {}): void {
@@ -67,5 +67,5 @@ export function runScore(cwd: string, sessionId?: string, opts: { json?: boolean
 
   const sid = pc.cyan("#" + session.id.substring(0, 8));
   console.log(pc.dim(`Session ${sid}`));
-  printScoreReport(scoreResult, regressions);
+  printScoreReport(scoreResult, regressions, unrecognisedTestNote(baseline, final));
 }

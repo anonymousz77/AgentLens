@@ -5,7 +5,7 @@ import { formatCostLine } from "../cost/format";
 import { isInitialized, openDatabase } from "../db/database";
 import { assertGitRepo } from "../git/snapshot";
 import { captureBaseline, finalizeSession } from "../pipeline";
-import { printScoreReport } from "../scoring/format";
+import { printScoreReport, unrecognisedTestNote } from "../scoring/format";
 
 export interface RunOptions {
   agent: string;
@@ -86,7 +86,7 @@ export async function runAgentRun(cwd: string, command: string[], opts: RunOptio
         );
       }
 
-      printScoreReport(result.scoreResult, result.regressions);
+      printScoreReport(result.scoreResult, result.regressions, unrecognisedTestNote(result.baseline, result.final));
 
       console.log(pc.dim(`Cost: ${formatCostLine(result)}`));
     } catch (err) {

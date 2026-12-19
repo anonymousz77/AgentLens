@@ -270,3 +270,32 @@ describe("computeScore", () => {
     expect(sumDeltas).toBeCloseTo(-37.5, 5);
   });
 });
+
+describe("computeScore: test output Skry did not recognise", () => {
+  const unparsed = (phase: CheckPhase, exitCode: number): Check => ({
+    ...c("test", phase, 0, exitCode === 0 ? 0 : 1, exitCode === 0 ? 0 : 1),
+    unparsed: 1,
+  });
+
+  it("skips the test rules when the baseline output was not recognised (missing data)", () => {
+    for (const final of [c("test", "final", 0, 2, 2), unparsed("final", 1), unparsed("final", 0)]) {
+      expect(computeScore({ baseline: [unparsed("baseline", 0)], final: [final] }, W)).toEqual({ score: 100, breakdown: [] });
+      expect(computeScore({ baseline: [unparsed("baseline", 1)], final: [final] }, W)).toEqual({ score: 100, breakdown: [] });
+    }
+  });
+
+  it("skips the test rules when the final run exited cleanly with unrecognised output", () => {
+    expect(score({ baseline: [c("test", "baseline", 2, 0, 2)], final: [unparsed("final", 0)] })).toBe(100);
+  });
+
+  it("reads a failing final run with unrecognised output as a suite that produced no results (build break)", () => {
+    const r = computeScore({ baseline: [c("test", "baseline", 2, 0, 2)], final: [unparsed("final", 1)] }, W);
+    expect(r.breakdown).toEqual([{ reason: "build break (test suite failed to run)", delta: -W.build_break_penalty }]);
+  });
+
+  it("never charges a synthetic failure as a new test failure", () => {
+    // The reviewer's case before the fix: 0/0 → 0/1 scored 92.
+    const r = computeScore({ baseline: [unparsed("baseline", 0)], final: [unparsed("final", 1)] }, W);
+    expect(r.breakdown.some((b) => b.reason.startsWith("new test failures"))).toBe(false);
+  });
+});

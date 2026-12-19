@@ -1,0 +1,5 @@
+Test Suites: 1 passed, 1 total
+Tests:       1 skipped, 2 todo, 2 passed, 5 total
+Snapshots:   0 total
+Time:        0.334 s
+Ran all test suites.

@@ -278,6 +278,12 @@ describe("score status", () => {
     expect(comparableKinds([check("test", 0, { start_failed: 1 })], [check("test", 3)]).status).toBe("no-baseline");
     expect(comparableKinds([check("test", 0), check("lint", 2)], [check("test", 0), check("lint", 2)]).status).toBe("checks-unrunnable");
   });
+
+  it("leaves out tests whose baseline output was not recognised", () => {
+    const unparsed = check("test", 0, { unparsed: 1 });
+    expect(comparableKinds([unparsed, check("lint", 2)], [unparsed, check("lint", 2)])).toEqual({ kinds: new Set(["lint"]), status: "partial" });
+    expect(comparableKinds([unparsed], [check("test", 3)]).status).toBe("no-baseline");
+  });
 });
 
 describe("hook entry", () => {

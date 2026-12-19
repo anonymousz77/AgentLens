@@ -225,3 +225,24 @@ index abc..def 100644
     expect(result[0]!.file).toBe("new.ts");
   });
 });
+
+describe("detectRegressions: test output Skry did not recognise", () => {
+  const unparsed = (phase: CheckPhase, exitCode: number): Check => ({
+    ...c("test", phase, 0, exitCode === 0 ? 0 : 1, exitCode === 0 ? 0 : 1),
+    unparsed: 1,
+  });
+
+  it("raises nothing for tests when the baseline output was not recognised", () => {
+    expect(detectRegressions([unparsed("baseline", 0)], [unparsed("final", 1)], SAMPLE_PATCH)).toEqual([]);
+    expect(detectRegressions([unparsed("baseline", 1)], [c("test", "final", 0, 3, 3)], SAMPLE_PATCH)).toEqual([]);
+  });
+
+  it("raises a build break when a clean suite's final run fails with unrecognised output", () => {
+    const r = detectRegressions([c("test", "baseline", 2, 0, 2)], [unparsed("final", 1)], SAMPLE_PATCH);
+    expect(r.map((x) => [x.severity, x.description])).toEqual([["critical", "Test suite failed to run (build break)"]]);
+  });
+
+  it("raises nothing when the final run exited cleanly with unrecognised output", () => {
+    expect(detectRegressions([c("test", "baseline", 2, 0, 2)], [unparsed("final", 0)], SAMPLE_PATCH)).toEqual([]);
+  });
+});

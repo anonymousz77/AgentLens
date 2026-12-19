@@ -272,9 +272,21 @@ the preferred source.
   OS-level network isolation where the platform provides it (Linux
   `unshare -n`, macOS `sandbox-exec`) via `checks.sandbox.network: "deny"`.
 - **Parsing**: pure functions `(output, exitCode) → {passed, failed, total,
-  coverage_pct}`; counts read by name, never by position; unknown output with
-  non-zero exit → one synthetic failure (so a crashed runner is never scored
-  as clean).
+  coverage_pct, unparsed?}`; counts read by name, never by position. A JS
+  project's test output is read as Vitest, Jest or `node --test` (spec or TAP,
+  directly or through `npm test`), adding up every summary found; Python's as
+  pytest. Skipped and todo tests are not part of the total. A suite that fails
+  to load (Jest "Test suite failed to run", a Vitest failed suite, a pytest
+  setup error) is one failure next to the tests that ran; when no test ran at
+  all the run produced no results. Test output that matches no format is
+  **unparsed**, never 0/0: it is stored with `checks.unparsed = 1` and scored
+  as missing data (an unparsed baseline, or a final run that exited 0, skips
+  the test rules; a final run that failed with unparsed output produced no
+  results, so after a clean baseline it is a build break). A non-zero exit
+  keeps one synthetic failure in the stored counts, so a crashed runner never
+  looks clean. The CLI, the CI report and the dashboard say when the output
+  was not recognised. Real runner output is kept as fixtures in
+  `test/fixtures/parsers/`.
 - **Cache and incremental** ([ADR-0006](adr/0006-content-addressed-check-cache.md),
   amended by [ADR-0014](adr/0014-caches-outside-the-checkout.md)): results
   are cached under `sha256(tree, kind, argv, toolchain, env)` in a per-user
@@ -309,7 +321,8 @@ the base tables plus `checks.cached` (the check cache itself is a separate
 database in the user cache directory, ADR-0014). Schema v5 adds the capture
 tables `agent_usage`, `tool_calls`, `capture_events`, `capture_worker` and the
 hook and provenance columns on `sessions` ([capture design](designs/capture.md)
-§8); `sync_state` arrives with Skry Cloud (§5.10).
+§8). Schema v6 adds `checks.unparsed` (test output no parser recognised,
+§5.4). `sync_state` arrives with Skry Cloud (§5.10).
 Migrations are forward-only, run inside one transaction on open, and test the
 actual table shape (`PRAGMA table_info`) rather than trusting the stored
 `meta.schema_version`, so they are idempotent even on databases whose version

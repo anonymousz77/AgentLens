@@ -8,7 +8,7 @@
  * Bump SCHEMA_VERSION whenever the shape changes and add a migration step.
  */
 
-export const SCHEMA_VERSION = 5;
+export const SCHEMA_VERSION = 6;
 
 /** Columns added to `sessions` in v5, in the order a fresh database gets them. */
 export const V5_SESSION_COLUMNS: ReadonlyArray<readonly [string, string]> = [
@@ -81,7 +81,8 @@ CREATE TABLE IF NOT EXISTS checks (
   raw_output   TEXT,
   cached       INTEGER NOT NULL DEFAULT 0,
   timed_out    INTEGER NOT NULL DEFAULT 0,
-  start_failed INTEGER NOT NULL DEFAULT 0
+  start_failed INTEGER NOT NULL DEFAULT 0,
+  unparsed     INTEGER NOT NULL DEFAULT 0
 );
 
 CREATE TABLE IF NOT EXISTS regressions (

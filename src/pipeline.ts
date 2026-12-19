@@ -37,6 +37,7 @@ import fs from "node:fs";
 import path from "node:path";
 import os from "node:os";
 import { selectParsers } from "./checks/parsers/index";
+import type { ParseResult } from "./checks/parsers/types";
 import { resolveCost, type CostSource } from "./run/wiring";
 import { storeUsage, type AgentUsage } from "./capture/usage";
 import type { Check, CheckKind, CheckPhase } from "./types";
@@ -58,6 +59,8 @@ export interface PreCheckResult {
   timed_out?: boolean;
   /** The check's program could not be started (missing tool, exit 127). */
   start_failed?: boolean;
+  /** The test output matched no known format (ParseResult.unparsed). */
+  unparsed?: boolean;
 }
 
 export interface WatchPreBaseline {
@@ -138,7 +141,7 @@ export async function runChecks(repoRoot: string, opts: RunChecksOptions = {}): 
   const plan: Array<{
     kind: "test" | "type" | "lint";
     spec: NonNullable<ReturnType<typeof detectChecks>["test"]>;
-    parse: (output: string, exitCode: number) => { passed: number; failed: number; total: number; coverage_pct?: number | null };
+    parse: (output: string, exitCode: number) => ParseResult;
   }> = [];
   if (detected.test) plan.push({ kind: "test", spec: detected.test, parse: parsers.test });
   if (detected.type) plan.push({ kind: "type", spec: detected.type, parse: parsers.type });
@@ -271,6 +274,7 @@ export async function runChecks(repoRoot: string, opts: RunChecksOptions = {}): 
             ...(hit !== null ? { cached: true } : {}),
             ...(timedOut ? { timed_out: true } : {}),
             ...(startFailed ? { start_failed: true } : {}),
+            ...(r.unparsed ? { unparsed: true } : {}),
           };
         } catch (e) {
           console.warn(pc.yellow(`  ⚠ ${task.kind} check failed: ${String(e)}`));
@@ -413,6 +417,7 @@ export function storeChecks(
       cached: r.cached === true,
       timed_out: r.timed_out === true,
       start_failed: r.start_failed === true,
+      unparsed: r.unparsed === true,
     });
   }
 }
@@ -619,7 +624,8 @@ export type ScoreStatus = "scored" | "partial" | "no-baseline" | "checks-unrunna
  * legitimately report zero problems, so only tests count here.)
  */
 export function comparableKinds(baseline: Check[], final: Check[]): { kinds: Set<CheckKind>; status: ScoreStatus } {
-  const ran = (c: Check): boolean => c.timed_out !== 1 && c.start_failed !== 1;
+  // Unrecognised test output says nothing about the tree either.
+  const ran = (c: Check): boolean => c.timed_out !== 1 && c.start_failed !== 1 && !(c.kind === "test" && c.unparsed === 1);
   const kinds = new Set<CheckKind>();
   let excluded = false;
   for (const b of baseline) {

@@ -37,6 +37,9 @@ export function formatResult(r: PreCheckResult): string {
   const label = pc.bold(r.kind.padEnd(5));
   const time = pc.dim(r.cached ? ` (cached, ran in ${r.runtime_ms}ms)` : ` (${r.runtime_ms}ms)`);
   if (r.kind === "test") {
+    if (r.unparsed) {
+      return label + "  " + pc.yellow(`output not recognised${r.failed > 0 ? ", command failed" : ""}`) + time;
+    }
     const body =
       r.failed === 0
         ? pc.green(`${r.passed}/${r.total} passed`)

@@ -85,7 +85,8 @@ export async function runCI(cwd: string, opts: CIOptions): Promise<void> {
 
   printScoreReport(
     { score: result.score, breakdown: result.breakdown },
-    result.regressions
+    result.regressions,
+    result.testNote ?? null
   );
 
   const gateLabel = pass

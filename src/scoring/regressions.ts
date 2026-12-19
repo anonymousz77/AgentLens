@@ -1,4 +1,5 @@
 import type { Check, CheckKind, RegressionSeverity } from "../types";
+import { comparableTests } from "./tests";
 
 export interface DetectedRegression {
   description: string;
@@ -97,10 +98,10 @@ export function detectRegressions(
 
   // ── TEST DIMENSION (build break and individual regressions are mutually
   // exclusive — a build break subsumes all other test signals) ───────────────
-  const bTest = findCheck(baseline, "test");
-  const fTest = findCheck(final, "test");
+  const tests = comparableTests(baseline, final);
 
-  if (bTest !== undefined && fTest !== undefined) {
+  if (tests !== null) {
+    const { b: bTest, f: fTest } = tests;
     if (bTest.failed === 0 && bTest.total > 0 && fTest.total === 0) {
       // Build break: the entire suite failed to start.
       const { file, hunk } = attributeFile(diffFiles, false);

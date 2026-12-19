@@ -44,6 +44,11 @@ describe("toChecks", () => {
     expect(checks[0]!.total).toBe(10);
   });
 
+  it("keeps the unparsed mark", () => {
+    expect(toChecks([makeTestCheck({ passed: 0, failed: 1, total: 1, unparsed: true })], "final")[0]!.unparsed).toBe(1);
+    expect(toChecks([makeTestCheck()], "final")[0]!.unparsed).toBe(0);
+  });
+
   it("preserves coverage_pct", async () => {
     const results = [makeTestCheck({ coverage_pct: 75.5 })];
     const checks = toChecks(results, "baseline");
@@ -89,6 +94,22 @@ describe("scorePR (clean baseline)", () => {
       runChecksOverride: () => fakeChecks,
     });
     expect(result.finalChecks).toEqual(fakeChecks);
+  });
+
+  it("treats a failing test run with unrecognised output as a suite that produced no results", async () => {
+    const result = await scorePR("/fake/repo", {
+      runChecksOverride: () => [makeTestCheck({ passed: 0, failed: 1, total: 1, unparsed: true })],
+    });
+    expect(result.regressions.map((r) => r.severity)).toEqual(["critical"]);
+    expect(result.testNote).toMatch(/not recognised/);
+  });
+
+  it("does not score a passing test run whose output was not recognised", async () => {
+    const result = await scorePR("/fake/repo", {
+      runChecksOverride: () => [makeTestCheck({ passed: 0, failed: 0, total: 0, unparsed: true })],
+    });
+    expect(result.score).toBe(100);
+    expect(result.regressions).toEqual([]);
   });
 
   it("handles empty check results (no detectable checks)", async () => {

@@ -50,6 +50,14 @@ the side of not accusing the agent:
 - A **build break** replaces both: the suite had tests and no failures before, and could not run at all after.
 - **Missing data is never penalised.** If the baseline had no test, type or lint result, that rule is skipped, and
   coverage is compared only when both phases reported it.
+- **Unrecognised test output is missing data, never 0 of 0.** Skry reads the summaries of Vitest, Jest, `node --test`
+  (spec or TAP reporter, directly or through `npm test`) and pytest. When the baseline's test output matches none of
+  them, or the final run exits cleanly with output it cannot read, the test rules are skipped. When the final run
+  fails and its output cannot be read, the suite produced no results, which after a clean baseline is a build break.
+  The CLI's reports, the CI report and the dashboard say when the output was not recognised.
+- **Skipped and todo tests** did not run, so they are not part of the total. A test file that fails to load (Jest's
+  "Test suite failed to run", a Vitest failed suite, a pytest setup error) counts as one failing test next to the
+  tests that ran; if no test ran at all, the suite produced no results.
 
 The aggregate approach has a known blind spot: if an agent adds new passing tests while breaking old ones, the
 passing count can stay level and hide the regression. The score is a signal to look closer, not a proof.

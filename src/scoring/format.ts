@@ -23,9 +23,29 @@ function severityLabel(s: DetectedRegression["severity"]): string {
   }
 }
 
+type TestSide = { kind: string; failed: number; unparsed?: number | boolean };
+
+const READS = "Skry reads Vitest, Jest, node --test and pytest summaries.";
+
+/**
+ * Explains a score whose test output Skry did not recognise (see
+ * comparableTests), or null when both test results were read.
+ */
+export function unrecognisedTestNote(baseline: readonly TestSide[], final: readonly TestSide[]): string | null {
+  const b = baseline.find((c) => c.kind === "test");
+  const f = final.find((c) => c.kind === "test");
+  if (b?.unparsed) return `The baseline test output was not recognised, so tests were not scored. ${READS}`;
+  if (!f?.unparsed) return null;
+  if (f.failed > 0) {
+    return `The final test run failed and its output was not recognised: it counts as a suite that produced no results. ${READS}`;
+  }
+  return `The final test output was not recognised, so tests were not scored. ${READS}`;
+}
+
 export function printScoreReport(
   result: ScoreResult,
-  regressions: DetectedRegression[]
+  regressions: DetectedRegression[],
+  note: string | null = null
 ): void {
   const sep = pc.dim("─".repeat(48));
 
@@ -43,6 +63,8 @@ export function printScoreReport(
       console.log(`  ${reason} ${deltaColor(item.delta)}`);
     }
   }
+
+  if (note !== null) console.log(pc.yellow(`  ! ${note}`));
 
   console.log(sep);
 

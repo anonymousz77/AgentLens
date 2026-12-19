@@ -6,7 +6,7 @@ import { skryDir, isInitialized, openDatabase } from "../db/database";
 import { assertGitRepo } from "../git/snapshot";
 import { captureBaseline, finalizeSession } from "../pipeline";
 import { getChecksByPhase } from "../db/sessions";
-import { printScoreReport } from "../scoring/format";
+import { printScoreReport, unrecognisedTestNote } from "../scoring/format";
 import type { Check } from "../types";
 import type { BaselineHandle } from "../pipeline";
 
@@ -29,6 +29,24 @@ function shortId(id: string): string {
   return id.substring(0, 8);
 }
 
+/** "3/5", or what was seen when the test output was not recognised (never "0/0"). */
+export function testCount(c: Pick<Check, "passed" | "total" | "failed" | "unparsed">): string {
+  if (c.unparsed) return c.failed > 0 ? "not recognised (failed)" : "not recognised";
+  return `${c.passed}/${c.total}`;
+}
+
+export function testDeltaLine(b: Check, f: Check): string {
+  const change =
+    b.unparsed || f.unparsed
+      ? pc.yellow("(output not recognised)")
+      : f.passed === b.passed && f.total === b.total
+      ? pc.dim("(no change)")
+      : f.passed < b.passed
+      ? pc.red("↓")
+      : pc.green("↑");
+  return `  tests:       ${testCount(b)} → ${testCount(f)} ${change}`;
+}
+
 function printDeltas(baseline: Check[], final: Check[]): void {
   const kinds: Array<"test" | "type" | "lint"> = ["test", "type", "lint"];
   const lines: string[] = [];
@@ -39,15 +57,7 @@ function printDeltas(baseline: Check[], final: Check[]): void {
     if (!b || !f) continue;
 
     if (kind === "test") {
-      const change =
-        f.passed === b.passed && f.total === b.total
-          ? pc.dim("(no change)")
-          : f.passed < b.passed
-          ? pc.red("↓")
-          : pc.green("↑");
-      lines.push(
-        `  tests:       ${b.passed}/${b.total} → ${f.passed}/${f.total} ${change}`
-      );
+      lines.push(testDeltaLine(b, f));
       if (b.coverage_pct !== null || f.coverage_pct !== null) {
         const bCov = b.coverage_pct !== null ? b.coverage_pct.toFixed(1) + "%" : "n/a";
         const fCov = f.coverage_pct !== null ? f.coverage_pct.toFixed(1) + "%" : "n/a";
@@ -113,7 +123,7 @@ export async function runSessionStart(
   const bType = baselineChecks.find((c) => c.kind === "type");
   const bLint = baselineChecks.find((c) => c.kind === "lint");
   if (bTest) {
-    summaryLines.push(`tests: ${bTest.passed}/${bTest.total}`);
+    summaryLines.push(`tests: ${testCount(bTest)}`);
     if (bTest.coverage_pct !== null) summaryLines.push(`coverage: ${bTest.coverage_pct.toFixed(1)}%`);
   }
   if (bType) summaryLines.push(`type errors: ${bType.failed}`);
@@ -187,7 +197,7 @@ export async function runSessionEnd(cwd: string, opts: SessionEndOptions = {}): 
   }
 
   printDeltas(result.baseline, result.final);
-  printScoreReport(result.scoreResult, result.regressions);
+  printScoreReport(result.scoreResult, result.regressions, unrecognisedTestNote(result.baseline, result.final));
 
   console.log(pc.dim(`Cost: ${formatCostLine(result)}`));
 }
