@@ -29,6 +29,11 @@ export default defineConfig({
     shikiConfig: { theme: skryCode },
   },
   vite: {
+    build: {
+      // Never inline scripts into the HTML: the Content-Security-Policy (dashboard/vercel.json)
+      // allows only same-origin script files. Other assets keep Vite's default limit.
+      assetsInlineLimit: (filePath) => (filePath.endsWith(".js") ? false : undefined),
+    },
     resolve: {
       alias: {
         // Shared with the dashboard: the event model, layout and renderers.

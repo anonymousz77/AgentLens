@@ -1,0 +1,6 @@
+# Confirmed false positives: the placeholder API key skry_0123456789ab_... in older
+# revisions of the Skry Cloud docs (now written as skry_<prefix>_<secret>).
+3cea9d87f1c6917eced7cec71c372d21d6b4bdcc:site/src/content/docs/cloud.md:generic-api-key:53
+3cea9d87f1c6917eced7cec71c372d21d6b4bdcc:site/src/content/docs/cloud.md:generic-api-key:63
+e71eca82ae8c5f76ddee14e2b1e932e5760fc295:site/src/content/docs/cloud.md:generic-api-key:53
+e71eca82ae8c5f76ddee14e2b1e932e5760fc295:site/src/content/docs/cloud.md:generic-api-key:63

@@ -11,8 +11,6 @@ import { ROLE_COLOR, ROLE_LABEL } from "@event/palette";
 import type { DisplayFrame, EventDisplay, ScreenAnchor } from "@event/scene";
 import { fmtDuration, layerText, plural, scoreTone } from "../lib/format";
 
-const SVG_NS = "http://www.w3.org/2000/svg";
-
 function webglAvailable(): boolean {
   try {
     const canvas = document.createElement("canvas");

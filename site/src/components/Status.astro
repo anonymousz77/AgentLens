@@ -2,34 +2,38 @@
 import Icon from "./Icon.astro";
 import { DEMO_URL, REPO } from "../lib/site";
 
-const columns = [
+type Item = { text: string; href?: string; link?: string };
+type Column = { state: "shipped" | "next"; title: string; items: Item[] };
+
+// Keep in step with the README roadmap: everything here is merged on main.
+const columns: Column[] = [
   {
     state: "shipped",
-    title: "Works today",
+    title: "Shipped · capture and score",
     items: [
-      "Session scoring for JavaScript, TypeScript and Python projects",
-      "skry run and skry watch to wrap or follow an agent session",
-      "Local dashboard with regressions, diffs and score history",
-      "skry ci: pull request scoring, sticky comment, score gate",
-      "skry bisect across a session's commits",
-      "Content-addressed check cache",
+      { text: "Session scoring for JavaScript, TypeScript and Python projects" },
+      { text: "Agent hook capture for Claude Code and Cursor: sessions start and end on their own", href: "/docs/capture/", link: "Capture docs" },
+      { text: "Codex, Gemini CLI and Aider recorded through skry run --agent", href: "/docs/capture/#codex-gemini-cli-and-aider", link: "Wrapped agents" },
+      { text: "Real tokens, models and cost from transcripts and OpenTelemetry (skry otel serve)", href: "/docs/capture/#cost-sources", link: "Cost sources" },
+      { text: "skry run and skry watch to wrap or follow any agent session" },
     ],
   },
   {
-    state: "progress",
-    title: "In progress",
+    state: "shipped",
+    title: "Shipped · review, gate and share",
     items: [
-      "Agent hook capture, so sessions start and end on their own",
-      "OpenTelemetry capture of token usage",
-      "Optional cloud sync of summaries (never code or prompts)",
+      { text: "Local dashboard with regressions, diffs and score history" },
+      { text: "skry ci: pull request scoring, sticky comment, score gate", href: "/docs/ci/", link: "CI docs" },
+      { text: "skry bisect across a session's commits, and a content-addressed check cache" },
+      { text: "Optional Skry Cloud: self-hosted sync of session summaries, never code or prompts", href: "/docs/cloud/", link: "Cloud docs" },
     ],
   },
   {
-    state: "pending",
-    title: "Not yet",
+    state: "next",
+    title: "Next",
     items: [
-      "Release on npm. Until then, build from source with the quickstart.",
-      "skry ci init, which pins a released version, follows the npm release.",
+      { text: "Publish skry to npm. Until then, build it from source.", href: "/docs/quickstart/", link: "Quickstart" },
+      { text: "With the release, skry ci init can pin that version in your workflow.", href: "/docs/ci/#set-it-up", link: "Why it waits" },
     ],
   },
 ];
@@ -37,16 +41,24 @@ const columns = [
 <section class="section" id="status" aria-labelledby="status-title">
   <div class="wrap">
     <div class="section__head">
-      <h2 id="status-title" class="heading">What ships, and what doesn’t yet</h2>
+      <h2 id="status-title" class="heading">What ships today, and what’s next</h2>
     </div>
-    <div class="status">
+    <div class="status" data-status>
       {
         columns.map((c) => (
           <div class={`status__col status__col--${c.state}`}>
             <h3 class="label">{c.title}</h3>
             <ul>
               {c.items.map((i) => (
-                <li>{i}</li>
+                <li>
+                  <span>{i.text}</span>
+                  {i.href && (
+                    <a class="status__link label" href={i.href}>
+                      {i.link}
+                      <span aria-hidden="true"> →</span>
+                    </a>
+                  )}
+                </li>
               ))}
             </ul>
           </div>
@@ -82,7 +94,7 @@ const columns = [
 <style>
   .status {
     display: grid;
-    grid-template-columns: 1.4fr 1fr 0.8fr;
+    grid-template-columns: 1fr 1fr 0.85fr;
     border-top: 1px solid var(--rule);
   }
 
@@ -118,12 +130,16 @@ const columns = [
     background: currentColor;
   }
 
-  .status__col--progress h3 {
+  .status__col--next h3 {
     color: var(--copper);
   }
 
-  .status__col--pending h3 {
-    color: var(--text-3);
+  .status__col--next {
+    background: linear-gradient(90deg, rgb(200 116 58 / 0.06), transparent 70%);
+  }
+
+  .status__col--next h3::before {
+    border-style: dashed;
   }
 
   .status__col ul {
@@ -135,8 +151,22 @@ const columns = [
   }
 
   .status__col li {
+    display: grid;
+    justify-items: start;
+    gap: 0.3rem;
     color: var(--text-2);
     font-size: 0.9375rem;
+  }
+
+  .status__link {
+    color: var(--gold-bright);
+    text-decoration: none;
+    white-space: nowrap;
+  }
+
+  .status__link:hover {
+    color: var(--ivory);
+    text-decoration: underline;
   }
 
   .close {
@@ -178,6 +208,12 @@ const columns = [
       padding: 1.5rem 0;
       border-left: 0;
       border-bottom: 1px solid var(--rule);
+    }
+
+    .status__col--next,
+    .status__col + .status__col--next {
+      padding-inline: 1rem;
+      background: linear-gradient(180deg, rgb(200 116 58 / 0.06), transparent 80%);
     }
   }
 </style>
