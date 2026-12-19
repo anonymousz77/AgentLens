@@ -61,6 +61,8 @@ export interface PreCheckResult {
   start_failed?: boolean;
   /** The test output matched no known format (ParseResult.unparsed). */
   unparsed?: boolean;
+  /** Exit code of the check command (also for a cached result). */
+  exit_code?: number;
 }
 
 export interface WatchPreBaseline {
@@ -275,6 +277,7 @@ export async function runChecks(repoRoot: string, opts: RunChecksOptions = {}): 
             ...(timedOut ? { timed_out: true } : {}),
             ...(startFailed ? { start_failed: true } : {}),
             ...(r.unparsed ? { unparsed: true } : {}),
+            exit_code: run.exitCode,
           };
         } catch (e) {
           console.warn(pc.yellow(`  ⚠ ${task.kind} check failed: ${String(e)}`));
@@ -418,6 +421,7 @@ export function storeChecks(
       timed_out: r.timed_out === true,
       start_failed: r.start_failed === true,
       unparsed: r.unparsed === true,
+      exit_code: r.exit_code ?? null,
     });
   }
 }

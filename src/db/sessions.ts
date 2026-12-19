@@ -127,6 +127,8 @@ export interface InsertCheckParams {
   timed_out?: boolean;
   start_failed?: boolean;
   unparsed?: boolean;
+  /** Exit code of the check command; omitted when unknown. */
+  exit_code?: number | null;
 }
 
 export function insertCheck(
@@ -135,8 +137,8 @@ export function insertCheck(
 ): string {
   const id = crypto.randomUUID();
   db.prepare(
-    "INSERT INTO checks (id, session_id, kind, phase, passed, failed, total, coverage_pct, runtime_ms, raw_output, cached, timed_out, start_failed, unparsed) " +
-      "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+    "INSERT INTO checks (id, session_id, kind, phase, passed, failed, total, coverage_pct, runtime_ms, raw_output, cached, timed_out, start_failed, unparsed, exit_code) " +
+      "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
   ).run(
     id,
     params.session_id,
@@ -151,7 +153,8 @@ export function insertCheck(
     params.cached ? 1 : 0,
     params.timed_out ? 1 : 0,
     params.start_failed ? 1 : 0,
-    params.unparsed ? 1 : 0
+    params.unparsed ? 1 : 0,
+    params.exit_code ?? null
   );
   return id;
 }

@@ -82,7 +82,8 @@ CREATE TABLE IF NOT EXISTS checks (
   cached       INTEGER NOT NULL DEFAULT 0,
   timed_out    INTEGER NOT NULL DEFAULT 0,
   start_failed INTEGER NOT NULL DEFAULT 0,
-  unparsed     INTEGER NOT NULL DEFAULT 0
+  unparsed     INTEGER NOT NULL DEFAULT 0,
+  exit_code    INTEGER
 );
 
 CREATE TABLE IF NOT EXISTS regressions (

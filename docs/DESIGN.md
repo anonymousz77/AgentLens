@@ -281,8 +281,11 @@ the preferred source.
   all the run produced no results. Test output that matches no format is
   **unparsed**, never 0/0: it is stored with `checks.unparsed = 1` and scored
   as missing data (an unparsed baseline, or a final run that exited 0, skips
-  the test rules; a final run that failed with unparsed output produced no
-  results, so after a clean baseline it is a build break). A non-zero exit
+  the test rules). A final run that **failed without results** (unparsed
+  output from a failing command, or a summary of zero tests from a command
+  that exited non-zero; the exit code is stored in `checks.exit_code`) is a
+  build break after any baseline that had tests, and CI's clean-baseline mode
+  compares it against at least one passing test, never 0/0. A non-zero exit
   keeps one synthetic failure in the stored counts, so a crashed runner never
   looks clean. The CLI, the CI report and the dashboard say when the output
   was not recognised. Real runner output is kept as fixtures in
@@ -303,7 +306,8 @@ the preferred source.
 ### 5.5 Scoring, regressions, bisection (`src/scoring`, `src/bisect`)
 Score = clamp(0, 100, `base` + Σ adjustments), adjustments from test
 regressions (green→red, when the suite did not shrink), new failures, build
-break (suite produced zero results after a passing baseline), coverage delta,
+break (suite produced zero results after a passing baseline, or failed
+without results after any baseline with tests), coverage delta,
 type-error delta and lint-error delta; weights in `.skry/config.json`.
 Breakdown items are sorted for determinism. Regressions are attributed to the
 most plausible file and first hunk in the session diff (test files for test
@@ -313,7 +317,7 @@ Severities: a build break is **critical**, and so are regressed tests when at
 least half of the baseline's passing tests now fail (at least one: the change
 broke the suite, not a test); fewer regressed tests and new failures are
 **high**; added type errors **medium**; added lint errors **low**. The CI gate
-fails on any critical regression whatever the score (Â§5.9).
+fails on any critical regression whatever the score (§5.9).
 
 Bisection binary-searches `good..bad` commits in a **detached worktree** (the
 user's checkout is never touched), re-running only the regressed check kind,
@@ -328,7 +332,7 @@ database in the user cache directory, ADR-0014). Schema v5 adds the capture
 tables `agent_usage`, `tool_calls`, `capture_events`, `capture_worker` and the
 hook and provenance columns on `sessions` ([capture design](designs/capture.md)
 §8). Schema v6 adds `checks.unparsed` (test output no parser recognised,
-§5.4). `sync_state` arrives with Skry Cloud (§5.10).
+§5.4) and `checks.exit_code` (NULL on older rows: unknown). `sync_state` arrives with Skry Cloud (§5.10).
 Migrations are forward-only, run inside one transaction on open, and test the
 actual table shape (`PRAGMA table_info`) rather than trusting the stored
 `meta.schema_version`, so they are idempotent even on databases whose version

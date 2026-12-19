@@ -7,6 +7,7 @@ import { assertGitRepo } from "../git/snapshot";
 import { captureBaseline, finalizeSession } from "../pipeline";
 import { getChecksByPhase } from "../db/sessions";
 import { printScoreReport, unrecognisedTestNote } from "../scoring/format";
+import { failedWithoutResults } from "../scoring/tests";
 import type { Check } from "../types";
 import type { BaselineHandle } from "../pipeline";
 
@@ -29,9 +30,13 @@ function shortId(id: string): string {
   return id.substring(0, 8);
 }
 
-/** "3/5", or what was seen when the test output was not recognised (never "0/0"). */
-export function testCount(c: Pick<Check, "passed" | "total" | "failed" | "unparsed">): string {
+/**
+ * "3/5", or what was seen when the test output was not recognised (never
+ * "0/0"); "0/0 (failed)" when no test ran and the command failed.
+ */
+export function testCount(c: Pick<Check, "passed" | "total" | "failed" | "unparsed" | "exit_code">): string {
   if (c.unparsed) return c.failed > 0 ? "not recognised (failed)" : "not recognised";
+  if (failedWithoutResults(c)) return "0/0 (failed)";
   return `${c.passed}/${c.total}`;
 }
 

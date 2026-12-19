@@ -61,6 +61,12 @@ export interface Check {
    * result as missing data.
    */
   unparsed?: number;
+  /**
+   * Exit code of the check command; null or absent when unknown (rows stored
+   * before schema v6, synthetic checks). A test run that exited non-zero
+   * without running a test produced no results (see failedWithoutResults).
+   */
+  exit_code?: number | null;
 }
 
 export interface Regression {

@@ -242,6 +242,17 @@ describe("detectRegressions: test output Skry did not recognise", () => {
     expect(r.map((x) => [x.severity, x.description])).toEqual([["critical", "Test suite failed to run (build break)"]]);
   });
 
+  it("raises a build break when the final run exited non-zero after running no tests", () => {
+    const ranNone = (exit_code: number | null): Check => ({ ...c("test", "final", 0, 0, 0), exit_code });
+    for (const baseline of [c("test", "baseline", 2, 0, 2), c("test", "baseline", 3, 1, 4)]) {
+      const r = detectRegressions([baseline], [ranNone(1)], SAMPLE_PATCH);
+      expect(r.map((x) => [x.severity, x.description])).toEqual([["critical", "Test suite failed to run (build break)"]]);
+    }
+    const r = detectRegressions([c("test", "baseline", 3, 1, 4)], [unparsed("final", 1)], SAMPLE_PATCH);
+    expect(r.map((x) => [x.severity, x.description])).toEqual([["critical", "Test suite failed to run (build break)"]]);
+    expect(detectRegressions([c("test", "baseline", 3, 1, 4)], [ranNone(0)], SAMPLE_PATCH)).toEqual([]);
+  });
+
   it("raises nothing when the final run exited cleanly with unrecognised output", () => {
     expect(detectRegressions([c("test", "baseline", 2, 0, 2)], [unparsed("final", 0)], SAMPLE_PATCH)).toEqual([]);
   });

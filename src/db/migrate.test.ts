@@ -190,6 +190,19 @@ describe("schema v6 (unrecognised test output)", () => {
       expect(rows.every((r) => r.unparsed === 0)).toBe(true);
       db.close();
     });
+
+    it(`gives ${label} checks.exit_code, unknown (NULL) for existing rows`, () => {
+      prepare();
+      const db = openDatabase(tmpDir);
+      if (label === "an older database") {
+        db.prepare("INSERT INTO checks (id, session_id, kind, phase) VALUES ('c1', 'test-session-001', 'test', 'final')").run();
+      }
+      const cols = (db.prepare("PRAGMA table_info(checks)").all() as Array<{ name: string }>).map((c) => c.name);
+      expect(cols).toContain("exit_code");
+      const rows = db.prepare("SELECT exit_code FROM checks").all() as Array<{ exit_code: number | null }>;
+      expect(rows.every((r) => r.exit_code === null)).toBe(true);
+      db.close();
+    });
   }
 });
 

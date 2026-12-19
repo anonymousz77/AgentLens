@@ -17,7 +17,7 @@ exact function in your browser.
 | Base score | 100 | Always |
 | Test regression | −15 each | Tests that passed in the baseline and fail now |
 | New test failure | −8 each | Additional failures beyond the regressed tests |
-| Build break | −40 | The baseline suite ran cleanly and the final suite produced no results at all |
+| Build break | −40 | The baseline suite had tests and the final suite produced no results at all (see below) |
 | Type errors | −3 per error added, +3 per error removed | Both phases ran a type checker |
 | Lint errors | −1 per error added, +1 per error removed | Both phases ran a linter |
 | Coverage | ±0.5 per percentage point | Both phases reported coverage |
@@ -47,17 +47,23 @@ the side of not accusing the agent:
 - **Regressed tests** are the drop in passing tests, counted only when the total did not shrink. A smaller total
   usually means tests were removed on purpose, which is not scored as a regression.
 - **New failures** are any increase in failing tests beyond the regressed ones.
-- A **build break** replaces both: the suite had tests and no failures before, and could not run at all after.
+- A **build break** replaces both: the suite had tests before and could not run at all after. After a clean
+  baseline any final run without results counts. After a baseline that already had failures, only a final run that
+  failed without results does: the command exited non-zero and no test ran (every suite failed to load, pytest
+  collection errors, or output Skry cannot read). A run that exits cleanly with no tests means tests were removed.
 - **Missing data is never penalised.** If the baseline had no test, type or lint result, that rule is skipped, and
   coverage is compared only when both phases reported it.
 - **Unrecognised test output is missing data, never 0 of 0.** Skry reads the summaries of Vitest, Jest, `node --test`
   (spec or TAP reporter, directly or through `npm test`) and pytest. When the baseline's test output matches none of
   them, or the final run exits cleanly with output it cannot read, the test rules are skipped. When the final run
-  fails and its output cannot be read, the suite produced no results, which after a clean baseline is a build break.
+  fails and its output cannot be read, the suite produced no results, which is a build break.
   The CLI's reports, the CI report and the dashboard say when the output was not recognised.
 - **Skipped and todo tests** did not run, so they are not part of the total. A test file that fails to load (Jest's
   "Test suite failed to run", a Vitest failed suite, a pytest setup error) counts as one failing test next to the
   tests that ran; if no test ran at all, the suite produced no results.
+- **In CI without a base** (clean-baseline mode) the baseline is every final test passing. A final run that failed
+  without results is compared against at least one passing test, so a change that breaks every test import is a
+  build break, never 0 of 0 against 0 of 0.
 
 The aggregate approach has a known blind spot: if an agent adds new passing tests while breaking old ones, the
 passing count can stay level and hide the regression. The score is a signal to look closer, not a proof.

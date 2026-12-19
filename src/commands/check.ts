@@ -40,6 +40,9 @@ export function formatResult(r: PreCheckResult): string {
     if (r.unparsed) {
       return label + "  " + pc.yellow(`output not recognised${r.failed > 0 ? ", command failed" : ""}`) + time;
     }
+    if (r.total === 0 && r.exit_code !== undefined && r.exit_code !== 0) {
+      return label + "  " + pc.red(`no tests ran, command failed (exit ${r.exit_code})`) + time;
+    }
     const body =
       r.failed === 0
         ? pc.green(`${r.passed}/${r.total} passed`)

@@ -293,6 +293,20 @@ describe("computeScore: test output Skry did not recognise", () => {
     expect(r.breakdown).toEqual([{ reason: "build break (test suite failed to run)", delta: -W.build_break_penalty }]);
   });
 
+  it("reads a final run that exited non-zero after running no tests as a build break", () => {
+    const ranNone = (exit_code: number | null): Check => ({ ...c("test", "final", 0, 0, 0), exit_code });
+    const r = computeScore({ baseline: [c("test", "baseline", 2, 0, 2)], final: [ranNone(1)] }, W);
+    expect(r.breakdown).toEqual([{ reason: "build break (test suite failed to run)", delta: -W.build_break_penalty }]);
+    // Even when the baseline already had failures: no test ran at all.
+    const withFailures = computeScore({ baseline: [c("test", "baseline", 3, 1, 4)], final: [ranNone(1)] }, W);
+    expect(withFailures.breakdown).toEqual([{ reason: "build break (test suite failed to run)", delta: -W.build_break_penalty }]);
+    const unparsedFail = computeScore({ baseline: [c("test", "baseline", 3, 1, 4)], final: [unparsed("final", 1)] }, W);
+    expect(unparsedFail.breakdown).toEqual([{ reason: "build break (test suite failed to run)", delta: -W.build_break_penalty }]);
+    // A clean exit with no tests (tests removed) or an unknown exit code (older rows) is not a break.
+    expect(computeScore({ baseline: [c("test", "baseline", 3, 1, 4)], final: [ranNone(0)] }, W).breakdown).toEqual([]);
+    expect(computeScore({ baseline: [c("test", "baseline", 3, 1, 4)], final: [ranNone(null)] }, W).breakdown).toEqual([]);
+  });
+
   it("never charges a synthetic failure as a new test failure", () => {
     // The reviewer's case before the fix: 0/0 → 0/1 scored 92.
     const r = computeScore({ baseline: [unparsed("baseline", 0)], final: [unparsed("final", 1)] }, W);

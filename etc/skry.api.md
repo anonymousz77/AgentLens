@@ -20,6 +20,7 @@ export interface Check {
     cached?: number;
     // (undocumented)
     coverage_pct: number | null;
+    exit_code?: number | null;
     // (undocumented)
     failed: number;
     // (undocumented)

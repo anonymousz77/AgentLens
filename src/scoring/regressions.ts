@@ -1,5 +1,5 @@
 import type { Check, CheckKind, RegressionSeverity } from "../types";
-import { comparableTests } from "./tests";
+import { comparableTests, isBuildBreak } from "./tests";
 
 export interface DetectedRegression {
   description: string;
@@ -111,7 +111,7 @@ export function detectRegressions(
 
   if (tests !== null) {
     const { b: bTest, f: fTest } = tests;
-    if (bTest.failed === 0 && bTest.total > 0 && fTest.total === 0) {
+    if (isBuildBreak(tests)) {
       // Build break: the entire suite failed to start.
       const { file, hunk } = attributeFile(diffFiles, false);
       results.push({

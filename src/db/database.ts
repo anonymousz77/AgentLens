@@ -90,9 +90,13 @@ function applySchema(db: Db): void {
   }
   db.exec(V5_INDEX_SQL);
 
-  // v6: checks.unparsed (test output no parser recognised: missing data)
+  // v6: checks.unparsed (test output no parser recognised: missing data) and
+  // checks.exit_code (NULL on older rows: unknown)
   if (!hasColumn(db, "checks", "unparsed")) {
     db.exec("ALTER TABLE checks ADD COLUMN unparsed INTEGER NOT NULL DEFAULT 0");
+  }
+  if (!hasColumn(db, "checks", "exit_code")) {
+    db.exec("ALTER TABLE checks ADD COLUMN exit_code INTEGER");
   }
 
   db.prepare(

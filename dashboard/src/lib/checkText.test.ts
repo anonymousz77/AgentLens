@@ -35,6 +35,12 @@ describe("phaseText", () => {
     expect(phaseText("test", check(0, 0, { unparsed: 1 }))).toBe("output not recognised");
     expect(phaseText("test", check(0, 1, { unparsed: 1 }))).toBe("output not recognised · run failed");
   });
+
+  it("says when no test ran and the run failed", () => {
+    expect(phaseText("test", check(0, 0, { exit_code: 1 }))).toBe("no tests ran · run failed");
+    expect(phaseText("test", check(0, 0, { exit_code: 0 }))).toBe("0 / 0 passing");
+    expect(phaseText("test", check(0, 0, { exit_code: null }))).toBe("0 / 0 passing");
+  });
 });
 
 describe("checkChange", () => {

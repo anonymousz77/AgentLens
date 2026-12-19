@@ -1,5 +1,5 @@
 import type { Check, CheckKind, ScoringConfig } from "../types";
-import { comparableTests } from "./tests";
+import { comparableTests, isBuildBreak } from "./tests";
 
 export interface BreakdownItem {
   reason: string;
@@ -42,7 +42,7 @@ export function computeScore(
     const { b: bTest, f: fTest } = tests;
     // Build break: baseline had tests, final suite produced zero results —
     // the test runner itself crashed or the suite was unreachable.
-    if (bTest.failed === 0 && bTest.total > 0 && fTest.total === 0) {
+    if (isBuildBreak(tests)) {
       push("build break (test suite failed to run)", -config.build_break_penalty);
     } else {
       // NOTE: We infer regressions from aggregate passed/failed/total deltas

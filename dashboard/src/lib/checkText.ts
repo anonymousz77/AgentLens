@@ -6,6 +6,7 @@ export function phaseText(kind: string, c: CheckDelta["baseline"]): string {
   if (kind === "test") {
     // Output Skry could not read is missing data, never "0 / 0 passing".
     if (c.unparsed === 1) return c.failed > 0 ? "output not recognised · run failed" : "output not recognised";
+    if (c.total === 0 && c.exit_code != null && c.exit_code !== 0) return "no tests ran · run failed";
     return `${c.passed} / ${c.total} passing${c.coverage_pct !== null ? ` · ${c.coverage_pct.toFixed(1)}%` : ""}`;
   }
   if (kind === "coverage") return c.coverage_pct !== null ? `${c.coverage_pct.toFixed(1)}%` : "n/a";
