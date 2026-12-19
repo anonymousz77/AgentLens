@@ -1,0 +1,48 @@
+FAIL s/fail/a.test.js
+  ● a2 fails
+
+    expect(received).toBe(expected) // Object.is equality
+
+    Expected: 2
+    Received: 1
+
+    [0m [90m 1 |[39m test([32m"a1 passes"[39m[33m,[39m () [33m=>[39m { expect([35m1[39m)[33m.[39mtoBe([35m1[39m)[33m;[39m })[33m;[39m
+    [31m[1m>[22m[39m[90m 2 |[39m test([32m"a2 fails"[39m[33m,[39m () [33m=>[39m { expect([35m1[39m)[33m.[39mtoBe([35m2[39m)[33m;[39m })[33m;[39m
+     [90m   |[39m                                    [31m[1m^[22m[39m
+     [90m 3 |[39m[0m
+
+      at Object.toBe (a.test.js:2:36)
+
+FAIL s/fail/b.test.js
+  ● b2 fails
+
+    expect(received).toBe(expected) // Object.is equality
+
+    Expected: "y"
+    Received: "x"
+
+    [0m [90m 1 |[39m test([32m"b1 passes"[39m[33m,[39m () [33m=>[39m { expect([35m1[39m)[33m.[39mtoBe([35m1[39m)[33m;[39m })[33m;[39m
+    [31m[1m>[22m[39m[90m 2 |[39m test([32m"b2 fails"[39m[33m,[39m () [33m=>[39m { expect([32m"x"[39m)[33m.[39mtoBe([32m"y"[39m)[33m;[39m })[33m;[39m
+     [90m   |[39m                                      [31m[1m^[22m[39m
+     [90m 3 |[39m test([32m"b3 fails"[39m[33m,[39m () [33m=>[39m { [36mthrow[39m [36mnew[39m [33mError[39m([32m"boom"[39m)[33m;[39m })[33m;[39m
+     [90m 4 |[39m[0m
+
+      at Object.toBe (b.test.js:2:38)
+
+  ● b3 fails
+
+    boom
+
+    [0m [90m 1 |[39m test([32m"b1 passes"[39m[33m,[39m () [33m=>[39m { expect([35m1[39m)[33m.[39mtoBe([35m1[39m)[33m;[39m })[33m;[39m
+     [90m 2 |[39m test([32m"b2 fails"[39m[33m,[39m () [33m=>[39m { expect([32m"x"[39m)[33m.[39mtoBe([32m"y"[39m)[33m;[39m })[33m;[39m
+    [31m[1m>[22m[39m[90m 3 |[39m test([32m"b3 fails"[39m[33m,[39m () [33m=>[39m { [36mthrow[39m [36mnew[39m [33mError[39m([32m"boom"[39m)[33m;[39m })[33m;[39m
+     [90m   |[39m                                [31m[1m^[22m[39m
+     [90m 4 |[39m[0m
+
+      at Object.<anonymous> (b.test.js:3:32)
+
+Test Suites: 2 failed, 2 total
+Tests:       3 failed, 2 passed, 5 total
+Snapshots:   0 total
+Time:        0.706 s
+Ran all test suites.

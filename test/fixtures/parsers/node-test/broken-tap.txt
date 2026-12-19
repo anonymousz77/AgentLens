@@ -1,0 +1,41 @@
+TAP version 13
+# file:///C:/work/demo/broken/a.test.mjs:3
+# SyntaxError: Unexpected end of input
+#     at compileSourceTextModule (node:internal/modules/esm/utils:319:16)
+#     at ModuleLoader.moduleStrategy (node:internal/modules/esm/translators:89:18)
+#     at \#translate (node:internal/modules/esm/loader:438:20)
+#     at afterLoad (node:internal/modules/esm/loader:506:29)
+#     at ModuleLoader.loadAndTranslate (node:internal/modules/esm/loader:511:12)
+#     at \#getOrCreateModuleJobAfterResolve (node:internal/modules/esm/loader:564:36)
+#     at afterResolve (node:internal/modules/esm/loader:611:52)
+#     at ModuleLoader.getOrCreateModuleJob (node:internal/modules/esm/loader:617:12)
+#     at node:internal/modules/esm/loader:636:32
+#     at TracingChannel.tracePromise (node:diagnostics_channel:370:14)
+# Node.js v24.24.0
+# Subtest: a.test.mjs
+not ok 1 - a.test.mjs
+  ---
+  duration_ms: 62.1694
+  type: 'test'
+  location: 'C:\\work\\demo\\broken\\a.test.mjs:1:1'
+  failureType: 'testCodeFailure'
+  exitCode: 1
+  signal: ~
+  error: 'test failed'
+  code: 'ERR_TEST_FAILURE'
+  ...
+# Subtest: ok
+ok 2 - ok
+  ---
+  duration_ms: 0.4168
+  type: 'test'
+  ...
+1..2
+# tests 2
+# suites 0
+# pass 1
+# fail 1
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 91.6457

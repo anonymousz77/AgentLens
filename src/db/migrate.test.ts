@@ -1,10 +1,14 @@
-import { describe, it, expect, beforeEach, afterEach } from "vitest";
+import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { openSqlite } from "./driver";
 import fs from "node:fs";
 import path from "node:path";
 import os from "node:os";
 import { openDatabase } from "./database";
-import { V5_SESSION_COLUMNS } from "./schema";
+import { SCHEMA_VERSION, V5_SESSION_COLUMNS } from "./schema";
+
+// Each test creates, migrates and deletes a real SQLite database: on a loaded
+// Windows runner one test has taken 6.4 s, past vitest's 5 s default.
+vi.setConfig({ testTimeout: 30_000, hookTimeout: 30_000 });
 
 // Builds a v2-schema DB (sessions table without task/cost_estimated) to simulate
 // a database created before Phase 7c (schema v3).
@@ -134,14 +138,14 @@ describe("schema migration v2 → v3", () => {
     db.close();
   });
 
-  it("updates schema_version to 5 in meta", () => {
+  it("updates schema_version to the current version in meta", () => {
     const db = openDatabase(tmpDir);
 
     const meta = db
       .prepare("SELECT value FROM meta WHERE key = 'schema_version'")
       .get() as { value: string } | undefined;
 
-    expect(meta?.value).toBe("5");
+    expect(meta?.value).toBe(String(SCHEMA_VERSION));
 
     db.close();
   });
@@ -154,6 +158,52 @@ describe("schema migration v2 → v3", () => {
     expect(rows.every((r) => r.cached === 0)).toBe(true);
     db.close();
   });
+});
+
+describe("schema v6 (unrecognised test output)", () => {
+  let tmpDir: string;
+  beforeEach(() => {
+    tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "skry-migrate-v6-"));
+    fs.mkdirSync(path.join(tmpDir, ".skry"));
+  });
+  afterEach(() => {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  });
+
+  it("is version 6", () => {
+    expect(SCHEMA_VERSION).toBe(6);
+  });
+
+  for (const [label, prepare] of [
+    ["an older database", () => buildV2Db(path.join(tmpDir, ".skry", "skry.db"))],
+    ["a new database", () => {}],
+  ] as const) {
+    it(`gives ${label} checks.unparsed, marking existing rows as recognised`, () => {
+      prepare();
+      const db = openDatabase(tmpDir);
+      if (label === "an older database") {
+        db.prepare("INSERT INTO checks (id, session_id, kind, phase) VALUES ('c1', 'test-session-001', 'test', 'final')").run();
+      }
+      const cols = (db.prepare("PRAGMA table_info(checks)").all() as Array<{ name: string }>).map((c) => c.name);
+      expect(cols).toContain("unparsed");
+      const rows = db.prepare("SELECT unparsed FROM checks").all() as Array<{ unparsed: number }>;
+      expect(rows.every((r) => r.unparsed === 0)).toBe(true);
+      db.close();
+    });
+
+    it(`gives ${label} checks.exit_code, unknown (NULL) for existing rows`, () => {
+      prepare();
+      const db = openDatabase(tmpDir);
+      if (label === "an older database") {
+        db.prepare("INSERT INTO checks (id, session_id, kind, phase) VALUES ('c1', 'test-session-001', 'test', 'final')").run();
+      }
+      const cols = (db.prepare("PRAGMA table_info(checks)").all() as Array<{ name: string }>).map((c) => c.name);
+      expect(cols).toContain("exit_code");
+      const rows = db.prepare("SELECT exit_code FROM checks").all() as Array<{ exit_code: number | null }>;
+      expect(rows.every((r) => r.exit_code === null)).toBe(true);
+      db.close();
+    });
+  }
 });
 
 describe("schema v5 (session capture)", () => {

@@ -94,17 +94,18 @@ describe("detectRegressions wording, severity and attribution", () => {
   it("pluralises correctly", () => {
     const one = detectRegressions([c("test", 5, 0)], [c("test", 4, 1)], "").map((r) => r.description);
     expect(one).toEqual(["1 test regressed (were passing, now failing)"]);
-    const many = detectRegressions([c("test", 5, 0), c("type", 0, 0), c("lint", 0, 0)], [c("test", 2, 4, 6), c("type", 0, 2), c("lint", 0, 3)], "").map((r) => r.description);
+    const many = detectRegressions([c("test", 5, 0), c("type", 0, 0), c("lint", 0, 0)], [c("test", 3, 3, 6), c("type", 0, 2), c("lint", 0, 3)], "").map((r) => r.description);
     expect(many).toEqual([
       "1 new test failure introduced",
-      "3 tests regressed (were passing, now failing)",
+      "2 tests regressed (were passing, now failing)",
       "2 type errors introduced",
       "3 lint errors introduced",
     ]);
   });
 
   it("orders by severity, then description", () => {
-    const r = detectRegressions([c("test", 5, 0), c("type", 0, 0), c("lint", 0, 0)], [c("test", 2, 4, 6), c("type", 0, 1), c("lint", 0, 1)], "");
+    // 2 of 5 passing tests regressed: high. (Half or more would be critical.)
+    const r = detectRegressions([c("test", 5, 0), c("type", 0, 0), c("lint", 0, 0)], [c("test", 3, 3, 6), c("type", 0, 1), c("lint", 0, 1)], "");
     expect(r.map((x) => x.severity)).toEqual(["high", "high", "medium", "low"]);
     expect(r[0]!.description < r[1]!.description).toBe(true);
   });

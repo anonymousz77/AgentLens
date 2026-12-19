@@ -1,4 +1,5 @@
 import type { Check, CheckKind, ScoringConfig } from "../types";
+import { comparableTests, isBuildBreak } from "./tests";
 
 export interface BreakdownItem {
   reason: string;
@@ -35,13 +36,13 @@ export function computeScore(
   }
 
   // ── TEST + COVERAGE ───────────────────────────────────────────────────────
-  const bTest = findCheck(baseline, "test");
-  const fTest = findCheck(final, "test");
+  const tests = comparableTests(baseline, final);
 
-  if (bTest !== undefined && fTest !== undefined) {
+  if (tests !== null) {
+    const { b: bTest, f: fTest } = tests;
     // Build break: baseline had tests, final suite produced zero results —
     // the test runner itself crashed or the suite was unreachable.
-    if (bTest.failed === 0 && bTest.total > 0 && fTest.total === 0) {
+    if (isBuildBreak(tests)) {
       push("build break (test suite failed to run)", -config.build_break_penalty);
     } else {
       // NOTE: We infer regressions from aggregate passed/failed/total deltas
@@ -87,8 +88,9 @@ export function computeScore(
       push(`coverage delta (${sign}${covDiff.toFixed(1)}pp)`, covDelta);
     }
   }
-  // If baseline has no test check, skip test/coverage scoring entirely.
-  // Missing baseline data is never penalised.
+  // If baseline has no test check, or either side's output was not
+  // recognised, skip test/coverage scoring entirely. Missing data is never
+  // penalised.
 
   // ── TYPE ERRORS ───────────────────────────────────────────────────────────
   // delta = (baseline.failed - final.failed) * weight

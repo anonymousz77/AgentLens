@@ -1,7 +1,10 @@
 import fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import { parse as eslint } from "./eslint";
+import { parse as jest } from "./jest";
+import { parse as jsTest } from "./jsTest";
 import { parse as mypy } from "./mypy";
+import { parse as nodeTest } from "./nodeTest";
 import { parse as pytest } from "./pytest";
 import { parse as ruff } from "./ruff";
 import { parse as tsc } from "./tsc";
@@ -9,7 +12,9 @@ import { parse as vitest } from "./vitest";
 import { selectParsers } from "./index";
 import type { ParseResult } from "./types";
 
-const parsers = { eslint, mypy, pytest, ruff, tsc, vitest };
+const parsers = { eslint, jest, jsTest, mypy, nodeTest, pytest, ruff, tsc, vitest };
+/** Parsers of test output: unrecognised output is unparsed, never a clean 0/0. */
+const TEST_PARSERS = new Set<string>(["jest", "jsTest", "nodeTest", "pytest", "vitest"]);
 const count = fc.integer({ min: 0, max: 100_000 });
 const exitCode = fc.integer({ min: -1, max: 255 });
 const ansi = (s: string) => `\x1b[32m${s}\x1b[39m`;
@@ -21,6 +26,13 @@ const noisyText = fc.oneof(
   fc.array(
     fc.constantFrom(
       "Tests  ",
+      "Tests: ",
+      "Test Suites: ",
+      " total",
+      "ℹ tests ",
+      "# pass ",
+      "# fail ",
+      "no tests ran",
       "passed",
       "failed",
       " | ",
@@ -77,7 +89,15 @@ describe("parsers on arbitrary input", () => {
     });
 
     it(`${name} stays fast on long adversarial lines`, () => {
-      const nasty = ["1 a ".repeat(20_000), "Tests  " + "1 passed | ".repeat(20_000), "error TS".repeat(20_000), "\n".repeat(50_000)];
+      const nasty = [
+        "1 a ".repeat(20_000),
+        "Tests  " + "1 passed | ".repeat(20_000),
+        "Tests: " + "1 passed, ".repeat(20_000),
+        "ℹ pass 1\n".repeat(20_000),
+        "● Test suite failed to run\n".repeat(20_000),
+        "error TS".repeat(20_000),
+        "\n".repeat(50_000),
+      ];
       const start = Date.now();
       for (const text of nasty) parse(text, 1);
       expect(Date.now() - start).toBeLessThan(2_000);
@@ -91,9 +111,24 @@ describe("parsers on arbitrary input", () => {
       );
     });
 
-    it(`${name} reports a clean exit with no output as zero results`, () => {
-      expect(parse("", 0)).toEqual({ passed: 0, failed: 0, total: 0, coverage_pct: null });
-    });
+    if (TEST_PARSERS.has(name)) {
+      it(`${name} reports output with no test summary as unparsed, never as zero results`, () => {
+        // No digits, so no summary of any runner can appear.
+        const text = fc.string({ maxLength: 300 }).map((s) => s.replace(/\d/g, ""));
+        fc.assert(
+          fc.property(text, exitCode, (output, code) => {
+            const r = parse(output, code);
+            expect(r.unparsed).toBe(true);
+            expect(r.passed).toBe(0);
+            expect(r.failed).toBe(code === 0 ? 0 : 1);
+          })
+        );
+      });
+    } else {
+      it(`${name} reports a clean exit with no output as zero results`, () => {
+        expect(parse("", 0)).toEqual({ passed: 0, failed: 0, total: 0, coverage_pct: null });
+      });
+    }
   }
 
   it("selectParsers picks the Python tools only for Python projects", () => {
@@ -102,7 +137,7 @@ describe("parsers on arbitrary input", () => {
     expect(selectParsers("python").lint).toBe(ruff);
     for (const eco of ["js", null] as const) {
       const set = selectParsers(eco);
-      expect([set.test, set.type, set.lint]).toEqual([vitest, tsc, eslint]);
+      expect([set.test, set.type, set.lint]).toEqual([jsTest, tsc, eslint]);
     }
   });
 });
@@ -135,17 +170,19 @@ describe("parsers round-trip generated summaries", () => {
   });
 
   it("pytest: failed, passed and noise outcomes in any order", () => {
-    const noise = fc.array(fc.constantFrom("2 warnings", "1 skipped", "3 deselected", "1 xfailed", "4 errors"), { maxLength: 3 });
+    const noise = fc.array(fc.constantFrom("2 warnings", "1 skipped", "3 deselected", "1 xfailed"), { maxLength: 3 });
     fc.assert(
-      fc.property(count, count, noise, fc.boolean(), fc.double({ min: 0.01, max: 999, noNaN: true }), (failed, passed, extra, passedFirst, secs) => {
+      fc.property(count, count, fc.integer({ min: 0, max: 50 }), noise, fc.boolean(), fc.double({ min: 0.01, max: 999, noNaN: true }), (failed, passed, errors, extra, passedFirst, secs) => {
         fc.pre(failed + passed > 0);
         const outcomes: string[] = [];
         if (failed) outcomes.push(`${failed} failed`);
         if (passed) outcomes.push(`${passed} passed`);
         if (passedFirst) outcomes.reverse();
+        if (errors) outcomes.push(`${errors} error${errors === 1 ? "" : "s"}`);
         const line = `=== ${[...outcomes, ...extra].join(", ")} in ${secs.toFixed(2)}s ===`;
-        const r = pytest(`collected stuff\n${line}\n`, failed ? 1 : 0);
-        expect(r).toEqual({ passed, failed, total: passed + failed, coverage_pct: null });
+        const r = pytest(`collected stuff\n${line}\n`, failed + errors ? 1 : 0);
+        // Setup and teardown errors fail their tests.
+        expect(r).toEqual({ passed, failed: failed + errors, total: passed + failed + errors, coverage_pct: null });
       })
     );
   });
@@ -156,6 +193,77 @@ describe("parsers round-trip generated summaries", () => {
         const row = branches ? `TOTAL    ${stmts}   10   20   3   ${pct}%` : `TOTAL    ${stmts}   10   ${pct}%`;
         const out = `${row}\n===== 1 passed in 0.10s =====\n`;
         expect(pytest(out, 0).coverage_pct).toBe(pct);
+      })
+    );
+  });
+
+  it("jest: failed/skipped/todo/passed in Jest's order, never the 'Test Suites:' line", () => {
+    fc.assert(
+      fc.property(count, count, count, count, count, fc.boolean(), (failed, skipped, todo, passed, badSuites, colour) => {
+        const parts: string[] = [];
+        if (failed) parts.push(`${failed} failed`);
+        if (skipped) parts.push(`${skipped} skipped`);
+        if (todo) parts.push(`${todo} todo`);
+        if (passed) parts.push(`${passed} passed`);
+        parts.push(`${failed + skipped + todo + passed} total`);
+        const body = parts.join(", ");
+        const output =
+          `Test Suites: ${badSuites + 1} failed, ${badSuites + 7} total\n` +
+          `Tests:       ${colour ? ansi(body) : body}\nSnapshots:   0 total\nTime:        1.2 s\n`;
+        for (const parse of [jest, jsTest]) {
+          expect(parse(output, failed ? 1 : 0)).toEqual({ passed, failed, total: passed + failed, coverage_pct: null });
+        }
+      })
+    );
+  });
+
+  it("jest and vitest: each suite that failed to load is one failure next to tests that ran, none when nothing ran", () => {
+    fc.assert(
+      fc.property(count, count, fc.integer({ min: 1, max: 20 }), (failed, passed, broken) => {
+        const ran = failed + passed;
+        const jestOut =
+          "  ● Test suite failed to run\n\n    SyntaxError\n\n".repeat(broken) +
+          `Tests:       ${failed ? `${failed} failed, ` : ""}${passed ? `${passed} passed, ` : ""}${ran} total\n`;
+        const vitestOut =
+          `⎯⎯⎯⎯⎯⎯ Failed Suites ${broken} ⎯⎯⎯⎯⎯⎯⎯\n\n` +
+          (ran ? `      Tests  ${[failed ? `${failed} failed` : "", passed ? `${passed} passed` : ""].filter(Boolean).join(" | ")} (${ran})\n` : "      Tests  no tests\n");
+        const expected = ran ? { passed, failed: failed + broken, total: ran + broken, coverage_pct: null } : { passed: 0, failed: 0, total: 0, coverage_pct: null };
+        expect(jest(jestOut, 1)).toEqual(expected);
+        expect(vitest(vitestOut, 1)).toEqual(expected);
+      })
+    );
+  });
+
+  it("node --test: spec and TAP summaries; cancelled tests failed, skipped and todo ignored", () => {
+    fc.assert(
+      fc.property(count, count, count, count, count, fc.constantFrom("ℹ", "#"), (pass, fail, cancelled, skipped, todo, mark) => {
+        const lines = [
+          `tests ${pass + fail + cancelled + skipped + todo}`,
+          "suites 0",
+          `pass ${pass}`,
+          `fail ${fail}`,
+          `cancelled ${cancelled}`,
+          `skipped ${skipped}`,
+          `todo ${todo}`,
+          "duration_ms 12.5",
+        ];
+        const output = "✔ a (1ms)\n" + lines.map((l) => `${mark} ${l}`).join("\n") + "\n";
+        const expected = { passed: pass, failed: fail + cancelled, total: pass + fail + cancelled, coverage_pct: null };
+        expect(nodeTest(output, fail + cancelled ? 1 : 0)).toEqual(expected);
+        expect(jsTest(output, fail + cancelled ? 1 : 0)).toEqual(expected);
+      })
+    );
+  });
+
+  it("jsTest adds up the summaries of several runs (one per workspace)", () => {
+    fc.assert(
+      fc.property(fc.array(fc.tuple(count, count), { minLength: 1, maxLength: 5 }), (runs) => {
+        const output = runs
+          .map(([p, f]) => `> test\n      Tests  ${[f ? `${f} failed` : "", `${p} passed`].filter(Boolean).join(" | ")} (${p + f})\n`)
+          .join("\n");
+        const passed = runs.reduce((n, [p]) => n + p, 0);
+        const failed = runs.reduce((n, [, f]) => n + f, 0);
+        expect(jsTest(output, failed ? 1 : 0)).toEqual({ passed, failed, total: passed + failed, coverage_pct: null });
       })
     );
   });

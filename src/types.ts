@@ -55,6 +55,18 @@ export interface Check {
   timed_out?: number;
   /** 1 when the check's program could not be started. */
   start_failed?: number;
+  /**
+   * 1 when the test output matched no format Skry recognises: the counts say
+   * nothing about the tests (see ParseResult.unparsed), and scoring treats the
+   * result as missing data.
+   */
+  unparsed?: number;
+  /**
+   * Exit code of the check command; null or absent when unknown (rows stored
+   * before schema v6, synthetic checks). A test run that exited non-zero
+   * without running a test produced no results (see failedWithoutResults).
+   */
+  exit_code?: number | null;
 }
 
 export interface Regression {

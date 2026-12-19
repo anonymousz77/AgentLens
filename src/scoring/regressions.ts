@@ -1,4 +1,5 @@
 import type { Check, CheckKind, RegressionSeverity } from "../types";
+import { comparableTests, isBuildBreak } from "./tests";
 
 export interface DetectedRegression {
   description: string;
@@ -87,6 +88,15 @@ const SEVERITY_ORDER: Record<RegressionSeverity, number> = {
   low: 3,
 };
 
+/**
+ * Regressed tests are critical, which fails the CI gate whatever the score,
+ * when at least half of the baseline's passing tests now fail: the change
+ * broke the suite rather than a test. Fewer are high.
+ */
+function regressionSeverity(regressed: number, baselinePassed: number): RegressionSeverity {
+  return regressed * 2 >= baselinePassed ? "critical" : "high";
+}
+
 export function detectRegressions(
   baseline: Check[],
   final: Check[],
@@ -97,11 +107,11 @@ export function detectRegressions(
 
   // ── TEST DIMENSION (build break and individual regressions are mutually
   // exclusive — a build break subsumes all other test signals) ───────────────
-  const bTest = findCheck(baseline, "test");
-  const fTest = findCheck(final, "test");
+  const tests = comparableTests(baseline, final);
 
-  if (bTest !== undefined && fTest !== undefined) {
-    if (bTest.failed === 0 && bTest.total > 0 && fTest.total === 0) {
+  if (tests !== null) {
+    const { b: bTest, f: fTest } = tests;
+    if (isBuildBreak(tests)) {
       // Build break: the entire suite failed to start.
       const { file, hunk } = attributeFile(diffFiles, false);
       results.push({
@@ -125,7 +135,7 @@ export function detectRegressions(
           description: `${count(regressionCount, "test")} regressed (were passing, now failing)`,
           file,
           hunk,
-          severity: "high",
+          severity: regressionSeverity(regressionCount, bTest.passed),
         });
       }
 

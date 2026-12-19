@@ -272,9 +272,24 @@ the preferred source.
   OS-level network isolation where the platform provides it (Linux
   `unshare -n`, macOS `sandbox-exec`) via `checks.sandbox.network: "deny"`.
 - **Parsing**: pure functions `(output, exitCode) → {passed, failed, total,
-  coverage_pct}`; counts read by name, never by position; unknown output with
-  non-zero exit → one synthetic failure (so a crashed runner is never scored
-  as clean).
+  coverage_pct, unparsed?}`; counts read by name, never by position. A JS
+  project's test output is read as Vitest, Jest or `node --test` (spec or TAP,
+  directly or through `npm test`), adding up every summary found; Python's as
+  pytest. Skipped and todo tests are not part of the total. A suite that fails
+  to load (Jest "Test suite failed to run", a Vitest failed suite, a pytest
+  setup error) is one failure next to the tests that ran, those of any runner
+  in the same output; when no test ran at all the run produced no results. Test output that matches no format is
+  **unparsed**, never 0/0: it is stored with `checks.unparsed = 1` and scored
+  as missing data (an unparsed baseline, or a final run that exited 0, skips
+  the test rules). A final run that **failed without results** (unparsed
+  output from a failing command, or a summary of zero tests from a command
+  that exited non-zero; the exit code is stored in `checks.exit_code`) is a
+  build break after any baseline that had tests, and CI's clean-baseline mode
+  compares it against at least one passing test, never 0/0. A non-zero exit
+  keeps one synthetic failure in the stored counts, so a crashed runner never
+  looks clean. The CLI, the CI report and the dashboard say when the output
+  was not recognised. Real runner output is kept as fixtures in
+  `test/fixtures/parsers/`.
 - **Cache and incremental** ([ADR-0006](adr/0006-content-addressed-check-cache.md),
   amended by [ADR-0014](adr/0014-caches-outside-the-checkout.md)): results
   are cached under `sha256(tree, kind, argv, toolchain, env)` in a per-user
@@ -291,11 +306,18 @@ the preferred source.
 ### 5.5 Scoring, regressions, bisection (`src/scoring`, `src/bisect`)
 Score = clamp(0, 100, `base` + Σ adjustments), adjustments from test
 regressions (green→red, when the suite did not shrink), new failures, build
-break (suite produced zero results after a passing baseline), coverage delta,
+break (suite produced zero results after a passing baseline, or failed
+without results after any baseline with tests), coverage delta,
 type-error delta and lint-error delta; weights in `.skry/config.json`.
 Breakdown items are sorted for determinism. Regressions are attributed to the
 most plausible file and first hunk in the session diff (test files for test
 regressions, source files otherwise).
+
+Severities: a build break is **critical**, and so are regressed tests when at
+least half of the baseline's passing tests now fail (at least one: the change
+broke the suite, not a test); fewer regressed tests and new failures are
+**high**; added type errors **medium**; added lint errors **low**. The CI gate
+fails on any critical regression whatever the score (§5.9).
 
 Bisection binary-searches `good..bad` commits in a **detached worktree** (the
 user's checkout is never touched), re-running only the regressed check kind,
@@ -309,7 +331,8 @@ the base tables plus `checks.cached` (the check cache itself is a separate
 database in the user cache directory, ADR-0014). Schema v5 adds the capture
 tables `agent_usage`, `tool_calls`, `capture_events`, `capture_worker` and the
 hook and provenance columns on `sessions` ([capture design](designs/capture.md)
-§8); `sync_state` arrives with Skry Cloud (§5.10).
+§8). Schema v6 adds `checks.unparsed` (test output no parser recognised,
+§5.4) and `checks.exit_code` (NULL on older rows: unknown). `sync_state` arrives with Skry Cloud (§5.10).
 Migrations are forward-only, run inside one transaction on open, and test the
 actual table shape (`PRAGMA table_info`) rather than trusting the stored
 `meta.schema_version`, so they are idempotent even on databases whose version
@@ -533,7 +556,7 @@ session summaries (local; cloud when pushed), API keys, org membership.
 | T1c | TB2 | Repository shadows a toolchain binary (`npm.cmd`, `python.exe`) (E) | Executables resolved from absolute PATH entries outside the repo, lexically and after realpath; canonical file executed; Windows `NoDefaultCurrentDirectoryInExePath`; reaper tools by absolute System32 path |
 | T1d | TB2 | Check leaves processes running past its timeout (D) | Process-group kill on POSIX; on Windows the tree is rebuilt from ParentProcessId (orphans included, PID reuse guarded by creation time); stdio destroyed after a grace period so a run always settles |
 | T2 | TB2 | Malicious repo's tests run arbitrary code (E) | Inherent — Skry runs *your* commands, exactly as `npm test` would. Documented; optional network deny; never run checks on untrusted PRs without the CI sandbox (`pull_request` not `pull_request_target`) |
-| T3 | TB2 | Shell injection via detected command strings (T) | No shell; argv arrays; config commands parsed into argv, not passed to a shell |
+| T3 | TB2 | Shell injection via detected command strings, or via the agent command `skry run` wraps (T) | No shell; argv arrays; config commands parsed into argv, not passed to a shell; `skry run` starts the agent argv-only (Windows `.cmd` shims resolved and escaped by cross-spawn), tested with `&`, quotes and spaces |
 | T4 | TB3 | Any website reads `localhost:4319/api/*` (I) | No CORS headers; `Host` must be `localhost`/`127.0.0.1:<port>` (DNS-rebinding guard); bound to 127.0.0.1 |
 | T5 | TB3 | Path traversal from static server (I) | Decoded path, NUL rejected, `path.relative` containment |
 | T6 | TB1 | Forged hook/OTLP input (S/T) | Local-only listener (`Host` check, JSON content type only, 4 MiB); hook input reduced to an allow-list of fields before logging or storage, so prompts and emails never persist; transcript paths must resolve under the Claude config directory (`$CLAUDE_CONFIG_DIR` or `~/.claude`) |
