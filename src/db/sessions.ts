@@ -86,6 +86,14 @@ export function updateSession(
 }
 
 /**
+ * Ends a session whose agent never started (`skry run` could not spawn it):
+ * no final checks, no diff, no score; `ended_reason` says why.
+ */
+export function endUnstartedSession(db: Db, id: string, reason: string, endedAt: string = new Date().toISOString()): void {
+  db.prepare("UPDATE sessions SET ended_at = ?, ended_reason = ?, live_pid = NULL WHERE id = ?").run(endedAt, reason, id);
+}
+
+/**
  * Marks a session as held open by a running `skry run` or `skry watch`
  * process, so agent hooks leave it alone (capture design §5.2).
  */

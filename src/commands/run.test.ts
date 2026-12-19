@@ -3,6 +3,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { openDatabase } from "../db/database";
 
 vi.setConfig({ testTimeout: 60_000, hookTimeout: 60_000 });
 
@@ -48,9 +49,23 @@ describe("skry run", () => {
     expect(run.stderr).not.toMatch(/DEP0190/);
   });
 
-  it("reports a command that cannot be started and exits non-zero", () => {
+  it("reports a command that cannot be started, ends the session unscored and exits non-zero", () => {
     const run = skry("run", "--agent", "test", "--", "skry-no-such-program-xyz");
     expect(run.status).not.toBe(0);
-    expect(run.stderr).toMatch(/Failed to spawn command/);
+    expect(run.stderr).toMatch(/Could not start skry-no-such-program-xyz: .*ENOENT/);
+    expect(run.stderr).toMatch(/ended without running the agent; it is not scored/);
+    const db = openDatabase(repo);
+    try {
+      const last = db.prepare("SELECT ended_at, ended_reason, live_pid FROM sessions ORDER BY started_at DESC LIMIT 1").get() as {
+        ended_at: string | null;
+        ended_reason: string | null;
+        live_pid: number | null;
+      };
+      expect(last.ended_reason).toBe("spawn-failed");
+      expect(last.ended_at).not.toBeNull();
+      expect(last.live_pid).toBeNull();
+    } finally {
+      db.close();
+    }
   });
 });

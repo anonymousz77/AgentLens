@@ -94,6 +94,9 @@ Wrap a command-line agent: take the baseline, run the command, and finalise the 
 is started directly, without a shell, so each argument reaches the agent exactly as typed:
 `skry run --agent codex -- codex exec "fix the failing test"` gives Codex one prompt argument, and characters such as
 `&`, `|` or `$` are not interpreted. Windows `.cmd` launchers (`npx`, `codex`, `claude`) are resolved for you.
+They run through `cmd.exe`, which cannot pass an argument with a line break, so a multi-line prompt is refused: save it
+to a file and pass it with the agent's own prompt-file option. When the command cannot be started at all, the session
+is ended without a score (`ended_reason` `spawn-failed`) and `skry run` exits with code 1.
 
 | Option | Effect |
 |---|---|

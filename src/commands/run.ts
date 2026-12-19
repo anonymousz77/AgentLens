@@ -3,6 +3,7 @@ import pc from "picocolors";
 import { readableAgent, trackAgent } from "../capture/agentRun";
 import { formatCostLine } from "../cost/format";
 import { isInitialized, openDatabase } from "../db/database";
+import { endUnstartedSession } from "../db/sessions";
 import { assertGitRepo } from "../git/snapshot";
 import { captureBaseline, finalizeSession } from "../pipeline";
 import { printScoreReport, unrecognisedTestNote } from "../scoring/format";
@@ -14,7 +15,31 @@ export interface RunOptions {
   tokensOut?: number;
 }
 
-export async function runAgentRun(cwd: string, command: string[], opts: RunOptions): Promise<void> {
+/** Injectable for tests. */
+export interface RunDeps {
+  spawn?: typeof spawn;
+}
+
+/**
+ * Why the agent could not be started, and what to do about it. cross-spawn
+ * rejects values cmd.exe cannot take safely (a .cmd/.bat target with a line
+ * break in an argument; `"`, `^` or `%` in the command; a trailing dot or
+ * space) with ERR_INVALID_ARG_VALUE.
+ */
+export function spawnFailureMessage(cmd: string, err: unknown): string[] {
+  const message = err instanceof Error ? err.message : String(err);
+  const lines = [`Could not start ${cmd}: ${message}`];
+  const code = (err as { code?: unknown } | null)?.code;
+  if (code === "ERR_INVALID_ARG_VALUE" && /line breaks/i.test(message)) {
+    lines.push(
+      "On Windows this command is a .cmd/.bat shim run through cmd.exe, which cannot pass a multi-line argument.",
+      "Save the prompt to a file and pass it with the agent's own prompt-file option, or ask the agent to read that file."
+    );
+  }
+  return lines;
+}
+
+export async function runAgentRun(cwd: string, command: string[], opts: RunOptions, deps: RunDeps = {}): Promise<void> {
   if (command.length === 0) {
     console.error(pc.red("No command provided. Usage: skry run --agent <name> -- <command...>"));
     process.exit(1);
@@ -102,12 +127,34 @@ export async function runAgentRun(cwd: string, command: string[], opts: RunOptio
   // and escapes their arguments for cmd.exe. stdio is inherited and the
   // console stays visible: the agent is interactive.
   const [cmd, ...args] = command;
-  const child = spawn(cmd!, args, {
-    cwd,
-    stdio: "inherit",
-    shell: false,
-    env: process.env,
-  });
+
+  // The agent never ran: end the session without final checks or a score.
+  function failStart(err: unknown): void {
+    if (finalized) return;
+    finalized = true;
+    for (const line of spawnFailureMessage(cmd!, err)) console.error(pc.red(line));
+    try {
+      endUnstartedSession(db, handle.sessionId, "spawn-failed");
+    } catch (e) {
+      console.error(pc.red("  could not end the session: " + String(e)));
+    }
+    try { db.close(); } catch { /* ignore */ }
+    console.error(pc.dim(`  session #${handle.sessionId.slice(0, 8)} ended without running the agent; it is not scored.`));
+    process.exit(1);
+  }
+
+  let child: ReturnType<typeof spawn>;
+  try {
+    child = (deps.spawn ?? spawn)(cmd!, args, {
+      cwd,
+      stdio: "inherit",
+      shell: false,
+      env: process.env,
+    });
+  } catch (err) {
+    failStart(err);
+    return;
+  }
 
   // Suppress the default SIGINT handler so we can finalize before exiting.
   // The child (in the same console session) will also receive Ctrl+C, exit,
@@ -116,10 +163,9 @@ export async function runAgentRun(cwd: string, command: string[], opts: RunOptio
     if (finalized) finalizeAbort.abort();
   });
 
-  child.on("error", (err) => {
-    console.error(pc.red(`\nFailed to spawn command: ${err.message}`));
-    void finalize(1);
-  });
+  // The program could not be started (missing, not executable): the same as
+  // a synchronous failure. 'close' may follow; failStart already ended it.
+  child.on("error", (err) => failStart(err));
 
   child.on("close", (code) => {
     void finalize(code ?? 1);
