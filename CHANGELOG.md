@@ -6,7 +6,7 @@ All notable changes to this project are documented here. Entries for released ve
 
 ### Major Changes
 
-- 88be259: First stable release of Skry (formerly AgentLens): quality scoring and observability for AI coding-agent sessions.
+- e7463f1: First stable release of Skry (formerly AgentLens): quality scoring and observability for AI coding-agent sessions.
   
   - Snapshots a repository before and after an agent session, runs the project's own tests, type checker and linter (vitest, jest, `node --test`, pytest, tsc, eslint, mypy, ruff); output no parser recognises is reported as unrecognised and never scored as zero tests, and computes a deterministic 0-100 score with an itemised breakdown and attributed regressions.
   - Local-first: sessions live in SQLite under `.skry/`; the dashboard binds to localhost. Existing `.agentlens/` data is migrated automatically.
