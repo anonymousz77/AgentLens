@@ -32,6 +32,9 @@ describe("JS test output (selectParsers('js').test)", () => {
     ["jest/coverage.txt", 0, counts(2, 0, 83.33)],
     // A suite that fails to load counts as one failure next to the tests that ran...
     ["jest/mixed.txt", 1, counts(2, 2)],
+    // More than 20 suites: Jest repeats every failure under "Summary of all failing
+    // tests"; the suite that failed to load is still one failure, not two.
+    ["jest/many.txt", 1, counts(24, 2)],
     // ...and when nothing ran at all the run produced no results (a build break).
     ["jest/compile.txt", 1, counts(0, 0)],
     ["jest/notests.txt", 1, counts(0, 0)],
@@ -62,6 +65,11 @@ describe("JS test output (selectParsers('js').test)", () => {
     expect(js(read("jest/compile.txt") + read("vitest/mixed.txt"), 1)).toEqual(counts(1, 2));
     // Both runners broke completely: still no results.
     expect(js(read("jest/compile.txt") + read("vitest/broken.txt"), 1)).toEqual(counts(0, 0));
+  });
+
+  it("leaves out the failure summary of every Jest run in the output", () => {
+    expect(js(read("jest/many.txt") + read("jest/many.txt"), 1)).toEqual(counts(48, 4));
+    expect(js(read("jest/many.txt") + read("jest/mixed.txt"), 1)).toEqual(counts(26, 4));
   });
 
   it("is not fooled by Jest's 'Test Suites:' line on its own", () => {

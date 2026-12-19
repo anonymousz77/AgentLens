@@ -7,6 +7,9 @@ const TESTS_RE = /^[ \t]*Tests:[ \t]+((?:\d+ [a-z]+, )*\d+ total)[ \t]*$/gm;
 // A file that could not be loaded (syntax error, missing module): none of its tests ran.
 const SUITE_FAILED_RE = /● Test suite failed to run/g;
 const NO_TESTS_RE = /^No tests found, exiting with code/m;
+// With more than 20 suites Jest repeats every failure, load failures included,
+// under "Summary of all failing tests" just before the totals.
+const FAILURE_SUMMARY_RE = /^Summary of all failing tests$[\s\S]*?(?=^Test Suites:)/gm;
 
 /** Counts from Jest's summary, or null when the output has none. */
 export function readJest(plain: string): TestCounts | null {
@@ -19,7 +22,8 @@ export function readJest(plain: string): TestCounts | null {
     failed += countNamed(m[1]!, "failed");
   }
   if (!found && !NO_TESTS_RE.test(plain)) return null;
-  return { passed, failed, loadFailures: plain.match(SUITE_FAILED_RE)?.length ?? 0 };
+  const details = plain.replace(FAILURE_SUMMARY_RE, "");
+  return { passed, failed, loadFailures: details.match(SUITE_FAILED_RE)?.length ?? 0 };
 }
 
 export function parse(output: string, exitCode: number): ParseResult {
