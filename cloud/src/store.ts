@@ -125,8 +125,13 @@ export class SupabaseStore implements CloudStore {
     return this.call<KeyRow | null>(this.service, "api_key_for_prefix", { p_prefix: prefix });
   }
 
-  ingest(a: IngestArgs): Promise<IngestOutcome> {
-    return this.call<IngestOutcome>(this.service, "ingest_batch", {
+  // Two calls, two transactions: the rate-limit token is taken and committed
+  // first, so the key's bucket row is never locked while a batch is written
+  // and requests with one key run side by side.
+  async ingest(a: IngestArgs): Promise<IngestOutcome> {
+    const admitted = await this.call<IngestOutcome>(this.service, "ingest_admit", { p_key_id: a.keyId });
+    if (admitted.status !== 200) return admitted;
+    return this.call<IngestOutcome>(this.service, "ingest_write", {
       p_key_id: a.keyId,
       p_idempotency_key: a.idempotencyKey,
       p_request_hash: a.requestHash,

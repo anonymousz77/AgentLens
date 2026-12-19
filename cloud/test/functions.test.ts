@@ -1,7 +1,7 @@
 /** The write-path SQL functions on their own: token bucket, receipts, retention. */
 import { beforeEach, describe, expect, it } from "vitest";
 import type { PGlite } from "@electric-sql/pglite";
-import { createTestDb, serviceRpc } from "./db.js";
+import { asRole, createTestDb, serviceRpc } from "./db.js";
 
 let db: PGlite;
 let key: { id: string };
@@ -85,6 +85,47 @@ describe("ingest_batch", () => {
     await db.query("update public.rate_limit_buckets set updated_at = updated_at - interval '1 hour'");
     await db.query("update public.api_keys set revoked_at = now()");
     expect(await call("idem-0004", "a".repeat(64), [])).toMatchObject({ status: 401 });
+  });
+});
+
+describe("ingest_admit and ingest_write", () => {
+  it("admits until the bucket is empty, then says how long to wait", async () => {
+    const k = await serviceRpc<{ id: string }>(db, "select public.create_api_key('acme', 'admit', 2, 0.0001) as r");
+    const admit = () => serviceRpc<{ status: number; retry_after_ms?: number }>(db, "select public.ingest_admit($1) as r", [k.id]);
+    expect(await admit()).toEqual({ status: 200 });
+    expect(await admit()).toEqual({ status: 200 });
+    const refused = await admit();
+    expect(refused).toMatchObject({ status: 429, error: "rate_limited" });
+    expect(refused.retry_after_ms).toBeGreaterThan(0);
+    const used = await db.query<{ last_used_at: string | null }>("select last_used_at from public.api_keys where id = $1", [k.id]);
+    expect(used.rows[0]!.last_used_at).not.toBeNull();
+  });
+
+  it("refuses an unknown or revoked key at both steps, and writes nothing for it", async () => {
+    const k = await serviceRpc<{ id: string }>(db, "select public.create_api_key('acme', 'revoked') as r");
+    await db.query("update public.api_keys set revoked_at = now() where id = $1", [k.id]);
+    for (const id of [k.id, "00000000-0000-0000-0000-000000000000"]) {
+      expect(await serviceRpc(db, "select public.ingest_admit($1) as r", [id])).toMatchObject({ status: 401 });
+      expect(
+        await serviceRpc(db, "select public.ingest_write($1, 'rev-0001', $2, $3::jsonb) as r", [
+          id, "a".repeat(64), JSON.stringify([session("rev-1", "2026-12-01T00:00:00Z")]),
+        ])
+      ).toMatchObject({ status: 401 });
+    }
+    const rows = await db.query("select 1 from public.cloud_sessions where id = 'rev-1'");
+    expect(rows.rows).toHaveLength(0);
+  });
+
+  it("are not callable by anon or authenticated", async () => {
+    for (const role of ["anon", "authenticated"] as const) {
+      for (const sql of [
+        "select public.ingest_admit(gen_random_uuid())",
+        "select public.ingest_write(gen_random_uuid(), 'x-12345678', repeat('0', 64), '[]'::jsonb)",
+      ]) {
+        const code = await asRole(db, role, null, (tx) => tx.query(sql)).then(() => "allowed", (e: { code?: string }) => e.code);
+        expect(`${role} ${sql}: ${code}`).toBe(`${role} ${sql}: 42501`);
+      }
+    }
   });
 });
 
