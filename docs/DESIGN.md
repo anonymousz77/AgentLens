@@ -546,6 +546,13 @@ events that only record (p95 155 ms), but **missed on Windows for session
 boundaries** (p95 437–474 ms), where Node and git process start-up dominate.
 Transcript ingest is met: the slowest of 10 reads of a generated 50 MB
 transcript ran at 281.9 MB/s (median 335.6 MB/s) on the Windows laptop.
+The Cloud ingest budget is **missed on the reference instance** (Supabase free
+tier): p95 13.3 s, median 1.04 s, 3.7% failed at 10 requests/s of 50 sessions
+from a US runner to Mumbai. The run first exposed a defect, per-key
+serialisation on the rate-limit row (64% failed before the fix, ADR-0009
+amendment of 2026-12-19); what remains is the free tier's burstable CPU
+running out under sustained ingest (`site/src/content/docs/cloud.md`, *Load
+test*).
 
 ## 10. Security and threat model
 
