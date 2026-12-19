@@ -1,0 +1,51 @@
+{
+  "label": "deployed API from a GitHub-hosted ubuntu-latest runner",
+  "base_url_host": "skry-cloud.vercel.app",
+  "finished_at": "2026-12-19T17:41:23.026Z",
+  "profile": {
+    "rate_per_s": 5,
+    "duration": "2m",
+    "sessions_per_request": 50
+  },
+  "ingest_ms": {
+    "avg": 2567.5473575044894,
+    "min": 402.548318,
+    "med": 1056.473069,
+    "p(90)": 7401.100897400019,
+    "p(95)": 14956.915297599975,
+    "p(99)": 15930.137276559999,
+    "max": 15979.753251,
+    "count": 557
+  },
+  "requests": {
+    "count": 557,
+    "rate": 4.606497041175339
+  },
+  "failed_rate": 0.04129263913824058,
+  "checks_rate": 0.9587073608617595,
+  "dropped_iterations": 43,
+  "sessions_accepted": 26700,
+  "requests_throttled": 0,
+  "thresholds": {
+    "http_req_failed": {
+      "rate<0.01": {
+        "ok": false
+      }
+    },
+    "checks": {
+      "rate>0.99": {
+        "ok": false
+      }
+    },
+    "http_req_duration{name:ingest}": {
+      "p(95)<=800": {
+        "ok": false
+      }
+    },
+    "dropped_iterations": {
+      "count<1": {
+        "ok": false
+      }
+    }
+  }
+}

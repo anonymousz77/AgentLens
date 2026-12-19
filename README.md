@@ -73,6 +73,8 @@ skry push --dry-run   # print the exact JSON that would be sent, send nothing
 skry push             # send new or changed session summaries
 ```
 
+A reference instance with a public demo org runs at [skry-cloud.vercel.app/app](https://skry-cloud.vercel.app/app).
+
 A self-hosted API (Vercel Functions + Supabase Postgres, in [`cloud/`](cloud/)) that collects session **summaries** from a team and shows them per org in the same dashboard. Code, diffs, check output, file paths and commit SHAs never leave the machine; task text is off by default and agent names can be hashed. Orgs are isolated by Postgres row-level security, API keys are stored as hashes, and ingestion is idempotent and rate-limited per key. See the [Skry Cloud docs](https://agent-lens-one.vercel.app/docs/cloud/) and the [deployment runbook](cloud/DEPLOY.md).
 
 ## Architecture
