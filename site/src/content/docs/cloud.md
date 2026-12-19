@@ -8,6 +8,10 @@ Skry works entirely on your machine. Skry Cloud is the optional team mode: each 
 sends **summaries** of their sessions to an API your team hosts. Members then see one dashboard per org. You run it
 yourself on Vercel and Supabase; there is no shared hosted service.
 
+A reference instance runs at [skry-cloud.vercel.app/app](https://skry-cloud.vercel.app/app) (Vercel Functions in
+Mumbai, Supabase free tier in the same region). Its public demo org holds the dashboard demo's 36 synthetic sessions,
+sent through the real ingest API; anyone can read it without signing in.
+
 ## What is sent, and what never is
 
 `skry push` sends one summary per ended session. The server rejects any field it does not know, so a client bug
@@ -215,6 +219,32 @@ key, so each one does the full write path.
 BASE_URL=https://skry-cloud.example.com SKRY_CLOUD_KEY=skry_... k6 run cloud/load/ingest.k6.js
 ```
 
-It writes a JSON summary to `cloud/load/results/`. The committed `local-dev-server.json` only shows that the script
-works: it ran against the local dev server on a laptop (p95 18.6 ms over 1,201 requests), which says nothing about
-a deployed API.
+It writes a JSON summary to `cloud/load/results/`. The *Cloud load test* workflow runs it from a GitHub-hosted
+runner, so the result does not depend on your own connection. `local-dev-server.json` only shows that the script works
+(local dev server, p95 18.6 ms).
+
+### Result on the reference instance: budget not met on the free tier
+
+Measured on 19 December 2026 against [skry-cloud.vercel.app](https://skry-cloud.vercel.app) (Vercel Functions in
+`bom1`, Supabase free tier in `ap-south-1`) from a GitHub runner in the United States, 2 minutes each, one key:
+
+| Run | Requests/s × sessions | Median | p95 | Failed | Summary |
+|---|---|---|---|---|---|
+| Before the admission fix | 10 × 50 | 15.6 s | 15.8 s | 64.2% | `deployed-2026-12-19-before-admit-fix.json` |
+| After the fix | 10 × 50 | 1.04 s | **13.3 s** | 3.7% | `deployed-2026-12-19.json` |
+| After the fix, half the rate | 5 × 50 | 1.06 s | 15.0 s | 4.1% | `deployed-2026-12-19-rate5.json` |
+
+The 800 ms budget is **not met** on this instance. Two causes, found from the database's own logs:
+
+- **A defect, fixed.** The first version took the key's rate-limit token and wrote the batch in one transaction, so
+  the bucket's row lock was held for the whole write and every request with one key ran one at a time. Admission now
+  commits on its own (`ingest_admit`) before the write (`ingest_write`); a test on a real PostgreSQL holds a write open
+  and checks the next request with the same key goes through. Failures fell from 64% to under 4%.
+- **The free tier's CPU allowance.** Its database runs on a small shared machine with burst credits. While they
+  last, each database call takes about 10 to 20 ms at the median (30 to 50 ms at p95) at the full rate. Minutes into
+  sustained ingest at 250 to 500 sessions a second the credits run out and calls stall for seconds: afterwards a count
+  over 100,000 cached rows took 8.4 s. Halving the rate did not help, which points at the machine, not the code.
+
+About 0.4 s of every request here is the round trip from the runner in the United States to Mumbai. For a
+team's real traffic, a few pushes an hour per developer, the free tier is far from this limit; a team that needs the
+full budget sustained needs a non-burstable Supabase compute size, which was not tested.
