@@ -34,7 +34,7 @@
       ]
     },
     {
-      "source": "/app/(.*)",
+      "source": "/app/:path*",
       "headers": [
         {
           "key": "Content-Security-Policy",
