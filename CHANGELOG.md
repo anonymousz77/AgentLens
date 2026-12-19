@@ -2,6 +2,25 @@
 
 All notable changes to this project are documented here. Entries for released versions are generated from changesets (see [CONTRIBUTING.md](CONTRIBUTING.md)).
 
+## 1.0.0
+
+### Major Changes
+
+- 88be259: First stable release of Skry (formerly AgentLens): quality scoring and observability for AI coding-agent sessions.
+  
+  - Snapshots a repository before and after an agent session, runs the project's own tests, type checker and linter (vitest, jest, `node --test`, pytest, tsc, eslint, mypy, ruff); output no parser recognises is reported as unrecognised and never scored as zero tests, and computes a deterministic 0-100 score with an itemised breakdown and attributed regressions.
+  - Local-first: sessions live in SQLite under `.skry/`; the dashboard binds to localhost. Existing `.agentlens/` data is migrated automatically.
+  - Concurrent, sandboxed check execution (no shell, scrubbed environment, process-tree kill) and a content-addressed result cache that lives outside the checkout and is disabled in CI.
+  - Records sessions on its own: `skry hooks install` adds Claude Code or Cursor hooks (`--agent claude-code`, the default, or `--agent cursor`) that snapshot the working tree (including uncommitted and untracked files) at the session's start and end, with per-session or per-turn granularity; Codex, Gemini CLI and Aider sessions are recorded by wrapping the command with `skry run --agent`. Scoring runs in a detached background worker, so the hook itself only snapshots and records: in a 1,000-file repository its p95 on a Linux GitHub runner is 64-143 ms against a 250 ms budget, while on a Windows laptop the session-start and session-end hooks miss the budget (p95 about 440-470 ms, process start-up and git dominate; see `bench/README.md`).
+  - Real tokens, models, tool calls and cost: read from Claude Code transcripts and priced at published rates, taken from Claude Code's own OpenTelemetry cost (`skry otel serve`, a local OTLP/HTTP receiver), or read from Codex rollouts, Gemini CLI chats and Aider's history (`skry run --agent`, `skry ingest`). Every cost records where it came from; an unknown cost stays unknown.
+  - Skry Cloud (optional, self-hosted): `skry push` sends redacted session summaries, never code or prompts, to a Vercel + Supabase API with hashed keys, row-level security, rate limits and idempotent batches, and a shared org dashboard. A reference instance with a public demo org runs at https://skry-cloud.vercel.app/app. Its load test from a GitHub runner found and fixed a defect (a key's requests ran one at a time behind the rate-limit row lock); the 800 ms ingest budget is still missed on the Supabase free tier, whose burstable CPU runs out under sustained ingest (Cloud docs, *Load test*).
+  - `skry ci` gates pull requests using the scoring configuration of the base commit, with an optional sticky PR comment. A build break, or regressed tests that make up at least half of the baseline's passing tests, is a critical regression and fails the gate whatever the score. A test command that exits non-zero without running a single test (every file failed to load) is a build break, never a clean 0 of 0.
+  - `skry run -- <agent command>` starts the agent with its arguments exactly as given, never through a shell, so quoted prompts and characters such as `&` reach the agent unchanged. Commands that take a session id accept a unique prefix of 4 or more characters, as `skry sessions` prints them.
+  - `skry bisect` finds the commit that introduced a regression in O(log n) probes; `skry compare` compares agents statistically.
+  - Typed library API: `import { computeScore, detectRegressions, selectParsers, bisectFirstBad } from "skry"`, covered by SemVer and an API report checked in CI.
+  - Releases are built by the `Release` GitHub Actions workflow: it attaches a CycloneDX SBOM to the GitHub Release and, once npm trusted publishing is set up for the package, publishes to npm with provenance.
+  - Fixed before the first release: a top-level `tests/` directory was not recognised as test files when attributing regressions; a crashed `tsc` was scored as a clean type check; vitest runs with failures (`1 failed | 4 passed (5)`) were recorded as a single failure, and skipped and todo tests are now handled.
+
 ## 0.0.1 (never published)
 
 The history before the first npm release, written from the merged pull requests (#1 to #10) and the earlier commit log, for people reading the repository. The first published version is 1.0.0, which carries the summary of all of this.
