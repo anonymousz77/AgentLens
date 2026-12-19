@@ -56,7 +56,8 @@ export function printScoreReport(
   console.log(sep);
 
   if (result.breakdown.length === 0) {
-    console.log(pc.dim("  (no adjustments — baseline unchanged)"));
+    // With a note, part of the comparison was skipped: "unchanged" would overstate it.
+    console.log(pc.dim(note === null ? "  (no adjustments — baseline unchanged)" : "  (no adjustments)"));
   } else {
     for (const item of result.breakdown) {
       const reason = item.reason.padEnd(36);

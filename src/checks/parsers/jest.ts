@@ -6,7 +6,7 @@ import type { ParseResult } from "./types";
 const TESTS_RE = /^[ \t]*Tests:[ \t]+((?:\d+ [a-z]+, )*\d+ total)[ \t]*$/gm;
 // A file that could not be loaded (syntax error, missing module): none of its tests ran.
 const SUITE_FAILED_RE = /● Test suite failed to run/g;
-const NO_TESTS_RE = /^No tests found, exiting with code \d+/m;
+const NO_TESTS_RE = /^No tests found, exiting with code/m;
 
 /** Counts from Jest's summary, or null when the output has none. */
 export function readJest(plain: string): TestCounts | null {

@@ -36,8 +36,8 @@ export function fromCounts(counts: TestCounts, coverage_pct: number | null): Par
  */
 export function parseCoverage(plain: string): number | null {
   const m = plain.match(/all files[ \t]*\|[ \t]*([\d.]+)/i);
-  if (!m || m[1] === undefined) return null;
-  const pct = parseFloat(m[1]);
+  if (!m) return null;
+  const pct = parseFloat(m[1]!);
   return isNaN(pct) ? null : pct;
 }
 

@@ -33,6 +33,8 @@ describe("printScoreReport", () => {
   it("prints the note when there is one", () => {
     const log = vi.spyOn(console, "log").mockImplementation(() => {});
     printScoreReport({ score: 100, breakdown: [] }, [], "Test output was not recognised.");
-    expect(log.mock.calls.map((c) => strip(String(c[0]))).join("\n")).toContain("! Test output was not recognised.");
+    const text = log.mock.calls.map((c) => strip(String(c[0]))).join("\n");
+    expect(text).toContain("! Test output was not recognised.");
+    expect(text).not.toContain("baseline unchanged");
   });
 });

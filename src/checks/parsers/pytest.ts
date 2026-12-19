@@ -8,7 +8,7 @@ import type { ParseResult } from "./types";
 // quadratically on a megabyte-long line of repeated "1 passed" (found by a property test).
 const MAX_SUMMARY_LINE = 500;
 const SUMMARY_LINE_RE =
-  /(?:\d+ (?:passed|failed|errors?|skipped|xfailed|xpassed|deselected|warnings?)\b|no tests ran\b).*\bin [\d.]+s/;
+  /(?:\d+ (?:passed|failed|errors?|skipped|xfailed|xpassed|deselected)\b|no tests ran\b).*\bin [\d.]+s/;
 // A collection error stops pytest before it runs any test.
 const INTERRUPTED_RE = /^!+ Interrupted: \d+ errors? during collection !+$/m;
 
@@ -36,7 +36,7 @@ function parseCoverage(plain: string): number | null {
   //   "TOTAL    100     10    90%"
   //   "TOTAL    100     10     20     3    85%"
   const m = plain.match(/^TOTAL(?:\s+\d+)+\s+([\d.]+)%/m);
-  if (!m || m[1] === undefined) return null;
-  const pct = parseFloat(m[1]);
+  if (!m) return null;
+  const pct = parseFloat(m[1]!);
   return isNaN(pct) ? null : pct;
 }
