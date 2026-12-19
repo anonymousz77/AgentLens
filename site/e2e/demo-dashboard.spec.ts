@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./fixtures";
 
 // The public demo at /app/ (36 synthetic sessions, client-side data). The full
 // list/Load-more flows against the real API live in the repository's e2e/.

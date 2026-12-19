@@ -50,7 +50,7 @@ endpoint and key in the environment:
 
 ```sh
 export SKRY_CLOUD_URL=https://skry-cloud.example.com
-export SKRY_CLOUD_KEY=skry_0123456789ab_...
+export SKRY_CLOUD_KEY=skry_<prefix>_<secret>
 skry push
 ```
 
@@ -60,7 +60,7 @@ Or put them in your **user** config file, `cloud.json` in `%APPDATA%\skry\` on W
 ```json
 {
   "url": "https://skry-cloud.example.com",
-  "key": "skry_0123456789ab_...",
+  "key": "skry_<prefix>_<secret>",
   "redact": { "task": "redact" },
   "hashSalt": "a-secret-your-team-shares"
 }

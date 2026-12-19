@@ -22,8 +22,9 @@ otherwise.
 
 ## Releases and supply chain
 
-- Releases are published only by the `Release` GitHub Actions workflow using npm trusted publishing (OIDC): no npm token exists to leak, and every version carries a provenance attestation tying it to the commit and workflow that built it. Check with `npm audit signatures`.
-- Each GitHub Release has a CycloneDX SBOM of the production dependencies attached.
+- Skry is not on npm yet. npm allows a trusted publisher only for a package that already exists, so the first version is published once by hand by the package owner and has no provenance attestation ([CONTRIBUTING.md](CONTRIBUTING.md#first-publish-of-the-package-one-time-by-the-package-owner)).
+- After that, versions are published only by the `Release` GitHub Actions workflow using npm trusted publishing (OIDC): no npm token exists to leak, and each version carries a provenance attestation tying it to the commit and workflow that built it. Check with `npm audit signatures`.
+- The same workflow attaches a CycloneDX SBOM of the production dependencies to each GitHub Release.
 - `skry ci init` pins the exact Skry version with an integrity hash in the generated workflow (see below).
 
 ## Dependency audit
@@ -122,6 +123,16 @@ PR code with your secrets.
 `skry dashboard` binds to `127.0.0.1`, sends no CORS headers and rejects
 requests whose `Host` is not localhost, so other websites cannot read your
 session data.
+
+### Public site and demo
+The site, docs and in-browser demo (`dashboard/vercel.json`) are served with a
+Content-Security-Policy that allows only same-origin scripts, styles, fonts,
+images and connections (plus inline styles and `data:` images), no plugins and
+no framing (`frame-ancestors 'none'`, `X-Frame-Options: DENY`), along with
+`X-Content-Type-Options: nosniff` and `Referrer-Policy:
+strict-origin-when-cross-origin`. The site build emits no inline scripts, and
+its end-to-end tests run under the same headers and fail on any policy
+violation.
 
 ### Generated CI workflow
 `skry ci init` pins the exact Skry version in `.github/skry/package.json` with
