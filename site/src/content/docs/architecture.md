@@ -28,7 +28,7 @@ Boundaries come from `skry run` (the wrapped command's lifetime), `skry watch` (
 
 ## Check engine
 
-Checks are detected from the project: `vitest` or `jest`, `tsc --noEmit` when a `tsconfig.json` exists, `eslint`;
+Checks are detected from the project: `vitest` or `jest` (or an `npm test` script, for example one that runs `node --test`), `tsc --noEmit` when a `tsconfig.json` exists, `eslint`;
 `pytest`, `mypy` and `ruff check` for Python. Each command is an argument array run without a shell.
 
 - **Concurrency and limits.** A task pool runs the checks concurrently (by default `min(3, cpus − 1)`), each with a
@@ -37,7 +37,10 @@ Checks are detected from the project: `vitest` or `jest`, `tsc --noEmit` when a 
 - **Environment policy.** Child processes inherit a closed allow-list of variables: paths, locale, `CI` and
   toolchain settings. Names and values that look like credentials are removed even when allowed.
 - **Parsers.** Each tool's output is parsed into passed, failed and total counts, plus coverage when the runner
-  reports it.
+  reports it. Vitest, Jest and `node --test` summaries are read by one JavaScript test parser; skipped and todo tests
+  are not counted. Output that no parser recognises is stored as *unrecognised*, never as zero tests: scoring treats
+  it as missing data, and the CLI, CI report and dashboard say so. A failing final run with unrecognised output
+  counts as no results, which after a clean baseline is a build break.
 - **Cache.** Results are cached by a hash of the tree, the command, the toolchain and the environment, in the user's
   cache directory rather than the checkout. Chained sessions and bisect revisits reuse results; CI never does.
 
