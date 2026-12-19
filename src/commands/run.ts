@@ -1,4 +1,4 @@
-import { spawn } from "node:child_process";
+import { spawn } from "cross-spawn";
 import pc from "picocolors";
 import { readableAgent, trackAgent } from "../capture/agentRun";
 import { formatCostLine } from "../cost/format";
@@ -97,12 +97,15 @@ export async function runAgentRun(cwd: string, command: string[], opts: RunOptio
     process.exit(exitCode);
   }
 
-  // shell:true is required on Windows so npm/npx/.cmd wrappers resolve correctly.
+  // argv only, never a shell: the agent receives each argument exactly as
+  // typed. cross-spawn resolves Windows .cmd/.bat shims (npx, codex, claude)
+  // and escapes their arguments for cmd.exe. stdio is inherited and the
+  // console stays visible: the agent is interactive.
   const [cmd, ...args] = command;
   const child = spawn(cmd!, args, {
     cwd,
     stdio: "inherit",
-    shell: true,
+    shell: false,
     env: process.env,
   });
 

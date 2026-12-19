@@ -89,7 +89,10 @@ half of a file says so here instead of reporting partial numbers. See [Recording
 
 ### `skry run [options] -- <command…>`
 
-Wrap a command-line agent: take the baseline, run the command, and finalise the session when it exits.
+Wrap a command-line agent: take the baseline, run the command, and finalise the session when it exits. The command
+is started directly, without a shell, so each argument reaches the agent exactly as typed:
+`skry run --agent codex -- codex exec "fix the failing test"` gives Codex one prompt argument, and characters such as
+`&`, `|` or `$` are not interpreted. Windows `.cmd` launchers (`npx`, `codex`, `claude`) are resolved for you.
 
 | Option | Effect |
 |---|---|

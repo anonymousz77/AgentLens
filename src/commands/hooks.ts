@@ -112,11 +112,7 @@ export function runHooksInstall(cwd: string, opts: HooksCommandOptions): void {
       (result.granularity ? `\n  ${pc.dim("mode:")}   one Skry session per agent ${result.granularity}` : "")
   );
   if (!result.onPath) {
-    console.log(
-      pc.yellow("\n! `skry` is not on PATH, so the hooks call this copy of Skry by its full path.") +
-        "\n  Upgrading Skry or clearing the npx cache will break them; `skry hooks status` detects that." +
-        `\n  Install Skry globally (${pc.bold("npm i -g skry")}) and run this again for a stable command.`
-    );
+    console.log(notOnPathHint());
   }
   if (result.legacyFound > 0 && result.legacyRemoved === 0) {
     console.log(
@@ -199,4 +195,18 @@ export function runHooksStatus(cwd: string, opts: HooksCommandOptions): void {
   }
   console.log(`  ${"claude-code otel".padEnd(20)} ${otel.endpoint !== null ? `exports to ${otel.endpoint} (${otel.file})` : pc.dim("not set up (skry hooks install --otel)")}`);
   for (const w of status.warnings) console.log(pc.yellow(`! ${w}`));
+}
+
+/**
+ * Shown when the hooks had to call this copy of Skry by its full path. The
+ * package is not on the npm registry yet, so the fix that works today is
+ * `npm link` in a source checkout.
+ */
+export function notOnPathHint(): string {
+  return (
+    pc.yellow("\n! `skry` is not on PATH, so the hooks call this copy of Skry by its full path.") +
+    "\n  Moving or rebuilding this copy, or clearing the npx cache, will break them; `skry hooks status` detects that." +
+    `\n  For a stable command put skry on PATH: run ${pc.bold("npm link")} in a Skry checkout` +
+    ` (or ${pc.bold("npm i -g skry")} once it is published), then run this again.`
+  );
 }

@@ -8,7 +8,7 @@ import { appendJobSummary, formatMarkdownReport, parseGHContext, postStickyComme
 import { loadCiConfig, workingTreeConfigDiffers, type ConfigSource } from "../config";
 import { printScoreReport } from "../scoring/format";
 import { VERSION } from "../version";
-import { spawnSync } from "node:child_process";
+import { spawnSync } from "cross-spawn";
 import { TOOL_DIR, detectProjectSetup, toolManifest, workflowTemplate } from "../ci/scaffold";
 
 export interface CIOptions {
@@ -119,6 +119,8 @@ export async function runCI(cwd: string, opts: CIOptions): Promise<void> {
   process.exit(pass ? 0 : 1);
 }
 
+const CI_DOCS_URL = "https://agent-lens-one.vercel.app/docs/ci/";
+
 export function runCIInit(cwd: string, opts: { force?: boolean } = {}): void {
   const workflowDir = path.join(cwd, ".github", "workflows");
   const workflowPath = path.join(workflowDir, "skry.yml");
@@ -141,14 +143,19 @@ export function runCIInit(cwd: string, opts: { force?: boolean } = {}): void {
     const lock = spawnSync(
       "npm",
       ["install", "--package-lock-only", "--ignore-scripts", "--no-audit", "--no-fund"],
-      { cwd: staging, encoding: "utf8", shell: process.platform === "win32", windowsHide: true }
+      // cross-spawn resolves npm's .cmd shim on Windows without a shell.
+      { cwd: staging, encoding: "utf8", windowsHide: true }
     );
     if (lock.status !== 0 || !fs.existsSync(path.join(staging, "package-lock.json"))) {
+      const stderr = String(lock.stderr ?? "").trim();
+      const unpublished = /\bE404\b|404 Not Found/.test(stderr);
       console.error(
         pc.red(`  Could not lock skry@${VERSION} from the npm registry; no files were written.`) +
-          "\n  " +
-          (lock.stderr ?? "").trim().split("\n").slice(-3).join("\n  ") +
-          `\n  Run ${pc.bold("skry ci init")} from a published Skry release (npx skry@latest ci init).`
+          (stderr ? "\n  " + stderr.split("\n").slice(-3).join("\n  ") : "") +
+          (unpublished
+            ? `\n  skry@${VERSION} is not published on npm yet, so there is no release to pin.` +
+              `\n  ${pc.bold("skry ci")} itself works from a source build; see ${CI_DOCS_URL}`
+            : `\n  See ${CI_DOCS_URL}`)
       );
       process.exitCode = 1;
       return;

@@ -1,5 +1,5 @@
 import http from "http";
-import { execSync } from "child_process";
+import { execFile } from "node:child_process";
 import pc from "picocolors";
 import fs from "node:fs";
 import path from "node:path";
@@ -35,18 +35,17 @@ export function resolveDashboardRoot(
   return candidates.find((c) => exists(path.join(c, "index.html"))) ?? candidates[0]!;
 }
 
+/** The program and argv that open a URL in the default browser: no shell. */
+export function browserCommand(url: string, platform: NodeJS.Platform = process.platform): [string, string[]] {
+  if (platform === "win32") return ["rundll32.exe", ["url.dll,FileProtocolHandler", url]];
+  if (platform === "darwin") return ["open", [url]];
+  return ["xdg-open", [url]];
+}
+
 function openBrowser(url: string): void {
-  try {
-    const cmd =
-      process.platform === "win32"
-        ? `start "" "${url}"`
-        : process.platform === "darwin"
-        ? `open "${url}"`
-        : `xdg-open "${url}"`;
-    execSync(cmd, { stdio: "ignore", windowsHide: true });
-  } catch {
-    // Silently skip — the URL is already printed
-  }
+  const [cmd, args] = browserCommand(url);
+  // Errors are ignored: the URL is already printed.
+  execFile(cmd, args, { windowsHide: true }, () => {});
 }
 
 export function runDashboard(

@@ -1,7 +1,7 @@
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { describe, expect, it } from "vitest";
-import { resolveDashboardRoot } from "./dashboard";
+import { browserCommand, resolveDashboardRoot } from "./dashboard";
 
 const root = path.resolve("/pkg");
 
@@ -34,5 +34,14 @@ describe("resolveDashboardRoot", () => {
     expect(path.resolve(resolveDashboardRoot(moduleUrl, () => false))).toBe(
       path.join(root, "dist", "dashboard")
     );
+  });
+});
+
+describe("browserCommand", () => {
+  it("opens the URL as one argument, never through a shell", () => {
+    const url = "http://localhost:7432/?a=1&b=2";
+    expect(browserCommand(url, "win32")).toEqual(["rundll32.exe", ["url.dll,FileProtocolHandler", url]]);
+    expect(browserCommand(url, "darwin")).toEqual(["open", [url]]);
+    expect(browserCommand(url, "linux")).toEqual(["xdg-open", [url]]);
   });
 });
