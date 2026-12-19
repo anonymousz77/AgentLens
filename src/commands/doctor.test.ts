@@ -80,3 +80,39 @@ describe("skry doctor", () => {
     expect(collectOtel(file)).toEqual({ file, events: 2, points: 0, sessions: 1, lastReceivedMs: 1_766_000_000_000 });
   });
 });
+
+describe("skry doctor times", () => {
+  it("prints local times in the format skry sessions uses, and keeps ISO in --json", async () => {
+    const { runDoctor } = await import("./doctor");
+    const { localTime } = await import("./time");
+    const { vi } = await import("vitest");
+    const db = openDatabase(repo);
+    try {
+      recordCaptureEvent(db, "claude-code", "a1", "SessionStart", new Date("2026-12-18T10:00:00Z"));
+      const failed = insertSession(db, { repo_path: repo, agent_name: "claude-code", git_base_sha: null, notes: null });
+      db.prepare("UPDATE sessions SET started_at = '2026-12-18T09:30:00.000Z', capture_state = 'failed', capture_attempts = 3 WHERE id = ?").run(failed);
+    } finally {
+      db.close();
+    }
+    const log = vi.spyOn(console, "log").mockImplementation(() => {});
+    try {
+      runDoctor(repo);
+      const text = log.mock.calls.map((c) => String(c[0])).join("\n");
+      expect(text).toContain(`at ${localTime("2026-12-18T10:00:00.000Z")}`);
+      expect(text).toContain(`started ${localTime("2026-12-18T09:30:00.000Z")}`);
+      expect(text).not.toMatch(/\d{4}-\d\d-\d\dT\d\d:\d\d/);
+    } finally {
+      log.mockRestore();
+    }
+    const out: string[] = [];
+    const write = vi.spyOn(process.stdout, "write").mockImplementation((s) => (out.push(String(s)), true));
+    try {
+      runDoctor(repo, { json: true });
+    } finally {
+      write.mockRestore();
+    }
+    const report = JSON.parse(out.join("")) as { lastEvents: Array<{ at: string }>; failed: Array<{ started_at: string }> };
+    expect(report.lastEvents[0]!.at).toMatch(/^2026-12-18T10:00:00/);
+    expect(report.failed[0]!.started_at).toBe("2026-12-18T09:30:00.000Z");
+  });
+});
