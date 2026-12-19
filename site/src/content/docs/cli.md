@@ -147,9 +147,13 @@ Detect and run the project's checks once, without recording a session. Use it to
 Recompute and print the score, breakdown and regressions for a session (default: the latest). `--json` prints
 machine-readable output.
 
+Wherever a command takes a session id (`score`, `bisect`, `judge`, `ingest --session`), the full id or a unique
+prefix of at least 4 characters works, such as the 8 characters `skry sessions` shows. A prefix that matches more
+than one session is an error that lists the matches.
+
 ### `skry sessions`
 
-List every recorded session. `--json` for machine-readable output.
+List every recorded session, with times in local time. `--json` for machine-readable output (ISO 8601, UTC).
 
 ### `skry stats`
 

@@ -416,6 +416,25 @@ export function getSessionById(
   return get<Session>(db, "SELECT * FROM sessions WHERE id = ?", id);
 }
 
+/**
+ * A session by full id or by a unique prefix of at least 4 characters (the
+ * 8-character `#1a2b3c4d` Skry prints). Throws when nothing matches, and
+ * lists the matches when the prefix is ambiguous.
+ */
+export function resolveSession(db: Db, id: string): Session {
+  const exact = getSessionById(db, id);
+  if (exact) return exact;
+  if (!/^[0-9a-f-]{4,36}$/i.test(id)) throw new Error(`Session not found: ${id}`);
+  const rows = all<Session>(db, "SELECT * FROM sessions WHERE id LIKE ? ORDER BY started_at DESC LIMIT 11", `${id.toLowerCase()}%`);
+  if (rows.length === 0) throw new Error(`Session not found: ${id}`);
+  if (rows.length > 1) {
+    const shown = rows.slice(0, 10).map((s) => `  ${s.id}  ${s.started_at}${s.agent_name ? `  ${s.agent_name}` : ""}`);
+    const more = rows.length > 10 ? "\n  ..." : "";
+    throw new Error(`Session id ${id} is ambiguous; it matches:\n${shown.join("\n")}${more}\nGive more characters.`);
+  }
+  return rows[0]!;
+}
+
 export function getLatestSession(
   db: Db
 ): Session | undefined {

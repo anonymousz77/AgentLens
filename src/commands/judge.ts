@@ -2,7 +2,7 @@ import path from "node:path";
 import pc from "picocolors";
 import { isInitialized } from "../db/database";
 import { skryDir, openDatabase } from "../db/database";
-import { getDiff, getJudgeScoresBySession, getLatestSession, getSessionById, insertJudgeScore } from "../db/sessions";
+import { getDiff, getJudgeScoresBySession, getLatestSession, insertJudgeScore, resolveSession } from "../db/sessions";
 import { loadJudgeConfig } from "../config";
 import { selectProvider, MockProvider } from "../judge/provider";
 import { judgeSession } from "../judge/judge";
@@ -44,14 +44,17 @@ export async function runJudge(
     process.exit(0);
   }
 
-  const session = sessionId
-    ? getSessionById(db, sessionId)
-    : getLatestSession(db);
+  let session;
+  try {
+    session = sessionId ? resolveSession(db, sessionId) : getLatestSession(db);
+  } catch (e) {
+    console.error(pc.red(e instanceof Error ? e.message : String(e)));
+    db.close();
+    process.exit(1);
+  }
 
   if (!session) {
-    console.error(
-      pc.red(sessionId ? `Session ${sessionId} not found.` : "No sessions recorded yet.")
-    );
+    console.error(pc.red("No sessions recorded yet."));
     db.close();
     process.exit(1);
   }
