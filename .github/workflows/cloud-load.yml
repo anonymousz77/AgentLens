@@ -1,0 +1,71 @@
+name: Cloud load test
+
+# Runs cloud/load/ingest.k6.js against a deployed Skry Cloud from a
+# GitHub-hosted runner (cloud/DEPLOY.md §5), so the figure does not depend on
+# the operator's own connection. Manual only: it writes 60,000 synthetic
+# sessions to a throwaway org. The key comes from the SKRY_LOAD_KEY secret
+# (create it with `npm run admin -- create-key load --name k6
+# --rate-capacity 600 --rate-refill 50`); revoke it afterwards. The summary is
+# kept as an artifact; commit it to cloud/load/results/ to quote it.
+on:
+  workflow_dispatch:
+    inputs:
+      base_url:
+        description: Deployment to test
+        default: https://skry-cloud.vercel.app
+        required: true
+      rate:
+        description: Requests per second
+        default: "10"
+      duration:
+        description: k6 duration
+        default: 2m
+      result:
+        description: Summary file name
+        default: deployed.json
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cloud-load
+  cancel-in-progress: false
+
+env:
+  K6_VERSION: v2.4.0
+
+jobs:
+  load:
+    name: k6 ingest
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install k6 (release archive, checksum verified)
+        run: |
+          base="https://github.com/grafana/k6/releases/download/${K6_VERSION}"
+          archive="k6-${K6_VERSION}-linux-amd64.tar.gz"
+          curl -fsSLO "${base}/${archive}"
+          curl -fsSL "${base}/k6-${K6_VERSION}-checksums.txt" -o checksums.txt
+          grep " ${archive}\$" checksums.txt | sha256sum -c -
+          tar -xzf "${archive}"
+          sudo install "k6-${K6_VERSION}-linux-amd64/k6" /usr/local/bin/k6
+          k6 version
+      - name: Where the runner is
+        run: curl -fsS https://ipinfo.io/json | jq -r '"runner: \(.city), \(.region), \(.country) (\(.org))"' || true
+      - name: Run
+        env:
+          BASE_URL: ${{ inputs.base_url }}
+          SKRY_CLOUD_KEY: ${{ secrets.SKRY_LOAD_KEY }}
+          RATE: ${{ inputs.rate }}
+          DURATION: ${{ inputs.duration }}
+          RESULT: ${{ inputs.result }}
+          LABEL: deployed API from a GitHub-hosted ubuntu-latest runner
+        run: k6 run --quiet cloud/load/ingest.k6.js
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: cloud-load-${{ github.run_id }}
+          path: cloud/load/results/${{ inputs.result }}
+          if-no-files-found: warn
+          retention-days: 30
