@@ -51,6 +51,30 @@ describe("RLS is on everywhere", () => {
     ]);
     expect(rows.rows.every((r) => r.relrowsecurity)).toBe(true);
   });
+
+  it("serves no SECURITY DEFINER function from public to anon or authenticated (Supabase advisor 0028/0029)", async () => {
+    // PostgREST exposes every function in public as /rest/v1/rpc/<name>. The
+    // membership helpers live in `private`, which it does not serve.
+    const rows = await w.db.query<{ proname: string }>(
+      `select p.proname from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+        where n.nspname = 'public' and p.prosecdef
+          and (has_function_privilege('anon', p.oid, 'execute')
+               or has_function_privilege('authenticated', p.oid, 'execute'))
+        order by p.proname`
+    );
+    expect(rows.rows.map((r) => r.proname)).toEqual([]);
+    const helpers = await w.db.query<{ nspname: string; proname: string }>(
+      `select n.nspname, p.proname from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+        where p.proname in ('skry_is_member', 'skry_can_read_org', 'skry_is_org_admin', 'skry_my_role')
+        order by p.proname`
+    );
+    expect(helpers.rows).toEqual([
+      { nspname: "private", proname: "skry_can_read_org" },
+      { nspname: "private", proname: "skry_is_member" },
+      { nspname: "private", proname: "skry_is_org_admin" },
+      { nspname: "private", proname: "skry_my_role" },
+    ]);
+  });
 });
 
 describe("reading across orgs", () => {
