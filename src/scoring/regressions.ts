@@ -88,6 +88,15 @@ const SEVERITY_ORDER: Record<RegressionSeverity, number> = {
   low: 3,
 };
 
+/**
+ * Regressed tests are critical, which fails the CI gate whatever the score,
+ * when at least half of the baseline's passing tests now fail: the change
+ * broke the suite rather than a test. Fewer are high.
+ */
+function regressionSeverity(regressed: number, baselinePassed: number): RegressionSeverity {
+  return regressed * 2 >= baselinePassed ? "critical" : "high";
+}
+
 export function detectRegressions(
   baseline: Check[],
   final: Check[],
@@ -126,7 +135,7 @@ export function detectRegressions(
           description: `${count(regressionCount, "test")} regressed (were passing, now failing)`,
           file,
           hunk,
-          severity: "high",
+          severity: regressionSeverity(regressionCount, bTest.passed),
         });
       }
 

@@ -309,6 +309,12 @@ Breakdown items are sorted for determinism. Regressions are attributed to the
 most plausible file and first hunk in the session diff (test files for test
 regressions, source files otherwise).
 
+Severities: a build break is **critical**, and so are regressed tests when at
+least half of the baseline's passing tests now fail (at least one: the change
+broke the suite, not a test); fewer regressed tests and new failures are
+**high**; added type errors **medium**; added lint errors **low**. The CI gate
+fails on any critical regression whatever the score (Â§5.9).
+
 Bisection binary-searches `good..bad` commits in a **detached worktree** (the
 user's checkout is never touched), re-running only the regressed check kind,
 with retries to absorb flaky tests. Probes ≤ ⌈log₂ n⌉ + 1.

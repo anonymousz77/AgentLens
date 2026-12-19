@@ -68,10 +68,15 @@ Alongside the score, every session gets a list of regressions:
 
 | Severity | Raised for |
 |---|---|
-| critical | Build break: the test suite failed to run |
-| high | Regressed tests, and new test failures |
+| critical | Build break: the test suite failed to run. Regressed tests, when at least half of the baseline's passing tests now fail (at least one) |
+| high | Regressed tests, when fewer than half of the baseline's passing tests now fail, and new test failures |
 | medium | Type errors introduced |
 | low | Lint errors introduced |
+
+The CI gate fails on any critical regression, whatever the score. A change that breaks the whole suite therefore
+fails the gate even when its score stays at the threshold: with the default weights, 2 of 2 tests regressing scores
+70, and the gate fails because the regression is critical. For example, with 10 passing tests in the baseline, 5 or
+more regressed tests are critical and 4 are high.
 
 Each regression is attributed to one file from the session's diff, with its first hunk: test regressions and new
 failures go to the first changed test file, everything else to the first changed non-test file, falling back to the
