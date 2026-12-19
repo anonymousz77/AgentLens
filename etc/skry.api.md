@@ -40,6 +40,7 @@ export interface Check {
     timed_out?: number;
     // (undocumented)
     total: number;
+    unparsed?: number;
 }
 
 // @public
@@ -112,6 +113,7 @@ export interface ParseResult {
     passed: number;
     // (undocumented)
     total: number;
+    unparsed?: boolean;
 }
 
 // @public (undocumented)
