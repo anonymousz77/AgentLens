@@ -1,10 +1,14 @@
-import { describe, it, expect, beforeEach, afterEach } from "vitest";
+import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { openSqlite } from "./driver";
 import fs from "node:fs";
 import path from "node:path";
 import os from "node:os";
 import { openDatabase } from "./database";
 import { SCHEMA_VERSION, V5_SESSION_COLUMNS } from "./schema";
+
+// Each test creates, migrates and deletes a real SQLite database: on a loaded
+// Windows runner one test has taken 6.4 s, past vitest's 5 s default.
+vi.setConfig({ testTimeout: 30_000, hookTimeout: 30_000 });
 
 // Builds a v2-schema DB (sessions table without task/cost_estimated) to simulate
 // a database created before Phase 7c (schema v3).
