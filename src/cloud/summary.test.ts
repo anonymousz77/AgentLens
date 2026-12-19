@@ -1,13 +1,17 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { openDatabase } from "../db/database";
 import type { Db } from "../db/driver";
 import { DEFAULT_POLICY } from "./redact";
 import { backoffDelay, parseRetryAfter, planBatches } from "./client";
 import { loadLocalSessions, normaliseRemote, summaryHash, toSummary, type SummaryContext } from "./summary";
 import { ingestUrl } from "./config";
+
+// Real databases, repositories or files on disk: one test has taken 4.5 s on
+// windows-latest, close to vitest's 5 s default.
+vi.setConfig({ testTimeout: 30_000, hookTimeout: 30_000 });
 
 let repo: string;
 let db: Db;

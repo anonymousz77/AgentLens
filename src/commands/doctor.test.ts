@@ -1,13 +1,16 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { openDatabase } from "../db/database";
 import { insertSession } from "../db/sessions";
 import { recordCaptureEvent } from "../capture/store";
 import { storeUsage } from "../capture/usage";
 import { openOtelStore, storeTelemetry } from "../otel/store";
 import { collectDoctor, collectOtel, formatParseStats } from "./doctor";
+
+// Real databases on disk: as slow as the other database tests on windows-latest.
+vi.setConfig({ testTimeout: 30_000, hookTimeout: 30_000 });
 
 let repo: string;
 beforeEach(() => {
@@ -85,7 +88,6 @@ describe("skry doctor times", () => {
   it("prints local times in the format skry sessions uses, and keeps ISO in --json", async () => {
     const { runDoctor } = await import("./doctor");
     const { localTime } = await import("./time");
-    const { vi } = await import("vitest");
     const db = openDatabase(repo);
     try {
       recordCaptureEvent(db, "claude-code", "a1", "SessionStart", new Date("2026-12-18T10:00:00Z"));

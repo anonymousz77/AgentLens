@@ -6,6 +6,9 @@ import { openDatabase } from "./database";
 import { resolveSession } from "./sessions";
 import { runScore } from "../commands/score";
 
+// Real databases on disk: as slow as the other database tests on windows-latest.
+vi.setConfig({ testTimeout: 30_000, hookTimeout: 30_000 });
+
 let repo: string;
 beforeEach(() => {
   repo = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "skry-resolve-")));

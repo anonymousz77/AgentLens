@@ -1,4 +1,4 @@
-import { describe, it, expect, afterEach } from "vitest";
+import { describe, it, expect, afterEach, vi } from "vitest";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -13,6 +13,10 @@ import {
 } from "../db/sessions";
 import { listSessionsSummary, getSessionDetail, getStats } from "./read";
 import { storeUsage } from "../capture/usage";
+
+// Real databases, repositories or files on disk: one test has taken 3.4 s on
+// windows-latest, close to vitest's 5 s default.
+vi.setConfig({ testTimeout: 30_000, hookTimeout: 30_000 });
 
 function makeTempRepo(): string {
   return mkdtempSync(join(tmpdir(), "skry-test-"));
