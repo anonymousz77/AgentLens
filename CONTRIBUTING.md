@@ -29,7 +29,7 @@ cd dashboard && npm run build:deploy        # builds demo + site into dashboard/
 | `npm run test:coverage` | the same with V8 coverage; fails below the thresholds in `vitest.config.ts` (raise them when coverage rises) |
 | `npm run mutation` | Stryker on scoring, check parsers and bisection (about 2 minutes); fails below 90 %, report in `reports/mutation/` |
 | `npm run test:e2e` | Playwright against the real local dashboard on a seeded database. Needs `npm run build` and `npx playwright install chromium` first |
-| `cd site && npm run test:e2e` | Playwright against the built public site and demo (after `npm run build:deploy` in `dashboard/`) |
+| `cd site && npm run test:e2e` | Playwright against the built public site and demo (after `npm run build:deploy` in `dashboard/`), served with the headers from `dashboard/vercel.json`; any Content-Security-Policy violation fails the test |
 | `npm run api:check` | builds the library and compares its public API with `etc/skry.api.md`; use `npm run api:update` after an intended change and commit the report |
 | `npm run bench` | the benchmarks behind DESIGN section 9 (results are committed under `bench/results/`) |
 
