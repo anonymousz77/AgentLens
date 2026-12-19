@@ -15,7 +15,9 @@ function sendJson(res: http.ServerResponse, status: number, data: unknown): void
 }
 
 /**
- * Handles /api/* routes. Returns true if the pathname matched an API route.
+ * Handles /api/* routes. Returns true if it answered: every /api/ path is
+ * answered here (unknown ones with a JSON 404), anything else is left to the
+ * static server.
  * When opts.demo is true, all session/stats endpoints serve in-memory demo data
  * and the real database is never opened.
  */
@@ -57,7 +59,7 @@ export function handleApi(
       return true;
     }
 
-    return false;
+    return notFound(pathname, res);
   }
 
   // ── Real DB paths ─────────────────────────────────────────────────────────────
@@ -85,5 +87,15 @@ export function handleApi(
     return true;
   }
 
-  return false;
+  return notFound(pathname, res);
+}
+
+/**
+ * An unknown /api/ path is a JSON 404: the app's HTML (the static server's
+ * fallback for client-side routes) would read as a successful API response.
+ */
+function notFound(pathname: string, res: http.ServerResponse): boolean {
+  if (pathname !== "/api" && !pathname.startsWith("/api/")) return false;
+  sendJson(res, 404, { error: "Not found" });
+  return true;
 }
