@@ -1,12 +1,14 @@
 // The session event display in WebGL. One detector (tracker layers, a
 // calorimeter, muon chambers) is built once; each event adds its tracks,
 // lights the modules they cross and fills the calorimeter. Renders on demand:
-// the loop runs only while something moves and the canvas is on screen.
+// the loop runs only while something moves and the canvas is on screen, and
+// the idle rotation only where the GPU keeps up with it (motion.ts).
 
 import * as THREE from "three";
 import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
 import { DETECTOR, layoutEvent, type EventLayout, type Signal, type Vec3 } from "./layout";
 import type { LayerKind, SessionEvent } from "./model";
+import { IdleMotion, isSoftwareRenderer } from "./motion";
 import { PALETTE, ROLE_COLOR, SIGNAL_COLOR } from "./palette";
 
 const TAU = Math.PI * 2;
@@ -73,6 +75,23 @@ function color(hex: string): THREE.Color {
   return new THREE.Color(hex);
 }
 
+/**
+ * The WebGL implementation's name. Browsers that report a generic RENDERER
+ * (Chromium: "WebKit WebGL") expose the real one through WEBGL_debug_renderer_info;
+ * Firefox reports it directly and deprecates the extension, so ask it last.
+ */
+function rendererName(gl: WebGLRenderingContext | WebGL2RenderingContext): string | null {
+  try {
+    const plain = gl.getParameter(gl.RENDERER);
+    if (typeof plain === "string" && plain !== "" && !/^webkit webgl$/i.test(plain)) return plain;
+    const ext = gl.getExtension("WEBGL_debug_renderer_info");
+    const unmasked = ext ? gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) : null;
+    return typeof unmasked === "string" ? unmasked : null;
+  } catch {
+    return null;
+  }
+}
+
 /** Places a box so its local y points outward at azimuth `angle`. */
 function radialMatrix(radius: number, angle: number, z = 0, scale = new THREE.Vector3(1, 1, 1)): THREE.Matrix4 {
   const m = new THREE.Matrix4();
@@ -111,6 +130,7 @@ export class EventDisplay {
   private frame = 0;
   private lastTime = 0;
   private disposed = false;
+  private readonly idleMotion: IdleMotion;
   private readonly resizeObserver: ResizeObserver;
   private readonly intersectionObserver: IntersectionObserver;
 
@@ -119,7 +139,10 @@ export class EventDisplay {
     private readonly options: EventDisplayOptions,
   ) {
     this.renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, powerPreference: "high-performance" });
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    const software = isSoftwareRenderer(rendererName(this.renderer.getContext()));
+    this.idleMotion = new IdleMotion(!options.reducedMotion && !software);
+    // A software rasteriser pays for every pixel on the CPU: no high-DPI buffer there.
+    this.renderer.setPixelRatio(software ? 1 : Math.min(window.devicePixelRatio, 2));
     this.renderer.setClearColor(0x000000, 0);
     this.renderer.toneMapping = THREE.NeutralToneMapping;
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -470,7 +493,8 @@ export class EventDisplay {
   private readonly tick = (now: number): void => {
     this.frame = 0;
     if (this.disposed) return;
-    const dt = Math.min(64, now - this.lastTime);
+    const interval = now - this.lastTime;
+    const dt = Math.min(64, interval);
     this.lastTime = now;
 
     let moving = false;
@@ -486,7 +510,11 @@ export class EventDisplay {
       this.velocity.y *= decay;
       moving = true;
     }
-    const idle = !this.options.reducedMotion && !this.dragging && now - this.lastInteraction > 2500;
+    let idle = this.idleMotion.enabled && !this.dragging && now - this.lastInteraction > 2500;
+    if (idle) {
+      this.idleMotion.idleFrame(interval);
+      idle = this.idleMotion.enabled;
+    }
     if (idle) {
       this.rotation.y += 0.02 * (dt / 1000);
       moving = true;
